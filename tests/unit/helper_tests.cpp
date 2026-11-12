@@ -70,6 +70,25 @@ TEST(text_then_padding, "UNIT-STRING-003", "A received text is printable charact
     retry.push_back(0x55);                                 // anything after the attempt number
     CHECK(!plain(retry, 8));
     CHECK(plain(text("hello"), 11) && !plain(text("hello\x01"), 2));
+    // The padding hint of zcpfs builds: NUL, attempt number or zero, 0x5A, then zeros.
+    std::vector<uint8_t> hint = text("hello");
+    hint.insert(hint.end(), {0, 0, 0x5A});
+    CHECK(plain(hint) && plain(hint, 8) && !ok(hint, 8));
+    hint[hint.size() - 2] = 9;                             // a late retry with the hint
+    CHECK(plain(hint, 8));
+    for (uint8_t bad : {uint8_t(1), uint8_t(3), uint8_t(0xFF)}) {
+        hint[hint.size() - 2] = bad;
+        CHECK(!plain(hint, 8));
+    }
+    hint[hint.size() - 2] = 0;
+    hint.push_back(0x01);                                  // anything after the hint
+    CHECK(!plain(hint, 7));
+    std::vector<uint8_t> not_hint = text("hello");
+    not_hint.insert(not_hint.end(), {0, 0, 0x5B});
+    CHECK(!plain(not_hint, 8));
+    not_hint = text("hello");
+    not_hint.insert(not_hint.end(), {0, 0x5A});            // the hint byte where the attempt number goes: an attempt number
+    CHECK(plain(not_hint, 8));
 }
 TEST(rtc_unique, "UNIT-RTC-001", "Unique timestamps survive repeated and backward wall time") {
     struct RTC : mesh::RTCClock {
