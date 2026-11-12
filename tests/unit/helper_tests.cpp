@@ -31,6 +31,46 @@ TEST(string_normalization, "UNIT-STRING-002", "Decimal trimming and blank classi
     CHECK(StrHelper::isBlank(nullptr) && StrHelper::isBlank("") && StrHelper::isBlank(" \t\r\n"));
     CHECK(!StrHelper::isBlank(" a ") && !StrHelper::isBlank("0"));
 }
+TEST(text_then_padding, "UNIT-STRING-003", "A received text is printable characters followed only by zero padding") {
+    auto ok = [](std::vector<uint8_t> bytes, size_t pad = 0) {
+        bytes.insert(bytes.end(), pad, 0);
+        return StrHelper::isTextThenPadding(bytes.data(), bytes.size());
+    };
+    auto text = [](const char *s) { return std::vector<uint8_t>(s, s + std::strlen(s)); };
+    CHECK(ok(text("get name"), 3));
+    CHECK(ok(text("exactly-11!")));                       // fills the block: no terminator, no padding
+    CHECK(ok(text("set name K\xC3\xA9kes \xF0\x9F\x93\xA1"), 5));   // UTF-8
+    CHECK(ok(text("two\nlines\r\n\tindented"), 2));
+    CHECK(ok({}, 11) && ok({}));                           // empty text
+    CHECK(!ok(text("get name\x01"), 2));                   // control character inside the text
+    CHECK(!ok(text("get name\x1B[0m"), 2));
+    CHECK(!ok(text("get name\xFF"), 2));
+    std::vector<uint8_t> tail = text("get name");          // bytes after the terminator
+    tail.insert(tail.end(), {0, 0x01, 0x11, 0x22});
+    CHECK(!ok(tail, 4));
+    tail = text("get name");
+    tail.insert(tail.end(), {0, 0, 0, 0xFF});
+    CHECK(!ok(tail));
+    CHECK(!ok({0, 0x01}, 9));                              // empty text, then data
+    // A plain text may carry its attempt number (4 and up) right after the terminator.
+    auto plain = [](std::vector<uint8_t> bytes, size_t pad = 0) {
+        bytes.insert(bytes.end(), pad, 0);
+        return StrHelper::isTextThenPadding(bytes.data(), bytes.size(), true);
+    };
+    std::vector<uint8_t> retry = text("hello");
+    retry.insert(retry.end(), {0, 4});
+    CHECK(plain(retry, 9) && plain(retry) && !ok(retry, 9));
+    retry.back() = 254;
+    CHECK(plain(retry, 9));
+    for (uint8_t bad : {uint8_t(1), uint8_t(3), uint8_t(0xFF)}) {   // not attempt numbers
+        retry.back() = bad;
+        CHECK(!plain(retry, 9));
+    }
+    retry.back() = 7;
+    retry.push_back(0x55);                                 // anything after the attempt number
+    CHECK(!plain(retry, 8));
+    CHECK(plain(text("hello"), 11) && !plain(text("hello\x01"), 2));
+}
 TEST(rtc_unique, "UNIT-RTC-001", "Unique timestamps survive repeated and backward wall time") {
     struct RTC : mesh::RTCClock {
         uint32_t now = 100;

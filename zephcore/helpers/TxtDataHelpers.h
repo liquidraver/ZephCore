@@ -52,6 +52,26 @@ public:
 		s[i] = '\0';
 	}
 
+	/* A received text is its characters, then zero padding up to the end of the
+	 * decrypted block. True when every byte before the first NUL is a printable
+	 * character (0x20 and up, not 0xFF) or tab, LF, CR, and every byte from that
+	 * NUL to `len` is zero. With `attempt_byte` (a TXT_TYPE_PLAIN text), the byte
+	 * right after the NUL may be the extended attempt number, 4 to 254. */
+	static bool isTextThenPadding(const uint8_t *text, size_t len, bool attempt_byte = false) {
+		size_t i = 0;
+		for (; i < len && text[i] != 0; i++) {
+			uint8_t c = text[i];
+			if (c == 0xFF || (c < 0x20 && c != '\t' && c != '\n' && c != '\r')) return false;
+		}
+		if (attempt_byte && i + 1 < len && text[i + 1] >= 4 && text[i + 1] != 0xFF) {
+			i += 2;	/* the NUL and the attempt number */
+		}
+		for (; i < len; i++) {
+			if (text[i] != 0) return false;
+		}
+		return true;
+	}
+
 	static bool isBlank(const char *str) {
 		if (str == nullptr) return true;
 		while (*str) {

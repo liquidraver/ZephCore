@@ -539,6 +539,11 @@ void RoomServerMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int send
     if (!(flags == TXT_TYPE_PLAIN || flags == TXT_TYPE_CLI_DATA ||
           flags == TXT_TYPE_CLI_COMMAND)) {
       LOG_DBG("onPeerDataRecv: unsupported text type: flags=%02x", flags);
+    } else if (!StrHelper::isTextThenPadding(&data[5], len - 5, flags == TXT_TYPE_PLAIN)) {
+      /* A command or post is text, then zero padding (a post may carry its
+       * attempt number); anything else is dropped before it can move the
+       * client's timestamp (LLD 07 section 28). */
+      LOG_DBG("onPeerDataRecv: text is not text plus padding");
     } else if (sender_timestamp >= client->last_timestamp) {
       bool is_retry = (sender_timestamp == client->last_timestamp);
       client->last_timestamp = sender_timestamp;
