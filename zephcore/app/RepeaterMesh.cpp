@@ -264,9 +264,9 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
       }
     }
   } else if (sender_timestamp > client->last_timestamp) {
-    // ZEPHCORE: a fresh re-login of a known client (blank password) also clears a
-    // forged request mark; a replayed one moves nothing (LLD 07 section 28).
-    client->last_timestamp = sender_timestamp;
+    // ZEPHCORE: a fresh re-login of a known client (blank password) clears a forged
+    // request mark. It proves no password, so it never moves last_timestamp: the
+    // mark of CLI and login (LLD 07 section 28).
     client->last_req_timestamp = sender_timestamp;
   } else {
     // ZEPHCORE: a blank re-login at or below the mark is a replay: no reply, so no
