@@ -259,7 +259,7 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
     data[len] = 0; // need to make a C string again, with null terminator
 
     // ZEPHCORE: a text is characters, then zero padding (a plain one may carry its
-    // attempt number); anything else is dropped. A signed text starts 4 bytes later.
+    // attempt number and padding hint); anything else is dropped. A signed text starts 4 bytes later.
     size_t text_ofs = (flags == TXT_TYPE_SIGNED_PLAIN) ? 9 : 5;
     if (len < text_ofs || !StrHelper::isTextThenPadding(&data[text_ofs], len - text_ofs, flags == TXT_TYPE_PLAIN)) {
       MESH_DEBUG_PRINTLN("onPeerDataRecv: text is not text plus padding");

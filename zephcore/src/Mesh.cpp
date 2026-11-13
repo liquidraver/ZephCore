@@ -217,6 +217,12 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
                 }
                 uint8_t* path = &data[k]; k += hash_size*hash_count;
                 uint8_t extra_type = data[k++] & 0x0F;   // upper 4 bits reserved for future use
+                // ZEPHCORE: the extra is a RESPONSE, an ACK or the 0xFF filler; a text or
+                // request relabelled as a path return has another byte here (LLD 02).
+                if (data[k - 1] != PAYLOAD_TYPE_RESPONSE && data[k - 1] != PAYLOAD_TYPE_ACK && data[k - 1] != 0xFF) {
+                  MESH_DEBUG_PRINTLN("%s PAYLOAD_TYPE_PATH, bad extra type: %u", getLogDateTime(), (uint32_t)data[k - 1]);
+                  break;
+                }
                 uint8_t* extra = &data[k];
                 uint8_t extra_len = len - k;   // remainder of packet (may be padded with zeroes!)
                 if (onPeerPathRecv(pkt, j, secret, path, path_len, extra_type, extra, extra_len)) {

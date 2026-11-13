@@ -79,6 +79,15 @@ public:
 		return true;
 	}
 
+	/* True when every byte is zero: what follows a fixed-size field in a
+	 * decrypted block is the cipher's padding. */
+	static bool isZeroPadding(const uint8_t *p, size_t len) {
+		for (size_t i = 0; i < len; i++) {
+			if (p[i] != 0) return false;
+		}
+		return true;
+	}
+
 	static bool isBlank(const char *str) {
 		if (str == nullptr) return true;
 		while (*str) {

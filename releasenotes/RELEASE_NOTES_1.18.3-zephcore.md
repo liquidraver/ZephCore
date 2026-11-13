@@ -60,6 +60,8 @@ minutes on USB (which dropped Bluetooth), and the GPS is switched on rather than
 - **Lower power when off or idle:** RAK4631 and RAK3401 1W switch off WisBlock slot power on `poweroff` (about
   30 mA to 1.3 mA with GPS, as measured by MeshCore); the unused radio on RAK3401 firmware on a RAK4631 core
   sleeps; e-paper controllers on T-Echo and ThinkNode M1 sleep while the screen is off.
+- **Room server:** a login no longer lowers a member's or admin's role. A mistyped password on a room with
+  `allow.read.only` on used to turn an admin into a read-only guest; lowering a role is `setperm`'s.
 - **KISS modem:** an `EncryptData` plaintext over 184 bytes is refused instead of overwriting memory.
 
 ## New

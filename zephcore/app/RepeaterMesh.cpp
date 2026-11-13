@@ -238,6 +238,7 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
     bool secret_changed = memcmp(client->shared_secret, secret, PUB_KEY_SIZE) != 0;
 
     client->last_timestamp = sender_timestamp;
+    client->last_req_timestamp = sender_timestamp;  // a login clears a forged request mark
     client->last_activity = getRTCClock()->getCurrentTime();
     /* Role assignment only ever escalates. putClient() hands back the
      * existing entry for a known pubkey, so writing the role bits
@@ -262,6 +263,16 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
         dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
       }
     }
+  } else if (sender_timestamp > client->last_timestamp) {
+    // ZEPHCORE: a fresh re-login of a known client (blank password) also clears a
+    // forged request mark; a replayed one moves nothing (LLD 07 section 28).
+    client->last_timestamp = sender_timestamp;
+    client->last_req_timestamp = sender_timestamp;
+  } else {
+    // ZEPHCORE: a blank re-login at or below the mark is a replay: no reply, so no
+    // path return echoing its outer path.
+    LOG_WRN("Possible login replay attack!");
+    return 0;
   }
 
   if (is_flood) {
@@ -746,6 +757,12 @@ void RepeaterMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, c
 
     reply_path_len = OUT_PATH_UNKNOWN;
     if (data[4] == 0 || data[4] >= ' ') {
+      // A password is text, then zero padding; anything else is dropped before it
+      // can move the client's timestamp (LLD 07 section 28).
+      if (!StrHelper::isTextThenPadding(&data[4], len - 4)) {
+        MESH_DEBUG_PRINTLN("onAnonDataRecv: password is not text plus padding");
+        return;
+      }
       reply_len = handleLoginReq(sender, secret, timestamp, &data[4], packet->isRouteFlood());
     } else if (data[4] == ANON_REQ_TYPE_REGIONS && packet->isRouteDirect()) {
       reply_len = handleAnonRegionsReq(sender, timestamp, &data[5], (len > 5) ? (len - 5) : 0);
@@ -855,11 +872,13 @@ void RepeaterMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender
     uint32_t timestamp;
     memcpy(&timestamp, data, 4);
 
-    if (timestamp > client->last_timestamp) { // prevent replay attacks
+    // ZEPHCORE: requests keep their own mark, so a request cannot lock out login
+    // or CLI (LLD 07 section 28).
+    if (timestamp > client->last_req_timestamp) { // prevent replay attacks
       int reply_len = handleRequest(client, timestamp, &data[4], len - 4);
       if (reply_len == 0) return; // invalid command
 
-      client->last_timestamp = timestamp;
+      client->last_req_timestamp = timestamp;
       client->last_activity = getRTCClock()->getCurrentTime();
 
       if (packet->isRouteFlood()) {
@@ -890,9 +909,12 @@ void RepeaterMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender
       MESH_DEBUG_PRINTLN("onPeerDataRecv: unsupported text type received: flags=%02x", (uint32_t)flags);
     } else if (!StrHelper::isTextThenPadding(&data[5], len - 5, flags == TXT_TYPE_PLAIN)) {
       // ZEPHCORE: a command is text, then zero padding (a plain text may carry its
-      // attempt number); anything else is dropped before it can move the client's
+      // attempt number and padding hint); anything else is dropped before it can move the client's
       // timestamp (LLD 07 section 28).
       MESH_DEBUG_PRINTLN("onPeerDataRecv: text is not text plus padding");
+    } else if (_reply_echo.matches(data, 5 + strnlen((const char *)&data[5], len - 5))) {
+      // ZEPHCORE: one of our own CLI replies coming back with the hash bytes swapped.
+      MESH_DEBUG_PRINTLN("onPeerDataRecv: text is our own reply");
     } else if (sender_timestamp >= client->last_timestamp) { // prevent replay attacks
       bool is_retry = (sender_timestamp == client->last_timestamp);
       client->last_timestamp = sender_timestamp;
@@ -934,6 +956,7 @@ void RepeaterMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender
         }
         memcpy(temp, &timestamp, 4);        // mostly an extra blob to help make packet_hash unique
         temp[4] = (TXT_TYPE_CLI_DATA << 2); // NOTE: legacy was: TXT_TYPE_PLAIN
+        _reply_echo.note(temp, 5 + text_len);
 
         auto reply = createDatagram(PAYLOAD_TYPE_TXT_MSG, client->id, secret, temp, 5 + text_len);
         if (reply) {
@@ -1126,7 +1149,10 @@ void RepeaterMesh::begin(RepeaterDataStore* store) {
   {
     uint32_t now = getRTCClock()->getCurrentTime();
     _replay_floor = now > REPLAY_BOOT_SLACK ? now - REPLAY_BOOT_SLACK : 0;
-    for (int i = 0; i < acl.getNumClients(); i++) acl.getClientByIdx(i)->last_timestamp = _replay_floor;
+    for (int i = 0; i < acl.getNumClients(); i++) {
+      acl.getClientByIdx(i)->last_timestamp = _replay_floor;
+      acl.getClientByIdx(i)->last_req_timestamp = _replay_floor;
+    }
   }
   region_map.load(_store->getFS());
   loadFilter();  // ZEPHCORE
@@ -1448,6 +1474,7 @@ void RepeaterMesh::handleCommand(uint32_t sender_timestamp, char* command, char*
           if (!dirty_contacts_expiry) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
           ClientInfo* c = acl.getClient(pubkey, hex_len / 2);  // ZEPHCORE: a new entry starts at the floor
           if (c && c->last_timestamp < _replay_floor) c->last_timestamp = _replay_floor;
+          if (c && c->last_req_timestamp < _replay_floor) c->last_req_timestamp = _replay_floor;
           strcpy(reply, "OK");
         } else {
           strcpy(reply, "Err - invalid params");

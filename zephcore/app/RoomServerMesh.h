@@ -20,6 +20,7 @@
 #include <helpers/RoutingPolicy.h>
 #include <helpers/TransportKeyStore.h>
 #include <helpers/RateLimiter.h>
+#include <helpers/ReplyEchoGuard.h>
 
 // ZEPHCORE: the version is injected by CMakeLists.txt; these fallbacks only
 // apply to builds that bypass it.
@@ -92,6 +93,7 @@ class RoomServerMesh : public mesh::Mesh, public CommonCLICallbacks {
   bool recv_pkt_unscoped_flood;
   TransportKey default_scope;
   RateLimiter login_fail_limiter;  // wrong-password attempts (MeshCore#2556)
+  ReplyEchoGuard _reply_echo;      // our last CLI replies, refused as commands
   uint32_t _replay_floor = 0;      // lowest last_timestamp this boot (begin())
   bool region_load_active;
   unsigned long dirty_contacts_expiry;

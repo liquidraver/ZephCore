@@ -20,6 +20,7 @@ struct ClientInfo {
   uint8_t shared_secret[PUB_KEY_SIZE];
   uint32_t last_timestamp;   // by THEIR clock  (transient)
   uint32_t last_activity;    // by OUR clock    (transient)
+  uint32_t last_req_timestamp;  // ZEPHCORE: by THEIR clock (transient), REQ only; a login resets it
   union  {
     struct {
       uint32_t sync_since;  // sync messages SINCE this timestamp (by OUR clock)
@@ -53,6 +54,7 @@ struct ClientInfo {
     memset(shared_secret, 0, sizeof(shared_secret));
     last_timestamp = 0;
     last_activity = 0;
+    last_req_timestamp = 0;
     memset(&extra, 0, sizeof(extra));
   }
 };

@@ -1,5 +1,6 @@
 #include "test.h"
 #include <TxtDataHelpers.h>
+#include <ReplyEchoGuard.h>
 #include <battery_curve.h>
 #include <mesh/MeshCore.h>
 #include <algorithm>
@@ -89,6 +90,105 @@ TEST(text_then_padding, "UNIT-STRING-003", "A received text is printable charact
     not_hint = text("hello");
     not_hint.insert(not_hint.end(), {0, 0x5A});            // the hint byte where the attempt number goes: an attempt number
     CHECK(plain(not_hint, 8));
+}
+TEST(login_password_field, "UNIT-STRING-004", "A path return whose path reaches the password field is not a login") {
+    // A login is [timestamp 4][password] (repeater) or [timestamp 4][sync_since 4][password] (room),
+    // zero padded to the AES block. Genuine ones pass.
+    auto login = [](std::vector<uint8_t> head, const char *pw) {
+        std::vector<uint8_t> pt = head;
+        pt.insert(pt.end(), pw, pw + std::strlen(pw));
+        pt.resize((pt.size() + 15) / 16 * 16, 0);
+        return pt;
+    };
+    for (const char *pw : {"", "password", "fifteen-chars!!"}) {
+        auto rep = login({1, 2, 3, 0x6A}, pw);
+        auto room = login({1, 2, 3, 0x6A, 9, 9, 9, 9}, pw);
+        CHECK(StrHelper::isTextThenPadding(&rep[4], rep.size() - 4));
+        CHECK(StrHelper::isTextThenPadding(&room[8], room.size() - 8));
+    }
+    // A path return is [path_len][path][extra_type][extra]. Whatever the attacker writes into the
+    // echoed path, the non-zero extra_type lands in or after the password field and fails it.
+    for (size_t offset : {size_t(4), size_t(8)}) {
+        for (size_t n = offset - 1; n <= 63; ++n) {
+            for (uint8_t extra_type : {uint8_t(0x01), uint8_t(0x03), uint8_t(0xFF)}) {
+                for (size_t nul = offset; nul <= 1 + n; ++nul) {   // where the attacker ends the password
+                    std::vector<uint8_t> pt(1 + n, 'a');
+                    pt[0] = uint8_t(n);
+                    for (size_t i = nul; i < pt.size(); ++i) pt[i] = 0;
+                    pt.push_back(extra_type);
+                    pt.insert(pt.end(), 4, 0);                     // extra: worst case all zero
+                    pt.resize((pt.size() + 15) / 16 * 16, 0);
+                    CHECK(!StrHelper::isTextThenPadding(&pt[offset], pt.size() - offset));
+                }
+            }
+        }
+    }
+    // A shorter path is not caught here: with a 4-byte extra (a reciprocal path, an ACK) the
+    // plaintext ends before the room's password field, which then reads as a blank password.
+    // The room's blank re-login therefore must not move last_timestamp (LLD 07 section 28).
+    for (size_t n = 0; n <= 2; ++n) {
+        std::vector<uint8_t> pt(1 + n, 0xEE);
+        pt[0] = uint8_t(n);
+        pt.push_back(0xFF);
+        pt.insert(pt.end(), 4, 0xA5);
+        pt.resize(16, 0);
+        CHECK(StrHelper::isTextThenPadding(&pt[8], pt.size() - 8));
+    }
+}
+TEST(keep_alive_padding, "UNIT-STRING-005", "A room keep-alive is 9 bytes, then zero padding") {
+    // Genuine: [timestamp 4][0x02][sync_since 4], zero padded to the AES block.
+    std::vector<uint8_t> ka = {1, 2, 3, 0x6A, 0x02, 9, 9, 9, 9};
+    ka.resize(16, 0);
+    CHECK(StrHelper::isZeroPadding(&ka[9], ka.size() - 9));
+    CHECK(StrHelper::isZeroPadding(ka.data(), 0));
+    // A path return read as a keep-alive: once the path reaches byte 4 (the request type) the
+    // extra_type, or the extra after it, lands at byte 9 or later.
+    for (size_t n = 8; n <= 63; ++n) {
+        for (uint8_t extra_type : {uint8_t(0x01), uint8_t(0x03), uint8_t(0xFF)}) {
+            std::vector<uint8_t> pt(1 + n, 0);
+            pt[0] = uint8_t(n);
+            pt[4] = 0x02;
+            pt.push_back(extra_type);
+            pt.insert(pt.end(), 4, 0);                         // extra: worst case all zero
+            pt.resize((pt.size() + 15) / 16 * 16, 0);
+            CHECK(!StrHelper::isZeroPadding(&pt[9], pt.size() - 9));
+        }
+    }
+    for (size_t n = 4; n <= 7; ++n) {                          // shorter: the extra's bytes land there
+        std::vector<uint8_t> pt(1 + n, 0);
+        pt[0] = uint8_t(n);
+        pt[4] = 0x02;
+        pt.push_back(0xFF);
+        pt.insert(pt.end(), 4, 0xA5);
+        pt.resize(16, 0);
+        CHECK(!StrHelper::isZeroPadding(&pt[9], pt.size() - 9));
+    }
+}
+TEST(reply_echo_guard, "UNIT-STRING-006", "A server's own CLI reply is recognised when it comes back") {
+    ReplyEchoGuard guard;
+    auto reply = [](uint32_t ts, const char *text) {
+        std::vector<uint8_t> pt(5);
+        std::memcpy(pt.data(), &ts, 4);
+        pt[4] = 1 << 2;                                        // TXT_TYPE_CLI_DATA
+        pt.insert(pt.end(), text, text + std::strlen(text));
+        return pt;
+    };
+    auto first = reply(1000, "password now: hunter2");
+    CHECK(!guard.matches(first.data(), first.size()));         // nothing sent yet
+    guard.note(first.data(), first.size());
+    CHECK(guard.matches(first.data(), first.size()));
+    auto other_time = reply(1001, "password now: hunter2");    // the admin typing the same text
+    auto other_text = reply(1000, "password now: hunter3");
+    CHECK(!guard.matches(other_time.data(), other_time.size()));
+    CHECK(!guard.matches(other_text.data(), other_text.size()));
+    for (uint32_t i = 0; i < ReplyEchoGuard::SLOTS - 1; ++i) { // still held with the table full
+        auto r = reply(2000 + i, "OK");
+        guard.note(r.data(), r.size());
+    }
+    CHECK(guard.matches(first.data(), first.size()));
+    auto last = reply(3000, "OK");
+    guard.note(last.data(), last.size());                      // the oldest is replaced
+    CHECK(!guard.matches(first.data(), first.size()) && guard.matches(last.data(), last.size()));
 }
 TEST(rtc_unique, "UNIT-RTC-001", "Unique timestamps survive repeated and backward wall time") {
     struct RTC : mesh::RTCClock {
