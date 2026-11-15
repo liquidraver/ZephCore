@@ -316,7 +316,7 @@ Companions spread their originated floods with `getInitialFloodJitter()`, a fixe
 
 - **Peer-to-peer**: ECDH shared secret (Curve25519) → AES-128-ECB encrypt → 2-byte HMAC-SHA256 MAC
 - **Group channels**: SHA-256 of channel name → AES key
-- **Advertisements**: Ed25519 signature over (pubkey + timestamp + app_data)
+- **Advertisements**: Ed25519 signature over (pubkey + timestamp + app_data). `Identity::verify` refuses public keys of small order (order 1, 2, 4 or 8, the all-zero key among them): Monocypher's cofactored check would otherwise accept an all-zero signature under them for any message
 - **ACKs**: SHA-256(shared_secret + packet_hash) truncated to 4 bytes
 
 ### 4.9 Mesh Time Sync (Clock Consensus)

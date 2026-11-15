@@ -83,3 +83,48 @@ TEST(identity_ecdh, "UNIT-IDENTITY-005", "Real Ed25519-to-X25519 exchange agrees
     CHECK(std::any_of(ab, ab + 32, [](auto b) { return b != 0; }));
     // Pairwise property only: an independent ECDH known-answer fixture remains planned.
 }
+TEST(identity_zero_key, "UNIT-IDENTITY-006", "All-zero public key: verify terminates and rejects every signature") {
+    const uint8_t zero_pub[32] = {};
+    mesh::Identity id; std::copy(zero_pub, zero_pub + 32, id.pub_key);
+    uint8_t msg[40]; for (unsigned i = 0; i < sizeof(msg); ++i) msg[i] = uint8_t(i * 7);
+    uint8_t sig[64] = {};
+    unsigned accepted_zero_sig = 0;
+    for (unsigned ts = 0; ts < 64; ++ts) { msg[32] = uint8_t(ts); accepted_zero_sig += id.verify(sig, msg, sizeof(msg)); }
+    uint8_t identity_r[64] = {1};  // R = neutral point, S = 0
+    unsigned accepted_identity_r = 0;
+    for (unsigned ts = 0; ts < 64; ++ts) { msg[32] = uint8_t(ts); accepted_identity_r += id.verify(identity_r, msg, sizeof(msg)); }
+    uint32_t x = 12345; unsigned accepted_random = 0;
+    for (unsigned n = 0; n < 2000; ++n) {
+        for (auto& b : sig) { x = x * 1103515245u + 12345u; b = uint8_t(x >> 16); }
+        sig[63] &= 0x0F;  // keep S below L so the equation actually runs
+        accepted_random += id.verify(sig, msg, sizeof(msg));
+    }
+    CHECK(accepted_random == 0);
+    CHECK(accepted_zero_sig == 0);
+    CHECK(accepted_identity_r == 0);
+}
+TEST(identity_small_order_keys, "UNIT-IDENTITY-007", "Every small-order key encoding is refused, with or without the sign bit") {
+    // Small-order Edwards25519 encodings as listed by libsodium (ge25519_has_small_order).
+    const char *encodings[] = {
+        "0000000000000000000000000000000000000000000000000000000000000000",  // order 4
+        "0100000000000000000000000000000000000000000000000000000000000000",  // neutral, order 1
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",  // order 8
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",  // order 8
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",  // y = p-1, order 2
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",  // y = p (non-canonical 0)
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",  // y = p+1 (non-canonical 1)
+    };
+    uint8_t msg[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    for (auto text : encodings) {
+        for (uint8_t sign : {0x00, 0x80}) {
+            auto key = hex(text); key[31] |= sign;
+            mesh::Identity id; std::copy(key.begin(), key.end(), id.pub_key);
+            for (const auto& r : {std::vector<uint8_t>(32, 0), key, hex(encodings[1])}) {
+                uint8_t sig[64] = {}; std::copy(r.begin(), r.end(), sig);
+                for (uint8_t ts = 0; ts < 16; ++ts) { msg[0] = ts; CHECK(!id.verify(sig, msg, sizeof(msg))); }
+            }
+        }
+    }
+    auto good = identity(1); auto signature = hex(vectors[1].signature); uint8_t m = 0x72;
+    CHECK(good.verify(signature.data(), &m, 1));
+}

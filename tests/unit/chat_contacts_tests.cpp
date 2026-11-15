@@ -2,6 +2,7 @@
 #include "dispatcher_fixture.h"
 #include <BaseChatMesh.h>
 #include <cstring>
+#include <AdvertDataHelpers.h>
 
 namespace {
 struct Rng : mesh::RNG {
@@ -106,4 +107,23 @@ TEST(trace_partial_hash, "UNIT-CHAT-003", "A TRACE ending in a partial hash entr
                                 1, 2, 3, 4, 5, 6, 7, 8, 0x01, 0xEE, 0xEE, pub[0]});
     f.mesh.loop();
     CHECK(f.radio.attempts == 0 && f.pool.getOutboundTotal() == 0 && f.pool.getFreeCount() == 32);
+}
+TEST(zero_key_advert, "UNIT-CHAT-004", "An all-zero-key advert with an all-zero signature is dropped, not stored or relayed") {
+    ChatFixture f; f.mesh.forward = true;
+    uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+    f.mesh.self_id.fromSeed(seed);
+    f.mesh.begin();
+    uint8_t app[32]; AdvertDataBuilder builder(ADV_TYPE_CHAT, "Z"); int app_len = builder.encodeTo(app);
+    for (uint32_t n = 0; n < 8; ++n) {
+        std::vector<uint8_t> raw = {uint8_t((PAYLOAD_TYPE_ADVERT << 2) | ROUTE_TYPE_FLOOD), 0};
+        raw.insert(raw.end(), PUB_KEY_SIZE, 0);                     // pub key
+        uint32_t ts = 1700000000 + n; raw.insert(raw.end(), (uint8_t*)&ts, (uint8_t*)&ts + 4);
+        raw.insert(raw.end(), SIGNATURE_SIZE, 0);                   // signature
+        raw.insert(raw.end(), app, app + app_len);
+        f.radio.incoming.push_back(raw);
+        f.mesh.loop();
+        f.clock.now += 5000; f.radio.completion = true; f.mesh.loop(); f.mesh.loop();
+    }
+    CHECK(f.mesh.getNumContacts() == 0);
+    CHECK(f.radio.sent.empty());
 }

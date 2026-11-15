@@ -86,8 +86,25 @@ Identity::Identity(const char *pub_hex)
 	Utils::fromHex(pub_key, PUB_KEY_SIZE, pub_hex);
 }
 
+/* True if pub decodes to a point of order 1, 2, 4 or 8 (any encoding,
+ * canonical or not). With R = pub, S = 0 and h = 0 the check equation is
+ * [8](-R) == 0, which holds exactly for those points; zero scalars keep the
+ * ladder to two steps. A key that does not decode returns false here and is
+ * rejected by the full check. See devdocs/lld/02-core-mesh.md. */
+static bool hasSmallOrder(const uint8_t pub[PUB_KEY_SIZE])
+{
+	uint8_t sig[SIGNATURE_SIZE] = {0};
+	const uint8_t zero_h[32] = {0};
+
+	memcpy(sig, pub, PUB_KEY_SIZE);
+	return crypto_eddsa_check_equation(sig, pub, zero_h) == 0;
+}
+
+/* Rejects small-order public keys: Monocypher's cofactored check accepts
+ * (R small order, S = 0) for any message under such a key. */
 bool Identity::verify(const uint8_t *sig, const uint8_t *message, int msg_len) const
 {
+	if (hasSmallOrder(pub_key)) return false;
 	return crypto_ed25519_check(sig, pub_key, message, (size_t)msg_len) == 0;
 }
 
