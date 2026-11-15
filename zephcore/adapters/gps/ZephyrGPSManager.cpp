@@ -101,7 +101,8 @@ static uint64_t standby_interval_ms = 0; /* How long standby lasts (for next-wak
 
 /* Acquire windows (Kconfig) and the duty interval (prefs, set at boot). */
 static const uint32_t gps_acquire_timeout_ms   = CONFIG_ZEPHCORE_GPS_FIX_TIMEOUT_SEC * 1000U;
-static const uint32_t gps_first_fix_timeout_ms = CONFIG_ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC * 1000U;
+/* `gps firstfix` (prefs gps.ffix), Kconfig default; 0 = no limit. */
+static uint32_t gps_first_fix_timeout_ms       = CONFIG_ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC * 1000U;
 static uint32_t gps_wake_interval_ms           = CONFIG_ZEPHCORE_GPS_POLL_INTERVAL_SEC * 1000U;
 /* prefs.gps_standby_max, see gps_set_standby_max_sec() */
 static uint32_t gps_standby_max_sec            = GPS_STANDBY_MAX_DEFAULT_SEC;
@@ -560,18 +561,44 @@ static void gps_hold_sleep_lock(bool hold)
 	}
 }
 
-/* Acquire-window timeout (ms) for the current phase: repeaters a fixed
- * 5 minutes; the long first-fix window for the first acquisition after enable
- * and after every full power-off; the warm timeout otherwise. */
+/* True while the current (or next) acquire window is a first-fix one: the
+ * first acquisition after enable, and on a companion every one after a full
+ * power-off. */
+static bool gps_first_fix_phase(void)
+{
+	if (!first_fix_acquired && !first_acquire_used) {
+		return true;
+	}
+	return !gps_repeater_mode && standby_powered_off;
+}
+
+/* Acquire-window timeout (ms) for the current phase: the first-fix limit in a
+ * first-fix phase, otherwise repeaters a fixed 5 minutes and companions the
+ * warm timeout. 0 = no limit (`gps firstfix 0`): the window ends at a fix. A
+ * `gps once` window is always bounded, by the Kconfig default then. */
 static uint32_t gps_acquire_window_ms(void)
 {
-	if (gps_repeater_mode) {
-		return GPS_REPEATER_SYNC_TIMEOUT_MS;
-	}
-	if (standby_powered_off || (!first_fix_acquired && !first_acquire_used)) {
+	if (gps_first_fix_phase()) {
+		if (gps_first_fix_timeout_ms == 0 && gps_once_active) {
+			return CONFIG_ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC * 1000U;
+		}
 		return gps_first_fix_timeout_ms;
 	}
-	return gps_acquire_timeout_ms;
+	return gps_repeater_mode ? GPS_REPEATER_SYNC_TIMEOUT_MS : gps_acquire_timeout_ms;
+}
+
+/* Arm the acquire-window timeout for `elapsed_ms` already spent in the window;
+ * a window without a limit has none. */
+static void gps_arm_window_timeout(uint32_t elapsed_ms)
+{
+	uint32_t window_ms = gps_acquire_window_ms();
+
+	if (window_ms == 0) {
+		k_work_cancel_delayable(&gps_timeout_work);
+		return;
+	}
+	k_work_reschedule(&gps_timeout_work,
+			  K_MSEC(window_ms > elapsed_ms ? window_ms - elapsed_ms : 0));
 }
 
 /* An acquire window ran its course (fix or timeout): a window without a good
@@ -670,8 +697,12 @@ static void gps_start_acquiring(void)
 	 * longer; see gps_acquire_window_ms). */
 	if (gps_windowed()) {
 		uint32_t timeout_ms = gps_acquire_window_ms();
-		LOG_INF("GPS: Acquire window %u s", timeout_ms / 1000U);
-		k_work_schedule(&gps_timeout_work, K_MSEC(timeout_ms));
+		if (timeout_ms == 0) {
+			LOG_INF("GPS: Acquire window until a fix (no first-fix limit)");
+		} else {
+			LOG_INF("GPS: Acquire window %u s", timeout_ms / 1000U);
+		}
+		gps_arm_window_timeout(0);
 	} else {
 		LOG_INF("GPS: Always-on (continuous, no standby)");
 	}
@@ -1104,6 +1135,34 @@ uint32_t gps_get_poll_interval_sec(void)
 #endif
 }
 
+void gps_set_first_fix_timeout_sec(uint32_t sec)
+{
+#if HAS_GNSS
+	if (sec > GPS_FIRST_FIX_TIMEOUT_MAX_SEC) {
+		sec = GPS_FIRST_FIX_TIMEOUT_MAX_SEC;
+	}
+	gps_first_fix_timeout_ms = sec * 1000U;
+
+	/* At once, as upstream: a first-fix window under way takes the new limit,
+	 * counted from its start. */
+	if (gps_enabled && gps_current_state == GPS_STATE_ACQUIRING && gps_windowed() &&
+	    gps_first_fix_phase()) {
+		gps_arm_window_timeout((uint32_t)(k_uptime_get() - acq_start_ms));
+	}
+#else
+	ARG_UNUSED(sec);
+#endif
+}
+
+uint32_t gps_get_first_fix_timeout_sec(void)
+{
+#if HAS_GNSS
+	return gps_first_fix_timeout_ms / 1000U;
+#else
+	return 0;
+#endif
+}
+
 void gps_set_standby_max_sec(uint32_t sec)
 {
 #if HAS_GNSS
@@ -1133,7 +1192,7 @@ void gps_set_poll_interval_sec(uint32_t interval)
 			k_work_cancel_delayable(&gps_timeout_work);
 		} else if (!k_work_delayable_is_pending(&gps_timeout_work)) {
 			/* Was always-on: arm a timeout so it starts duty cycling. */
-			k_work_reschedule(&gps_timeout_work, K_MSEC(gps_acquire_window_ms()));
+			gps_arm_window_timeout(0);
 		}
 	} else if (gps_current_state == GPS_STATE_STANDBY) {
 		k_work_cancel_delayable(&gps_wake_work);
@@ -1221,10 +1280,9 @@ void gps_request_fresh_fix(void)
 		/* Already acquiring: restart the timeout so the request gets a full window.
 		 * Always-on has no timeout to extend. */
 		if (gps_windowed()) {
-			uint32_t timeout_ms = gps_acquire_window_ms();
 			LOG_INF("GPS: Fresh fix requested, extending acquire timeout to %u s",
-				timeout_ms / 1000U);
-			k_work_reschedule(&gps_timeout_work, K_MSEC(timeout_ms));
+				gps_acquire_window_ms() / 1000U);
+			gps_arm_window_timeout(0);
 		}
 	}
 #endif

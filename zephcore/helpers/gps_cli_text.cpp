@@ -48,6 +48,15 @@ bool gps_cli_parse_period(const char *arg, uint32_t *seconds)
 	return true;
 }
 
+void gps_cli_first_fix(char *out, size_t cap, uint32_t seconds)
+{
+	if (seconds == 0) {
+		snprintf(out, cap, "> 0 (no limit)");
+	} else {
+		snprintf(out, cap, "> %lu", (unsigned long)seconds);
+	}
+}
+
 static void mode_text(char *out, size_t cap, uint32_t period_s)
 {
 	if (period_s == 0) {

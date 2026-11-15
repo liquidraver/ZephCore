@@ -119,6 +119,14 @@ void gps_set_poll_interval_sec(uint32_t interval);
  * effect at the next standby. */
 void gps_set_standby_max_sec(uint32_t sec);
 
+/* `gps firstfix`: limit of a first-fix acquire window (the first after enable,
+ * and on a companion every one after a full power-off), in seconds; 0 = until
+ * a fix. Default CONFIG_ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC, at most
+ * GPS_FIRST_FIX_TIMEOUT_MAX_SEC. A first-fix window under way takes it at once. */
+#define GPS_FIRST_FIX_TIMEOUT_MAX_SEC 86400U
+void gps_set_first_fix_timeout_sec(uint32_t sec);
+uint32_t gps_get_first_fix_timeout_sec(void);
+
 /* Get RTC time from GPS (returns Unix timestamp, 0 if no valid time) */
 int64_t gps_get_utc_time(void);
 

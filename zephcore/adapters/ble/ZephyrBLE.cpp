@@ -80,6 +80,7 @@ void zephcore_ble_dfu_request(void)
 
 /* Advertising data */
 static char device_name[DEVICE_NAME_MAX];
+static char custom_name[DEVICE_NAME_MAX];  /* `set ble.name`, "" = default */
 static const uint8_t ad_flags = BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR;
 static const int8_t ad_tx_power = BLE_TX_POWER;
 static const uint8_t nus_uuid[] = { BT_UUID_NUS_SRV_VAL };
@@ -246,29 +247,44 @@ static int secure_nus_send(struct bt_conn *conn, const void *data, uint16_t len)
 
 /* ========== Device name and advertising data ========== */
 
+/* Sanitize the advertised name to printable ASCII, in place: ':' and ';'
+ * become '-', non-ASCII bytes are dropped (iOS blanks a name containing any).
+ * Returns the new length. The mesh node name is untouched. */
+static size_t sanitize_device_name(void)
+{
+	size_t w = 0;
+	for (size_t r = 0; device_name[r]; r++) {
+		unsigned char c = (unsigned char)device_name[r];
+		if (c == ':' || c == ';') {
+			device_name[w++] = '-';
+		} else if (c >= 0x20 && c < 0x7F) {
+			device_name[w++] = (char)c;
+		}
+		/* else: drop control / non-ASCII (multi-byte UTF-8) bytes */
+	}
+	device_name[w] = '\0';
+	return w;
+}
+
+void zephcore_ble_set_custom_name(const char *name)
+{
+	snprintf(custom_name, sizeof(custom_name), "%s", name ? name : "");
+}
+
 static void build_device_name_and_adv(const char *name_from_prefs)
 {
-	if (name_from_prefs && name_from_prefs[0]) {
-		/* Prepend "MeshCore-" prefix so apps that filter on it can find us */
-		snprintf(device_name, sizeof(device_name), "MeshCore-%s", name_from_prefs);
-
-		/* Sanitize the advertised name to printable ASCII, in place: ':' and ';'
-		 * become '-', non-ASCII bytes are dropped (iOS blanks a name containing
-		 * any). The mesh node name is untouched. */
-		size_t w = 0;
-		for (size_t r = 0; device_name[r]; r++) {
-			unsigned char c = (unsigned char)device_name[r];
-			if (c == ':' || c == ';') {
-				device_name[w++] = '-';
-			} else if (c >= 0x20 && c < 0x7F) {
-				device_name[w++] = (char)c;
-			}
-			/* else: drop control / non-ASCII (multi-byte UTF-8) bytes */
+	/* A custom name as given, without the prefix; one that sanitizes to
+	 * nothing falls back to the default. */
+	snprintf(device_name, sizeof(device_name), "%s", custom_name);
+	if (sanitize_device_name() == 0) {
+		if (name_from_prefs && name_from_prefs[0]) {
+			/* Prepend "MeshCore-" prefix so apps that filter on it can find us */
+			snprintf(device_name, sizeof(device_name), ZEPHCORE_BLE_NAME_PREFIX "%s", name_from_prefs);
+			sanitize_device_name();
+		} else {
+			/* Fallback - should never happen since prefs.node_name has default */
+			snprintf(device_name, sizeof(device_name), "MeshCore");
 		}
-		device_name[w] = '\0';
-	} else {
-		/* Fallback - should never happen since prefs.node_name has default */
-		snprintf(device_name, sizeof(device_name), "MeshCore");
 	}
 
 	bt_set_name(device_name);

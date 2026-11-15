@@ -1022,10 +1022,11 @@ config ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC
 	  when the duty interval is above the `gps standby` limit, on every
 	  board. Longer than the normal fix timeout because a cold start may
 	  need to download almanac data. If no fix is acquired in this
-	  window the node drops into the normal duty cycle anyway, so the
-	  GPS can never stay powered indefinitely with no sky view.
-	  Default 300s (5 minutes). Companion mode only; repeaters use a
-	  fixed 5-minute time-sync window.
+	  window the node drops into the normal duty cycle anyway.
+	  Default 300s (5 minutes). The build default of `gps firstfix`
+	  (prefs gps.ffix), which overrides it at runtime (0 = until a fix,
+	  up to 1 day). Repeaters use it for their first window after
+	  enable, then a fixed 5-minute time-sync window.
 
 config ZEPHCORE_REPEATER_GPS_INTERVAL_SEC
 	int "Repeater GPS duty interval in seconds (boot default)"

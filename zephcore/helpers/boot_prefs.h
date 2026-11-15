@@ -38,6 +38,9 @@ static inline void apply_boot_prefs(const NodePrefs *p, bool gps_time_sync)
 		}
 		gps_guard_set_reference(p->node_lat, p->node_lon);
 #endif
+		if (p->gps_first_fix >= 0) {
+			gps_set_first_fix_timeout_sec((uint32_t)p->gps_first_fix);
+		}
 		gps_set_poll_interval_sec(p->gps_interval);
 		gps_set_standby_max_sec(p->gps_standby_max);
 		gps_set_repeater_mode(true);

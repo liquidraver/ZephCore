@@ -150,6 +150,8 @@ struct NodePrefs {
 	 * state between fixes, longer ones power it off fully. 0 = always off. */
 	uint32_t gps_standby_max;
 	uint8_t advert_loc_policy;
+	/* `gps firstfix` (upstream's gps.ffix): seconds, 0 = no limit, -1 = Kconfig default */
+	int32_t gps_first_fix;
 	/* GPS guard (CONFIG_ZEPHCORE_GPS_GUARD), upstream's gps.fence / gps.guard */
 	int32_t gps_fence;              // metres, 0 = off, -1 = Kconfig default
 	uint8_t gps_guard;              // 1 = on
@@ -203,6 +205,9 @@ struct NodePrefs {
 	uint8_t telemetry_mode_loc;
 	uint8_t telemetry_mode_env;
 	uint32_t ble_pin;
+	/* `set ble.name` (upstream's ble_name): the advertised BLE name, "" =
+	 * "MeshCore-" + node name. Read at boot. */
+	char ble_name[32];
 	uint8_t buzzer_quiet;
 	uint8_t autoadd_config;
 	uint8_t client_repeat;          // 1 = offgrid mode (forward packets)
@@ -358,6 +363,7 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 	p->gps_enabled_set     = saneBool<uint8_t>(p->gps_enabled_set, 0);
 	p->gps_guard           = saneBool<uint8_t>(p->gps_guard, 1);
 	if (p->gps_fence < -1 || p->gps_fence > 20000000) p->gps_fence = -1;
+	if (p->gps_first_fix < -1 || p->gps_first_fix > 86400) p->gps_first_fix = -1;
 	p->auto_shutdown_set   = saneBool<uint8_t>(p->auto_shutdown_set, 0);
 	p->rx_duty_cycle       = saneBool<uint8_t>(p->rx_duty_cycle, 0);
 	p->leds_disabled       = saneBool<uint8_t>(p->leds_disabled, 0);
@@ -478,6 +484,7 @@ static inline void initNodePrefs(NodePrefs* prefs) {
 	prefs->gps_standby_max = GPS_STANDBY_MAX_DEFAULT_SEC;
 	prefs->advert_loc_policy = ADVERT_LOC_NONE;
 	prefs->gps_fence = -1;
+	prefs->gps_first_fix = -1;
 	prefs->gps_guard = 1;
 	prefs->adc_multiplier = 0.0f;
 	prefs->rx_boost = 1;              // Default to boosted RX for better sensitivity

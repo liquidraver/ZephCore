@@ -16,6 +16,9 @@ void gps_cli_duration(char *out, size_t cap, uint32_t seconds);
  * UINT32_MAX seconds. False for anything else (empty, sign, fraction, junk). */
 bool gps_cli_parse_period(const char *arg, uint32_t *seconds);
 
+/* `gps firstfix`: "> 3600", or "> 0 (no limit)". */
+void gps_cli_first_fix(char *out, size_t cap, uint32_t seconds);
+
 /* What the GPS manager reports, as the replies need it. */
 struct gps_cli_view {
 	bool on;             /* requested on (prefs, or a `gps once` window) */

@@ -918,7 +918,7 @@ Per acquire window: the time from its start to its first good fix (4+ satellites
 
 Two separate timeouts apply to acquisition:
 
-- `CONFIG_ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC` (default 300s): the cold-start window, used for every acquisition that follows a full power-off: the first one after `gps_enable()` (boot, `gps on`; `gps off` is a full power-off on every board) and every wake from a standby longer than `prefs.gps_standby_max`. Longer to allow almanac download and poor reception.
+- `CONFIG_ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC` (default 300s): the cold-start window, used for every acquisition that follows a full power-off: the first one after `gps_enable()` (boot, `gps on`; `gps off` is a full power-off on every board) and every wake from a standby longer than `prefs.gps_standby_max`. Longer to allow almanac download and poor reception. `gps firstfix` (`prefs.gps_first_fix`, prefs.json `gps.ffix`) overrides it at runtime, `gps_set_first_fix_timeout_sec()`: 0 = no limit (the window ends at a fix; a `gps once` window keeps the Kconfig bound), at most 86400 s. Repeaters take it for the first window after enable only.
 - `CONFIG_ZEPHCORE_GPS_FIX_TIMEOUT_SEC` (default 120s): the normal per-wake timeout for all other acquisitions (warm start).
 
 Like the standby depth, the choice follows from the duty interval alone, never from the board.

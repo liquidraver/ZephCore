@@ -106,6 +106,19 @@ TEST(gpscli_stats, "UNIT-GPSCLI-005", "gps fix_stats: rounded TTFF last/max, das
     CHECK(std::string(b) == "> ttf:12s/3m ok:4 miss:0");
 }
 
+TEST(gpscli_firstfix, "UNIT-GPSCLI-007", "gps firstfix: seconds, or 0 (no limit); the value takes gps period's syntax") {
+    char b[32];
+    gps_cli_first_fix(b, sizeof(b), 0);
+    CHECK(std::string(b) == "> 0 (no limit)");
+    gps_cli_first_fix(b, sizeof(b), 3600);
+    CHECK(std::string(b) == "> 3600");
+    uint32_t s = 0;
+    CHECK(gps_cli_parse_period("1h", &s) && s == 3600);
+    CHECK(gps_cli_parse_period("0", &s) && s == 0);
+    CHECK(gps_cli_parse_period("1d", &s) && s == 86400);
+    CHECK(!gps_cli_parse_period("", &s));
+}
+
 TEST(gpscli_cap, "UNIT-GPSCLI-006", "Replies stay inside a small buffer, terminated") {
     gps_cli_view v = view();
     v.has_fix = true;

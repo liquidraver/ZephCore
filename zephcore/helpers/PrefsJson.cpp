@@ -45,6 +45,7 @@ protected:
 		def("en", _p->gps_enabled);
 		def("int", _p->gps_interval);
 		def("adv_loc", _p->advert_loc_policy);
+		def("ffix", _p->gps_first_fix);
 #ifdef CONFIG_ZEPHCORE_GPS_GUARD
 		def("fence", _p->gps_fence);
 		def("guard", _p->gps_guard);
@@ -104,6 +105,7 @@ protected:
 		def("defs_nm", _p->default_scope_name, sizeof(_p->default_scope_name));
 		def("defs_key", (void *)_p->default_scope_key, sizeof(_p->default_scope_key));
 		def("pin", _p->ble_pin);
+		def("ble_name", _p->ble_name, sizeof(_p->ble_name));
 		def("buzz_q", _p->buzzer_quiet);
 		def("auto_add", _p->autoadd_config);
 		def("man_add", _p->manual_add_contacts);

@@ -82,7 +82,9 @@ Details in [CLI_commands.md](../docs/CLI_commands.md).
 | `gps` | Now as in MeshCore 1.18: `> on, waiting, 7 sats 3m ago, periodic (300s)`; replies `OK` / `Error, ...` |
 | `gps fix`, `gps once`, `gps period <time>`, `gps fix_stats` | New (`gps period` is MeshCore's name for `set gps duty`) |
 | `get/set advert.loc` | New, MeshCore's name for `gps advert` (both work) |
+| `gps firstfix [<time>]` | New: how long the GPS searches after it was off before giving up (default 5 min, `0` = until a fix) |
+| `get/set ble.name` | New on companions: a Bluetooth name of your own instead of `MeshCore-<name>` (after a reboot) |
 | `get lbt.stats` | New; `clear stats` resets it |
 | `get txdelay` | Shows the neighbour estimate and number of steps |
 | `get/set backoff.multiplier` | Removed; a saved value is ignored |
-| Remote CLI on a companion | Can run the `gps` commands and `get/set adc.multiplier`, as in MeshCore |
+| Remote CLI on a companion | Can run the `gps` commands, `get/set adc.multiplier` and `get/set ble.name`, as in MeshCore |

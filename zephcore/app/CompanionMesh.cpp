@@ -995,7 +995,8 @@ static bool isUpstreamCompanionCommand(const char *cmd)
 		"reboot", "poweroff", "shutdown", "get name", "get wifi.pwd", "set wifi.clear",
 		"get wifi.ssid", "get wifi.enabled", "get wifi.status", "get wifi.ip",
 		"board", "ver", "get tz.offset", "get adc.multiplier",
-		"gps", "gps fix", "gps period", "gps fix_stats", "gps diag",
+		"get ble.name", "set ble.name",
+		"gps", "gps fix", "gps period", "gps fix_stats", "gps diag", "gps firstfix",
 		"gps guard", "gps fence", "gps ref",  /* CONFIG_ZEPHCORE_GPS_GUARD */
 	};
 	static const char *const prefix[] = {
@@ -1003,9 +1004,9 @@ static bool isUpstreamCompanionCommand(const char *cmd)
 		"set radio.rxgain ", "get tx ", "set tx ", "set rxdelay ", "set agc.reset.interval ",
 		"set path.hash.mode ", "set multi.acks ", "set txdelay ", "set direct.txdelay ",
 		"set name ", "set pin ", "set wifi.ssid ", "set wifi.pwd ", "set wifi.enabled ",
-		"set tz.offset ", "set adc.multiplier ",
+		"set tz.offset ", "set adc.multiplier ", "set ble.name ",
 		/* upstream's CommonGpsPrefs, matched by prefix as there */
-		"gps once", "gps on", "gps off", "gps period ", "gps sync",
+		"gps once", "gps on", "gps off", "gps period ", "gps sync", "gps firstfix ",
 		"gps guard ", "gps fence ",
 	};
 	for (const char *e : exact) {

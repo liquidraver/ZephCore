@@ -6,7 +6,7 @@ The text CLI of every ZephCore role. Commands are sent over USB serial (CDC-ACM)
 |------|----------------------|
 | **Repeater** | Every section except Room Server, the two Companion sections and Observer |
 | **Room server** | Shares the repeater's CLI — the common commands (radio, region, password, advert, gps, etc.) plus `setperm` / `get acl` — and adds `room.post` |
-| **Companion** | The common commands (`helpers/CommonCLI.cpp`) from USB or the app's CLI, plus Companion WiFi and Companion Extras. The repeater's and room server's own commands (`setperm`, `get acl`, `discover.neighbors`, `uplink.*`, `room.post`) are not there. Over the mesh, a contact with remote CLI permission reaches only the commands upstream's companion has |
+| **Companion** | The common commands (`helpers/CommonCLI.cpp`) from USB or the app's CLI, plus Companion BLE, Companion WiFi and Companion Extras. The repeater's and room server's own commands (`setperm`, `get acl`, `discover.neighbors`, `uplink.*`, `room.post`) are not there. Over the mesh, a contact with remote CLI permission reaches only the commands upstream's companion has |
 | **Observer** | Its own small CLI, USB only — see [Observer](#observer-zephcore-only). No other section applies |
 
 **Sources:**
@@ -171,6 +171,7 @@ Regions control which flood packets the repeater forwards. The region tree is hi
 | `gps fix` | The last fix, upstream's form: `> Fix (N sat): <lat>, <lon>` while the fix is live (acquiring, a fix in the last 2 s), `> Fix <age> ago (N sat)[, acq <t>]: <lat>, <lon>` otherwise, `> No fix[, acq <t>]` before any fix since boot. `acq` is how long the current acquire window has run, shown while acquiring |
 | `gps once` / `gps once -s` | A fix now. GPS off: powered on for one acquire window (the long cold-start one) and off again after a validated fix or the timeout, `OK - turning on and acquiring`; nothing is saved, and `gps on` during the window keeps it on. In duty-cycle standby: woken now, `OK - waking gps`. Already acquiring: the window is extended as `gps sync`, `OK - gps already on`. `-s` is accepted and changes nothing: every validated fix sets the clock here. `Error, gps provider not found` without a GPS |
 | `gps period` / `gps period <value>` | The acquisition period, upstream's name for `set gps duty`: the same setting. `> 0 (continuous)` or `> N` (seconds). A value is digits with an optional `s`, `m`, `h` or `d` (`30m`, `48h`, `2d`); `0` = continuous. Setting it also turns the GPS on (saved), as upstream; clamped like `set gps duty` (10 s to 1 week), so `gps period 5` stores 10. `Error, invalid gps period` / `Error, gps provider not found`. Stored in prefs.json as `gps.int`; upstream's new `gps.period` key is not written, so the prefs.json format is unchanged |
+| `gps firstfix` / `gps firstfix <value>` | Limit of a first-fix acquire window, upstream's command (#3823): `> N` (seconds) or `> 0 (no limit)`. A value takes `gps period`'s syntax (`30m`, `1h`); `0` = search until a fix; at most `1d`. `OK`, `Error, invalid first fix timeout`, `Error, gps provider not found`. Saved (`gps.ffix`); unset, the build default (`CONFIG_ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC`, 300 s) applies, where upstream's default is 1 h. A first-fix window under way takes the new value at once, counted from its start. **Where upstream differs:** upstream applies it to periodic windows until the first fix since boot; here it is the window after enable and, on a companion, every window after a full power-off (`set gps standby`), the first window of a repeater included. A `gps once` window stays bounded with `0` (by the build default) |
 | `gps fix_stats` | Time to first fix, upstream's form: `> ttf:<last>/<max> ok:<n> miss:<n>`. `ttf` is the time from the start of an acquire window to its first good fix (4+ satellites, rounded to the second, one unit), `-` before any; `ok` / `miss` the current run of windows that got a fix / ended without one. A window that `gps off` cuts short counts as neither. RAM only, since boot |
 | `gps guard` | *(builds with `CONFIG_ZEPHCORE_GPS_GUARD`, as upstream's `GPS_GUARD`)* Anti-spoofing guard status: `> <fix> time <time>`. Fix: `ok Nsat` (trusted), `settle n/5` (consistent fixes so far), `rej <sats\|hdop\|region\|fence\|jump>[ <d>km]`, `no fix Nsat`. Time: `ok +Ns` (last GPS time taken, offset to the clock), `wait` (taken before, no current trusted fix to check again, e.g. asleep between fixes), `rej <nofix\|range\|step>[ Ns]`, `-` (none yet). `... ALERT gps-clk +Ns Mm` while a trusted fix has disagreed with the clock by the same offset for an hour or more; `> off` when off. `Error, gps guard not supported` without a GPS |
 | `gps guard on` / `gps guard off` | Turn the guard on or off; saved (`gps.guard`, default on). Off: every fix and GPS time is taken, as a build without it. `OK` |
@@ -186,7 +187,7 @@ Regions control which flood packets the repeater forwards. The region tree is hi
 | `gps advert prefs` | Include stored lat/lon from prefs in advertisements. `get advert.loc` / `set advert.loc` are the same setting under upstream's newer name |
 | `set gps duty <sec>` | *(ZephCore only)* The setting upstream calls `gps period` (seconds only, does not turn the GPS on). GPS duty interval (standby seconds between fixes). `0` = always-on (continuous; streams fresh fixes, can download a full almanac). Floor 10s, cap 604800 (1 week). Persists to flash, applied live. |
 | `set gps duty default` | *(ZephCore only)* Reset GPS duty to the role default (repeater/room 48h, companion 300s) |
-| `set gps standby <sec>` | *(ZephCore only)* Every board. Duty intervals up to `<sec>` keep the GPS module's state between fixes (a fix in seconds on wake); longer intervals power it off fully (cold start, minutes, but no draw in between) and give each wake the long acquire window (300 s on a companion instead of 120 s; servers always use 300 s). `0` = always power off fully. Default 3600. Cap 604800. Persists to flash; applies at the next standby. What "keeps its state" means depends on the board: backup sleep with the RTC supply kept (T1000-E, MeshTracker X1), the module's standby pin with the supply kept (SenseCAP Solar). A board with a single way to switch its GPS off (a bare supply switch, a bare standby pin such as the Wio Tracker L1, or the UART sleep command) does the same on both sides of the limit. |
+| `set gps standby <sec>` | *(ZephCore only)* Every board. Duty intervals up to `<sec>` keep the GPS module's state between fixes (a fix in seconds on wake); longer intervals power it off fully (cold start, minutes, but no draw in between) and give each wake the long acquire window (`gps firstfix`, 300 s by default, on a companion instead of 120 s; servers always use 300 s after their first window). `0` = always power off fully. Default 3600. Cap 604800. Persists to flash; applies at the next standby. What "keeps its state" means depends on the board: backup sleep with the RTC supply kept (T1000-E, MeshTracker X1), the module's standby pin with the supply kept (SenseCAP Solar). A board with a single way to switch its GPS off (a bare supply switch, a bare standby pin such as the Wio Tracker L1, or the UART sleep command) does the same on both sides of the limit. |
 | `set gps standby default` | *(ZephCore only)* Reset the standby threshold to 3600 s |
 | `set gps diag <0\|1\|on\|off>` | *(ZephCore only)* Arm GPS module-configuration diagnostics (see below). Not persisted — clears on reboot |
 
@@ -267,6 +268,20 @@ All `set uplink.*` changes are saved immediately and only applied after reboot.
 | `set uplink.mqtt.user <user>` | Set MQTT username *(reboot required)* |
 | `set uplink.mqtt.password <pass>` | Set MQTT password *(reboot required)* |
 | `set uplink.mqtt.iata <code>` | Set MQTT site code *(reboot required)* |
+
+---
+
+## Companion BLE
+
+Companion builds. Upstream's commands and replies (#3754); reachable over USB, from the app's CLI and, as upstream, over the air from a contact with remote CLI permission.
+
+| Command | Description |
+|---------|-------------|
+| `get ble.name` | The Bluetooth name: `> <name>`, the saved one or the default `MeshCore-<node name>` |
+| `set ble.name <name>` | Advertise `<name>` instead of the default, without the `MeshCore-` prefix (so apps that filter on it no longer list the node). Saved (`comp.ble_name`, up to 31 characters); `> BLE name is now <name> (reboot to apply)`. `Error, bad chars` for `[ ] \ : , ? *`, as `set name`. The advertised name is cut to 28 characters and to printable ASCII (`;` becomes `-`), as the default; a name with nothing left after that falls back to the default |
+| `set ble.name` | Back to the default: `> BLE name reset to MeshCore-<node name> (reboot to apply)` |
+
+Applies at the next boot, as upstream. Renaming the node (`set name`, the app) changes the default name at once; a saved `ble.name` stays.
 
 ---
 
