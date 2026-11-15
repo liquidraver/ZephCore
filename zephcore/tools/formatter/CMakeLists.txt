@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # ZephCore Flash Formatter — erases all filesystem partitions, reboots to UF2 DFU.
 #
-# Build:  west build -b rak4631/nrf52840 zephcore/tools/formatter --pristine
+# Build:  west build -b thinknode_m6 zephcore/tools/formatter --pristine   (SDv6)
+#         west build -b t1000_e zephcore/tools/formatter --pristine        (SDv7)
 # Flash:  drag-drop build/zephyr/zephyr.uf2 onto UF2 drive
 
 cmake_minimum_required(VERSION 3.20.0)

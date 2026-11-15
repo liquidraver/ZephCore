@@ -17,7 +17,7 @@
  * erases the external flash if present, or silently skips if not.
  *
  * Build:
- *   SDv6:  west build -b rak4631/nrf52840  zephcore/tools/formatter --pristine
+ *   SDv6:  west build -b thinknode_m6      zephcore/tools/formatter --pristine
  *   SDv7:  west build -b t1000_e/nrf52840  zephcore/tools/formatter --pristine
  *
  * Flash: drag-drop build/zephyr/zephyr.uf2 onto UF2 drive

@@ -23,6 +23,16 @@
 	/delete-node/ gps-resetb;
 };
 
+/* DC/DC off, LDO only: the image runs on every v7 board and DC/DC needs the
+ * board's inductors (formatter/README.md). */
+&reg0 {
+	status = "disabled";
+};
+
+&reg1 {
+	regulator-initial-mode = <NRF5X_REG_MODE_LDO>;
+};
+
 &zephyr_udc0 {
 	cdc_acm_uart: cdc_acm_uart {
 		compatible = "zephyr,cdc-acm-uart";

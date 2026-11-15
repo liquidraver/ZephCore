@@ -1,27 +1,37 @@
 /*
- * ThinkNode M6 formatter overlay — minimal drivers.
+ * ThinkNode M6 formatter overlay: the SDv6 universal build base.
  *
- * The M6 board DTS no longer carries the QSPI flash: no shipped unit has the
- * chip fitted, so the board dropped &qspi, its partition, the P0.21 enable
- * regulator and the qspi-ext.dtsi (/ext) include together (see the note in
- * thinknode_m6.dts).  There is therefore no /ext LittleFS instance to drop
- * and no QSPI enable to hog here; main.c's PARTITION_EXISTS() checks
- * simply skip the QSPI erase.  If the board ever restores QSPI, restore the
- * "/delete-node/ &qspi_lfs;" and the P0.21 hog that used to live here.
+ * The image built from this runs on every SoftDevice v6 board, so it must
+ * drive no pin and write no UICR word at boot. Everything the M6 DTS would
+ * drive is removed here:
+ *   - pwr_enable (P0.27 regulator-boot-on): deleted, not replaced by a hog;
+ *     P0.27 is I2C SCL on ThinkNode M1/M3 and T-Echo.
+ *   - gps-standby-hog (P0.30 output-high): deleted.
+ *   - uart0 (GPS UART, TX on P0.02): disabled; the console is USB CDC.
+ *   - reg0/reg1 DC/DC: off, LDO only. DC/DC needs the board's inductors; the
+ *     M6 DTS enables both, rak4631 (a v6 board) enables neither.
+ * The board's other UICR setting, nfct-pins-as-gpios, is already applied by
+ * the Adafruit bootloader, so it writes nothing. Why the base is not rak4631:
+ * formatter/README.md.
  *
- * Replace the regulator-fixed power-enable node with a gpio-hog so
- * CONFIG_REGULATOR is not forced on by regulator-boot-on.
+ * The M6 DTS has no QSPI flash (see thinknode_m6.dts), so there is no /ext
+ * instance to drop; QSPI on other boards is handled by qspi_probe.c.
  */
 
-/* Remove regulator-fixed node and replace with a gpio-hog */
 /delete-node/ &pwr_enable;
 
 &gpio0 {
-	/* Board power enable (PIN_PWR_EN = P0.27) */
-	pwr-en-hog {
-		gpio-hog;
-		gpios = <27 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "PWR Enable";
-	};
+	/delete-node/ gps-standby-hog;
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+&reg0 {
+	status = "disabled";
+};
+
+&reg1 {
+	regulator-initial-mode = <NRF5X_REG_MODE_LDO>;
 };

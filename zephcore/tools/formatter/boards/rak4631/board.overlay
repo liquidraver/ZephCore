@@ -1,5 +1,7 @@
 /*
  * RAK4631 formatter overlay — flash partitions + USB console only.
+ * For RAK4631 hardware only, NOT the SDv6 universal base: Zephyr's rak4631
+ * board.c raises UICR REGOUT0 to 3.3 V at boot (formatter/README.md).
  * Strips all sensor/GPS/radio nodes from the main board overlay
  * to avoid driver init hangs in the minimal formatter environment.
  */

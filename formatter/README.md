@@ -31,8 +31,8 @@ partition map comes from the build board's overlay, and `qspi_probe.c` probes QS
 bare-metal, so one image covers every board on that SoftDevice.
 
 ```bash
-# SoftDevice v6 (universal target: rak4631)
-west build -b rak4631 zephcore/tools/formatter --pristine -d build_fmt6
+# SoftDevice v6 (universal target: thinknode_m6)
+west build -b thinknode_m6 zephcore/tools/formatter --pristine -d build_fmt6
 cp build_fmt6/zephyr/zephyr.uf2 formatter/SoftDevice_v6_formatter.uf2
 cp build_fmt6/zephyr/zephyr.zip formatter/SoftDevice_v6_formatter.zip
 
@@ -41,6 +41,16 @@ west build -b t1000_e zephcore/tools/formatter --pristine -d build_fmt7
 cp build_fmt7/zephyr/zephyr.uf2 formatter/SoftDevice_v7_formatter.uf2
 cp build_fmt7/zephyr/zephyr.zip formatter/SoftDevice_v7_formatter.zip
 ```
+
+**Universal base boards must not write UICR, drive pins or turn on DC/DC at boot**, because
+the image runs on every board of that SoftDevice. Both formatter overlays force the LDO
+(`reg0` off, `reg1` LDO): DC/DC needs the board's inductors. Do not use `rak4631`: Zephyr's `rak4631` board code
+raises UICR REGOUT0 (the GPIO/VDD rail) from 1.8 V to 3.3 V on any board in high-voltage
+mode, permanently until a chip erase. The `thinknode_m6` formatter overlay removes the
+M6's power-enable, GPS-standby and GPS-UART pins for the same reason.
+
+The shipped v6 files (2026-10-06) were built on `rak4631` from a Zephyr pin that predates
+that board code, so they don't contain it.
 
 The `.zip` needs `adafruit-nrfutil` on PATH (`pip install adafruit-nrfutil`); the build
 prints `Formatter DFU zip: ENABLED (sd-req=...)` when wired up, and silently skips the
