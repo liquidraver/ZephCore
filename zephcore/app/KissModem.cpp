@@ -612,6 +612,10 @@ void KissModem::handleKeyExchange(const uint8_t* data, uint16_t len) {
     writeHardwareError(HW_ERR_INVALID_LENGTH);
     return;
   }
+  if (mesh::Identity::isSmallOrder(data)) {  // ZEPHCORE: would give an all-zero secret
+    writeHardwareError(HW_ERR_INVALID_PARAM);
+    return;
+  }
 
   uint8_t shared_secret[PUB_KEY_SIZE];
   _identity.calcSharedSecret(shared_secret, data);

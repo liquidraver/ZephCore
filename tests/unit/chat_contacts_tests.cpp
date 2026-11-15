@@ -127,3 +127,23 @@ TEST(zero_key_advert, "UNIT-CHAT-004", "An all-zero-key advert with an all-zero 
     CHECK(f.mesh.getNumContacts() == 0);
     CHECK(f.radio.sent.empty());
 }
+TEST(anon_req_small_order_sender, "UNIT-CHAT-005", "An ANON_REQ from a small-order sender key is dropped before key exchange and decryption") {
+    // Utils::MACThenDecrypt throws in the host build, so reaching decryption shows as an exception.
+    auto reachesDecrypt = [](const uint8_t sender[PUB_KEY_SIZE]) {
+        ChatFixture f;
+        uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+        f.mesh.self_id.fromSeed(seed);
+        f.mesh.begin();
+        std::vector<uint8_t> raw = {uint8_t((PAYLOAD_TYPE_ANON_REQ << 2) | ROUTE_TYPE_FLOOD), 0, f.mesh.self_id.pub_key[0]};
+        raw.insert(raw.end(), sender, sender + PUB_KEY_SIZE);
+        raw.insert(raw.end(), 2 + 16, 0x5A);                        // MAC + one cipher block
+        f.radio.incoming.push_back(raw);
+        try { f.mesh.loop(); } catch (const std::runtime_error&) { return true; }
+        return false;
+    };
+    uint8_t zero[PUB_KEY_SIZE] = {};
+    CHECK(!reachesDecrypt(zero));
+    mesh::LocalIdentity peer; uint8_t peer_seed[SEED_SIZE]; memset(peer_seed, 9, sizeof(peer_seed));
+    peer.fromSeed(peer_seed);
+    CHECK(reachesDecrypt(peer.pub_key));                            // control: a real key is decrypted
+}

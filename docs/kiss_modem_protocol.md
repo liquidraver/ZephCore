@@ -98,7 +98,7 @@ MeshCore-specific functionality uses the standard KISS SetHardware command. The 
 | SignData        | `0x04` | Data to sign                             |
 | EncryptData     | `0x05` | Key (32) + Plaintext (at most 184 bytes; longer → EncryptFailed) |
 | DecryptData     | `0x06` | Key (32) + MAC (2) + Ciphertext          |
-| KeyExchange     | `0x07` | Remote PubKey (32)                       |
+| KeyExchange     | `0x07` | Remote PubKey (32); a small-order key (all-zero among them) → InvalidParam |
 | Hash            | `0x08` | Data to hash                             |
 | SetRadio        | `0x09` | Freq (4) + BW (4) + SF (1) + CR (1)      |
 | SetTxPower      | `0x0A` | Power dBm (1)                            |
@@ -362,7 +362,7 @@ Data returned in CayenneLPP format. See [CayenneLPP documentation](https://docs.
 | Operation                         | Algorithm                                                                           |
 |-----------------------------------|-------------------------------------------------------------------------------------|
 | Identity / Signing / Verification | Ed25519                                                                             |
-| Key Exchange                      | X25519 (ECDH)                                                                       |
+| Key Exchange                      | X25519 (ECDH); small-order peer keys are refused (they give an all-zero secret)     |
 | Encryption                        | AES-128 block encryption with zero padding + HMAC-SHA256 (MAC truncated to 2 bytes) |
 | Hashing                           | SHA-256                                                                             |
 

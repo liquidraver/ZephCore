@@ -91,7 +91,7 @@ Identity::Identity(const char *pub_hex)
  * [8](-R) == 0, which holds exactly for those points; zero scalars keep the
  * ladder to two steps. A key that does not decode returns false here and is
  * rejected by the full check. See devdocs/lld/02-core-mesh.md. */
-static bool hasSmallOrder(const uint8_t pub[PUB_KEY_SIZE])
+bool Identity::isSmallOrder(const uint8_t *pub)
 {
 	uint8_t sig[SIGNATURE_SIZE] = {0};
 	const uint8_t zero_h[32] = {0};
@@ -104,7 +104,7 @@ static bool hasSmallOrder(const uint8_t pub[PUB_KEY_SIZE])
  * (R small order, S = 0) for any message under such a key. */
 bool Identity::verify(const uint8_t *sig, const uint8_t *message, int msg_len) const
 {
-	if (hasSmallOrder(pub_key)) return false;
+	if (isSmallOrder(pub_key)) return false;
 	return crypto_ed25519_check(sig, pub_key, message, (size_t)msg_len) == 0;
 }
 

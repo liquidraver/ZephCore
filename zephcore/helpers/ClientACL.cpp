@@ -142,6 +142,7 @@ bool ClientACL::applyPermissions(const mesh::LocalIdentity& self_id, const uint8
     }
   } else {
     if (key_len < PUB_KEY_SIZE) return false;   // need complete pubkey when adding/modifying
+    if (mesh::Identity::isSmallOrder(pubkey)) return false;  // ZEPHCORE: all-zero ECDH secret
 
     mesh::Identity id(pubkey);
     c = putClient(id, 0);

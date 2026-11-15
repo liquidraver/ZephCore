@@ -2233,7 +2233,9 @@ bool CompanionMesh::handleCmdResetPath(const uint8_t *data, size_t len)
 
 bool CompanionMesh::handleCmdAddUpdateContact(const uint8_t *data, size_t len)
 {
-	if (len >= 1 + PUB_KEY_SIZE + 1 + 1 + 1 + MAX_PATH_SIZE + 32 + 4) {
+	/* A small-order key (all-zero among them) gives an all-zero ECDH secret. */
+	if (len >= 1 + PUB_KEY_SIZE + 1 + 1 + 1 + MAX_PATH_SIZE + 32 + 4 &&
+	    !mesh::Identity::isSmallOrder(&data[1])) {
 		const uint8_t *pub_key = &data[1];
 		ContactInfo *existing = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
 
@@ -2734,7 +2736,8 @@ bool CompanionMesh::handleCmdSendLogin(const uint8_t *data, size_t len)
 
 bool CompanionMesh::handleCmdSendAnonReq(const uint8_t *data, size_t len)
 {
-	if (len >= 1 + PUB_KEY_SIZE + 1) {
+	/* Small-order key: all-zero ECDH secret, and an all-zero key would leak an anon slot. */
+	if (len >= 1 + PUB_KEY_SIZE + 1 && !mesh::Identity::isSmallOrder(&data[1])) {
 		ContactInfo *contact = lookupContactByPubKey(&data[1], PUB_KEY_SIZE);
 		if (contact == nullptr) {
 			/* FIRMWARE_VER_CODE 13+: allow requests to a non-contact pubkey by

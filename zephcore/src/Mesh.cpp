@@ -259,7 +259,8 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
         MESH_DEBUG_PRINTLN("%s Mesh::onRecvPacket(): incomplete data packet", getLogDateTime());
       } else if (!_tables->wasSeen(pkt)) {
         _tables->markSeen(pkt);
-        if (self_id.isHashMatch(&dest_hash)) {
+        // ZEPHCORE: a small-order sender key gives an all-zero secret; dropped like a bad MAC.
+        if (self_id.isHashMatch(&dest_hash) && !Identity::isSmallOrder(sender_pub_key)) {
           Identity sender(sender_pub_key);
 
           uint8_t secret[PUB_KEY_SIZE];

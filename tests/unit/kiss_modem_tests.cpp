@@ -404,3 +404,20 @@ TEST(kiss_rx_boosted_gain, "UNIT-KISS-008",
     CHECK((out[0] == std::vector<uint8_t>{KISS_CMD_DATA, 0x42}));
     CHECK((out[2] == std::vector<uint8_t>{KISS_CMD_SETHARDWARE, HW_RESP(HW_CMD_GET_RX_BOOSTED_GAIN), 0x01}));
 }
+
+TEST(kiss_key_exchange_small_order, "UNIT-KISS-009",
+     "Key exchange refuses a small-order peer key and answers a real one") {
+    Modem m;
+    std::vector<uint8_t> d{HW_CMD_KEY_EXCHANGE}; d.insert(d.end(), PUB_KEY_SIZE, 0);  // all-zero key
+    m.send(KISS_CMD_SETHARDWARE, d);
+    m.pass();
+    auto out = frames(m.host.out);
+    CHECK(out.size() == 1);
+    CHECK((out[0] == std::vector<uint8_t>{KISS_CMD_SETHARDWARE, HW_RESP_ERROR, HW_ERR_INVALID_PARAM}));
+
+    mesh::LocalIdentity peer; uint8_t seed[SEED_SIZE]; memset(seed, 9, sizeof(seed)); peer.fromSeed(seed);
+    d.assign(1, HW_CMD_KEY_EXCHANGE); d.insert(d.end(), peer.pub_key, peer.pub_key + PUB_KEY_SIZE);
+    m.host.out.clear(); m.send(KISS_CMD_SETHARDWARE, d); m.pass();
+    out = frames(m.host.out);
+    CHECK(out.size() == 1 && out[0].size() == 2 + PUB_KEY_SIZE && out[0][1] == HW_RESP(HW_CMD_KEY_EXCHANGE));
+}

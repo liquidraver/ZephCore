@@ -41,6 +41,10 @@ public:
   */
   bool verify(const uint8_t* sig, const uint8_t* message, int msg_len) const;
 
+  // ZEPHCORE: true for a key of order 1, 2, 4 or 8 (the all-zero key among them). verify()
+  // refuses such keys; ECDH with one gives an all-zero secret, so peers with one are refused.
+  static bool isSmallOrder(const uint8_t* pub);
+
   bool matches(const Identity& other) const { return memcmp(pub_key, other.pub_key, PUB_KEY_SIZE) == 0; }
   bool matches(const uint8_t* other_pubkey) const { return memcmp(pub_key, other_pubkey, PUB_KEY_SIZE) == 0; }
 

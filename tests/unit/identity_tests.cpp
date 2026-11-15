@@ -128,3 +128,20 @@ TEST(identity_small_order_keys, "UNIT-IDENTITY-007", "Every small-order key enco
     auto good = identity(1); auto signature = hex(vectors[1].signature); uint8_t m = 0x72;
     CHECK(good.verify(signature.data(), &m, 1));
 }
+TEST(identity_is_small_order, "UNIT-IDENTITY-008", "isSmallOrder flags exactly the keys that give an all-zero ECDH secret") {
+    const char *small[] = {
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    };
+    for (auto text : small) {
+        auto key = hex(text); CHECK(mesh::Identity::isSmallOrder(key.data()));
+        for (unsigned k = 0; k < 2; ++k) {
+            uint8_t secret[32]; identity(k).calcSharedSecret(secret, key.data());
+            CHECK(std::all_of(secret, secret + 32, [](uint8_t b) { return b == 0; }));
+        }
+    }
+    for (const auto& vector : vectors) { auto pub = hex(vector.pub); CHECK(!mesh::Identity::isSmallOrder(pub.data())); }
+}
