@@ -33,6 +33,18 @@
 	regulator-initial-mode = <NRF5X_REG_MODE_LDO>;
 };
 
+/* GPS UART off: its driver would drive TX (P0.13) on every v7 board. The
+ * console is USB CDC. */
+&uart0 {
+	status = "disabled";
+};
+
+/* No UICR writes: without this, nrfx SystemInit clears NFCPINS (and resets) on
+ * any board whose NFC pins are still in NFC mode. */
+&uicr {
+	/delete-property/ nfct-pins-as-gpios;
+};
+
 &zephyr_udc0 {
 	cdc_acm_uart: cdc_acm_uart {
 		compatible = "zephyr,cdc-acm-uart";

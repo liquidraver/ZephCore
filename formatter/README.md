@@ -47,10 +47,13 @@ the image runs on every board of that SoftDevice. Both formatter overlays force 
 (`reg0` off, `reg1` LDO): DC/DC needs the board's inductors. Do not use `rak4631`: Zephyr's `rak4631` board code
 raises UICR REGOUT0 (the GPIO/VDD rail) from 1.8 V to 3.3 V on any board in high-voltage
 mode, permanently until a chip erase. The `thinknode_m6` formatter overlay removes the
-M6's power-enable, GPS-standby and GPS-UART pins for the same reason.
+M6's power-enable, GPS-standby and GPS-UART pins for the same reason. Both overlays also
+delete the board's `nfct-pins-as-gpios`, so nrfx `SystemInit` writes no UICR (it would
+otherwise clear NFCPINS on a board still in NFC mode); don't add `gpio-as-nreset` for the
+same reason.
 
-The shipped v6 files (2026-10-06) were built on `rak4631` from a Zephyr pin that predates
-that board code, so they don't contain it.
+Shipped files: both built 2026-11-15 from Zephyr `7cd4b562b30a`, v6 on `thinknode_m6` and
+v7 on `t1000_e`. Both run on LDO with the GPS UART off and write no UICR.
 
 The `.zip` needs `adafruit-nrfutil` on PATH (`pip install adafruit-nrfutil`); the build
 prints `Formatter DFU zip: ENABLED (sd-req=...)` when wired up, and silently skips the

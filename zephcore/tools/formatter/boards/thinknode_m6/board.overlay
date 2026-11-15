@@ -10,9 +10,9 @@
  *   - uart0 (GPS UART, TX on P0.02): disabled; the console is USB CDC.
  *   - reg0/reg1 DC/DC: off, LDO only. DC/DC needs the board's inductors; the
  *     M6 DTS enables both, rak4631 (a v6 board) enables neither.
- * The board's other UICR setting, nfct-pins-as-gpios, is already applied by
- * the Adafruit bootloader, so it writes nothing. Why the base is not rak4631:
- * formatter/README.md.
+ *   - nfct-pins-as-gpios: deleted. nrfx SystemInit would otherwise clear UICR
+ *     NFCPINS (and reset) on any board whose NFC pins are still in NFC mode.
+ * Why the base is not rak4631: formatter/README.md.
  *
  * The M6 DTS has no QSPI flash (see thinknode_m6.dts), so there is no /ext
  * instance to drop; QSPI on other boards is handled by qspi_probe.c.
@@ -34,4 +34,8 @@
 
 &reg1 {
 	regulator-initial-mode = <NRF5X_REG_MODE_LDO>;
+};
+
+&uicr {
+	/delete-property/ nfct-pins-as-gpios;
 };
