@@ -68,6 +68,8 @@ protected:
 	/* Capture score (called between logRxRaw and onRecvPacket) */
 	void logRx(Packet *packet, int len, float score) override;
 	void logTx(Packet *packet, int len) override;
+	/* "HH:MM:SS - D/M/YYYY U", the repeater's packet-line prefix */
+	const char *getLogDateTime() override;
 	/* Build JSON and enqueue to MQTT publisher */
 	DispatcherAction onRecvPacket(Packet *pkt) override;
 
