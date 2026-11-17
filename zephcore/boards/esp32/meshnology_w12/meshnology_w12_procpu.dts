@@ -296,7 +296,12 @@
 		 * XTA/XTB (pins 4/5) and pin 6 wired to the VNTC net, not a TCXO
 		 * supply. Setting a TCXO voltage on a board without one wedges the
 		 * chip at HF-XOSC startup — that is what happened on the
-		 * promicro_lr2021 module. */
+		 * promicro_lr2021 module.
+		 *
+		 * The crystal gets the driver's default xtal-temp-comp
+		 * ("relative"). The VNTC net carries an NTC, but the chip's NTC
+		 * mode measured worse than internal-only on this board (LLD 05 §20).
+		 * LDO kept: L5 at LXA/LXB suggests a SIMO inductor, unverified. */
 
 		rx-boosted;
 

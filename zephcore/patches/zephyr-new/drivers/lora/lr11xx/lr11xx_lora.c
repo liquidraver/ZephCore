@@ -54,6 +54,9 @@ K_THREAD_STACK_DEFINE(lr11xx_wedge_wq_stack, LR11XX_WEDGE_WQ_STACK_SIZE);
  * one, and the firmware seen in the field (0x0307, 0x0401) clears it. */
 #define LR11XX_MIN_FW_SYNC_WORD  0x0303
 
+/* DriveDiosInSleepMode first exists in LR1110 firmware 0x0306 (SDK note). */
+#define LR11XX_MIN_FW_DRIVE_DIO  0x0306
+
 /* ── Driver data structures ─────────────────────────────────────────── */
 
 struct lr11xx_config {
@@ -137,6 +140,9 @@ struct lr11xx_data {
 
 	/* Deferred hardware init — heavy SPI/radio work runs on first config() */
 	bool hw_initialized;
+
+	/* The firmware takes DriveDiosInSleepMode; set by lr11xx_hw_init(). */
+	bool drive_dio_in_sleep;
 
 	/* DIO1 stuck-HIGH detection: counts consecutive empty IRQ cycles.
 	 * If DIO1 stays HIGH with no actionable IRQ for too many cycles,
@@ -275,6 +281,21 @@ static float bw_enum_to_khz(enum lora_signal_bandwidth bw)
 	return lr11xx_radio_get_lora_bw_in_hz(bw_enum_to_lr11xx(bw)) / 1000.0f;
 }
 
+/* Keep the IRQ and RF-switch DIOs driven while the chip sleeps, including the
+ * sleep phase of SetRxDutyCycle; undriven, the IRQ line can float into a false
+ * DIO1 edge (LLD 04 §19). A reset clears it, so every init path calls this. */
+static void lr11xx_apply_dio_sleep_drive(struct lr11xx_data *data)
+{
+	if (!data->drive_dio_in_sleep) {
+		return;
+	}
+
+	if (lr11xx_system_drive_dio_in_sleep_mode(&data->hal_ctx, true) !=
+	    LR11XX_STATUS_OK) {
+		LOG_WRN("DriveDiosInSleepMode failed");
+	}
+}
+
 /* ── Hardware reset (BUSY stuck recovery) ───────────────────────────── */
 
 static void lr11xx_hardware_reset(struct lr11xx_data *data,
@@ -306,6 +327,8 @@ static void lr11xx_hardware_reset(struct lr11xx_data *data,
 		.wifi    = 0,
 	};
 	lr11xx_system_set_dio_as_rf_switch(ctx, &rfsw);
+
+	lr11xx_apply_dio_sleep_drive(data);
 
 	lr11xx_system_calibrate(ctx, 0x3F);
 
@@ -2024,6 +2047,21 @@ static int lr11xx_hw_init(struct lr11xx_data *data,
 			ver.fw, LR11XX_MIN_FW_SYNC_WORD);
 	}
 
+	/* The chip's own power-on calibration runs before it knows a TCXO is fitted
+	 * (UM §2.4.1), so a TCXO board latches HF_XOSC_START_ERR at reset. Clear
+	 * that here, so the check after Calibrate reports only this init's errors
+	 * (LLD 04 §20). */
+	{
+		uint16_t reset_errors = 0;
+
+		lr11xx_system_get_errors(ctx, &reset_errors);
+		if (reset_errors) {
+			LOG_INF("Errors latched at reset: 0x%04x (cleared before TCXO setup)",
+				reset_errors);
+		}
+		lr11xx_system_clear_errors(ctx);
+	}
+
 	/* TCXO */
 	if (cfg->tcxo_voltage_mv > 0) {
 		lr11xx_system_set_tcxo_mode(ctx,
@@ -2049,6 +2087,15 @@ static int lr11xx_hw_init(struct lr11xx_data *data,
 	lr11xx_system_set_dio_as_rf_switch(ctx, &rfsw);
 	LOG_INF("RF switch: en=0x%02x rx=0x%02x tx=0x%02x txhp=0x%02x",
 		rfsw.enable, rfsw.rx, rfsw.tx, rfsw.tx_hp);
+
+	data->drive_dio_in_sleep = !(ver.type == LR11XX_TYPE_LR1110 &&
+				     ver.fw < LR11XX_MIN_FW_DRIVE_DIO);
+	if (!data->drive_dio_in_sleep) {
+		LOG_WRN("LR1110 FW 0x%04X < 0x%04X: DIOs float in sleep, "
+			"duty-cycle RX relies on the board's IRQ pull-down",
+			ver.fw, LR11XX_MIN_FW_DRIVE_DIO);
+	}
+	lr11xx_apply_dio_sleep_drive(data);
 
 	/* Calibrate all 6 blocks (LF RC, HF RC, PLL, ADC, IMG, PLL TX).
 	 * LR11xx has 6 cal blocks (0x3F), not 7 like SX126x. */

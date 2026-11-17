@@ -290,8 +290,10 @@
 		irq-dio = <8>;	/* chip DIO8 -> module pin 1 -> D0 */
 
 		/* No TCXO and no RF switch: both are properties of the Wio-LR2021
-		 * module, settled on hardware — see seeed_lr2021_evk. */
+		 * module, settled on hardware — see seeed_lr2021_evk. Same
+		 * module, so the same SIMO DC-DC. */
 		rx-boosted;
+		regulator-dcdc;
 	};
 };
 

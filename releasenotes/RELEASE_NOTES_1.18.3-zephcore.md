@@ -57,6 +57,12 @@ minutes on USB (which dropped Bluetooth), and the GPS is switched on rather than
 - **SNR in quarter-dB steps** on SX1262, LR1110 and LR2021 boards (it read up to 0.75 dB low).
 - **LR1110 and LR2021:** never transmit when the channel check fails; receive duty cycle keeps its margin on
   fast presets.
+- **LR1110 receive duty cycle:** the radio holds its interrupt line low while it sleeps (firmware 0x0306 and
+  later), so a floating line can no longer look like a packet and cut a listen window short.
+- **LR2021 boards with a crystal** (Meshnology W12, Seeed LR2021 EVK) now correct the crystal's warm-up drift
+  while transmitting, which keeps long packets on frequency. Boards with a TCXO are unchanged.
+- **Seeed LR2021 EVK** runs the radio on its DC-DC converter instead of the LDO, as Semtech's reference
+  configuration for the Wio-LR2021 module does.
 - **Heltec receive workaround** (`0x08B5`) now survives radio sleep.
 - **Companion:** the app's airtime factor is limited to 0–9, as `set af` is.
 - **`tempradio`** takes at most 35000 minutes; longer times never reverted.

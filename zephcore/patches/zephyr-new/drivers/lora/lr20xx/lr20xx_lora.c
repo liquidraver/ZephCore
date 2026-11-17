@@ -57,6 +57,10 @@ struct lr20xx_config {
 	uint16_t tcxo_voltage_mv;
 	uint32_t tcxo_startup_delay_ms;
 	bool rx_boosted;
+	/* SIMO DC-DC instead of the LDO (needs the LXA/LXB inductor fitted) */
+	bool regulator_dcdc;
+	/* lr20xx_system_temp_comp_mode_t; applied only when no TCXO is in use */
+	uint8_t xtal_temp_comp;
 	/* Chip-side DIO wired to the MCU IRQ line (5..11) */
 	uint8_t irq_dio;
 	/* RF switch DIO bitmasks (bit 0 = DIO5, bit 1 = DIO6, ...) */
@@ -592,6 +596,8 @@ static void lr20xx_get_pa_cfg_for_power(int8_t power_dbm, uint32_t freq_hz,
 }
 
 static lr20xx_status_t lr20xx_calibrate_front_end(void *ctx, uint32_t freq_hz);
+static void lr20xx_apply_supply_cfg(struct lr20xx_data *data,
+				    const struct lr20xx_config *cfg, bool pram_loaded);
 static bool lr20xx_dc_suspend(struct lr20xx_data *data);
 static bool lr20xx_dc_rx_in_flight(struct lr20xx_data *data);
 static void lr20xx_dc_resume(struct lr20xx_data *data, bool was_armed);
@@ -604,8 +610,9 @@ static void lr20xx_dc_resume(struct lr20xx_data *data, bool was_armed);
 
 /* Load and activate the firmware Patch RAM (DS §22: most workarounds live
  * there; use is "highly recommended"). Volatile across reset and cold start,
- * kept by retention sleep. Best-effort: a failure is a warning. */
-static void lr20xx_load_pram(struct lr20xx_data *data)
+ * kept by retention sleep. Best-effort: a failure is a warning. Returns true
+ * when the chip confirmed the patch. */
+static bool lr20xx_load_pram(struct lr20xx_data *data)
 {
 	void *ctx = &data->hal_ctx;
 	lr20xx_system_version_t chip = { 0 };
@@ -616,26 +623,26 @@ static void lr20xx_load_pram(struct lr20xx_data *data)
 	 * is vendored, since the driver binds only to semtech,lr2021. */
 	if (lr20xx_system_get_version(ctx, &chip) != LR20XX_STATUS_OK) {
 		LOG_WRN("PRAM: get_version failed — skipping patch load");
-		return;
+		return false;
 	}
 	if (chip.major != 0x01 || chip.minor != 0x18) {
 		LOG_WRN("PRAM: chip reports FW %u.%u, not the LR2021's 1.24 — "
 			"no matching patch image vendored, skipping",
 			chip.major, chip.minor);
-		return;
+		return false;
 	}
 
 	rc = lr20xx_patch_load_pram(ctx, LR20XX_PRAM_BASE_ADDRESS, pram_lr2021,
 				    pram_lr2021_size);
 	if (rc != LR20XX_STATUS_OK) {
 		LOG_ERR("PRAM: load failed (rc=%d) — running unpatched", rc);
-		return;
+		return false;
 	}
 
 	rc = lr20xx_patch_enable_pram(ctx);
 	if (rc != LR20XX_STATUS_OK) {
 		LOG_ERR("PRAM: enable failed (rc=%d) — running unpatched", rc);
-		return;
+		return false;
 	}
 
 	/* Reads back the magic word at 0x800FF8 (DS §22.3.2) — the only proof
@@ -644,11 +651,12 @@ static void lr20xx_load_pram(struct lr20xx_data *data)
 	if (lr20xx_patch_get_version(ctx, &pram) != LR20XX_STATUS_OK ||
 	    !pram.is_pram_loaded) {
 		LOG_ERR("PRAM: magic word absent after load — running unpatched");
-		return;
+		return false;
 	}
 
 	LOG_INF("PRAM loaded: type=0x%02x version=0x%02x (%u words)",
 		pram.pram_type, pram.pram_version, pram_lr2021_size);
+	return true;
 }
 
 /* ── Hardware reset (BUSY stuck recovery) ───────────────────────────── */
@@ -665,22 +673,22 @@ static void lr20xx_hardware_reset(struct lr20xx_data *data,
 	/* The reset wiped the patch — DS §22.3: "The PRAM is lost after a reset
 	 * or a cold start", and §22.3.1 requires it be reloaded "after a reset,
 	 * as part of the reset sequence". */
-	lr20xx_load_pram(data);
+	bool pram_loaded = lr20xx_load_pram(data);
 
-	/* SIMO workaround skipped — LDO mode.  (The citation here used to be
-	 * "DS §22.6"; rev 2.1 has no such section — §22 ends at 22.3.  The
-	 * conclusion still holds via Table 6-26: simo_usage 0x00 SIMO_OFF is the
-	 * reset default and we never issue SetRegMode.) */
+	/* The reset dropped the regulator mode and temperature compensation. */
+	lr20xx_apply_supply_cfg(data, cfg, pram_loaded);
 
-	if (cfg->tcxo_voltage_mv > 0) {
+	/* Not after an XTAL fallback: the reset would otherwise re-arm the TCXO
+	 * the board turned out not to have. */
+	if (cfg->tcxo_voltage_mv > 0 && !data->tcxo_disabled) {
 		/* Timeout in RTC ticks (30.52 µs/tick) */
 		lr20xx_system_set_tcxo_mode(ctx,
 					    get_tcxo_voltage(cfg->tcxo_voltage_mv),
 					    tcxo_start_time_periods(cfg->tcxo_startup_delay_ms));
 	}
 
-	/* LDO mode; no cfg_lfclk (tried against LF_XOSC_START_ERR: no effect), no
-	 * reg mode, no DC-DC workarounds. LF clock stays on the RC default. */
+	/* No cfg_lfclk (tried against LF_XOSC_START_ERR: no effect); the LF clock
+	 * stays on the RC default. */
 
 	lr20xx_configure_rfswitch(ctx, cfg);
 
@@ -846,6 +854,36 @@ static void lr20xx_check_cmd(void *ctx, const char *what)
 #else
 #define CHECK_CMD(ctx, what) do { } while (0)
 #endif
+
+/* Regulator and crystal options from devicetree, re-issued after every reset
+ * (both are lost with it). Caller holds the chip in STDBY_RC, which SetRegMode
+ * requires (DS §6.3.18). Rationale and measurements: LLD 05 §20.
+ *  - SIMO DC-DC (`regulator-dcdc`) only with the PRAM confirmed: the patch
+ *    carries Semtech's DC-DC workarounds (SDK v2.0.2 removed the host ones).
+ *  - Crystal self-heating compensation in Tx (`xtal-temp-comp`, DS §6.12.1)
+ *    only without a TCXO, which makes the chip refuse the command. The NTC
+ *    input is not used. */
+static void lr20xx_apply_supply_cfg(struct lr20xx_data *data,
+				    const struct lr20xx_config *cfg, bool pram_loaded)
+{
+	void *ctx = &data->hal_ctx;
+	bool tcxo = cfg->tcxo_voltage_mv > 0 && !data->tcxo_disabled;
+
+	if (cfg->regulator_dcdc) {
+		if (pram_loaded) {
+			lr20xx_system_set_reg_mode(ctx, LR20XX_SYSTEM_REG_MODE_DCDC);
+			CHECK_CMD(ctx, "set_reg_mode(DCDC)");
+		} else {
+			LOG_WRN("regulator-dcdc ignored: no PRAM, staying on LDO");
+		}
+	}
+
+	if (!tcxo && cfg->xtal_temp_comp != LR20XX_SYSTEM_TEMP_COMP_MODE_DISABLED) {
+		lr20xx_system_set_temp_comp_cfg(ctx,
+			(lr20xx_system_temp_comp_mode_t)cfg->xtal_temp_comp, false);
+		CHECK_CMD(ctx, "set_temp_comp_cfg");
+	}
+}
 
 /* Program the side-detector set (or clear it). SetModulationParams drops
  * them, so re-run after every modem reconfigure; caller holds spi_mutex.
@@ -3311,13 +3349,13 @@ static int lr20xx_hw_init(struct lr20xx_data *data,
 	 * TCXO→XTAL fallback below re-enters this function, which resets the chip
 	 * again and so reaches this point again; that is required, since the
 	 * reset drops the patch. */
-	lr20xx_load_pram(data);
+	bool pram_loaded = lr20xx_load_pram(data);
 
 	DUMP_CHIP_STATE(data, "post-reset");
 
-	/* SIMO DC-DC workaround REMOVED — datasheet §22.6 says it's only
-	 * needed when SetRegMode simo_usage=0x02 (SIMO_NORMAL).
-	 * We run in LDO mode (default, simo_usage=0x00). */
+	/* Regulator mode, then crystal temperature compensation; both are no-ops
+	 * on a board that asks for neither. */
+	lr20xx_apply_supply_cfg(data, cfg, pram_loaded);
 
 	/* A board declaring a TCXO that has a crystal fails HF_XOSC_START and every
 	 * later command is rejected; fall back to XTAL (as MeshCore's CustomLR2021). */
@@ -3332,10 +3370,7 @@ static int lr20xx_hw_init(struct lr20xx_data *data,
 		LOG_DBG("init: TCXO disabled (XTAL mode)");
 	}
 
-	/* RadioLib does NOT call cfg_lfclk or set_reg_mode.
-	 * Stay in LDO mode (chip default after reset).
-	 * DCDC mode + wrong SET_REG_MODE encoding was likely
-	 * preventing TX. */
+	/* No cfg_lfclk: the LF clock stays on the RC default. */
 	lr20xx_status_t st;
 
 	lr20xx_configure_rfswitch(ctx, cfg);
@@ -3384,8 +3419,6 @@ static int lr20xx_hw_init(struct lr20xx_data *data,
 
 	/* Verify: set packet type to LoRa and read it back */
 	st = lr20xx_radio_common_set_pkt_type(ctx, LR20XX_RADIO_COMMON_PKT_TYPE_LORA);
-
-	/* dcdc_reset removed — not needed in LDO mode, RadioLib doesn't do it */
 
 	lr20xx_radio_common_pkt_type_t pkt_readback = 0xFF;
 	lr20xx_radio_common_get_pkt_type(ctx, &pkt_readback);
@@ -3493,6 +3526,9 @@ static DEVICE_API(lora, lr20xx_lora_api) = {
 		.tcxo_startup_delay_ms =                                     \
 			DT_INST_PROP_OR(n, tcxo_power_startup_delay_ms, 5),       \
 		.rx_boosted       = DT_INST_PROP(n, rx_boosted),            \
+		.regulator_dcdc   = DT_INST_PROP(n, regulator_dcdc),        \
+		/* enum index = LR20XX_SYSTEM_TEMP_COMP_MODE_* value */      \
+		.xtal_temp_comp   = DT_INST_ENUM_IDX(n, xtal_temp_comp),    \
 		.irq_dio          = DT_INST_PROP_OR(n, irq_dio, 9),         \
 		.rfswitch_enable  = DT_INST_PROP_OR(n, rfsw_enable, 0), \
 		.rfswitch_standby = DT_INST_PROP_OR(n, rfsw_standby, 0),\

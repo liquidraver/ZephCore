@@ -49,6 +49,30 @@ properties:
     type: boolean
     description: Enable RX boosted mode for better sensitivity (+~3dB, +~2mA).
 
+  regulator-dcdc:
+    type: boolean
+    description: |
+      Run the chip on its SIMO DC-DC converter (SetRegMode SIMO_NORMAL)
+      instead of the LDO. Set only when the board fits the SIMO inductor
+      across LXA/LXB (pins 14/16); without it the radio has no supply.
+      Applied only when the PRAM loaded, since the patch carries the DC-DC
+      workarounds. Absent = LDO, the chip default.
+
+  xtal-temp-comp:
+    type: string
+    default: "relative"
+    enum:
+      - "disabled"
+      - "relative"
+      - "absolute"
+    description: |
+      On-chip compensation of 32 MHz crystal self-heating drift during Tx
+      (SetTempCompCfg, DS 6.12.1), from the internal temperature sensor.
+      Ignored when a TCXO is in use (the chip refuses the command then).
+      "relative" keeps each packet's carrier steady and is the default;
+      "absolute" holds the long-term frequency instead. The NTC input is
+      never enabled.
+
   irq-dio:
     type: int
     default: 9

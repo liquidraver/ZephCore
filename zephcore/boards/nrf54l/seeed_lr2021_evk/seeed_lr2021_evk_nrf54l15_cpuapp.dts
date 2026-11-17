@@ -394,9 +394,16 @@
 		 * being firm about: declaring a TCXO on a module that has none
 		 * WEDGED the chip on promicro_lr2021 — HF-XOSC startup hang, BUSY
 		 * stuck, BLE never came up.
+		 *
+		 * The crystal gets the driver's default xtal-temp-comp
+		 * ("relative"); the NTC input stays unused.
 		 */
 
 		rx-boosted;
+
+		/* SIMO DC-DC: the module schematic fits L11 across LXA/LXB, and
+		 * Semtech's shield overlay runs this module with reg-mode DCDC. */
+		regulator-dcdc;
 
 		/*
 		 * Switchless dual-band front end: RFO_LF and RFO_HF each drive
