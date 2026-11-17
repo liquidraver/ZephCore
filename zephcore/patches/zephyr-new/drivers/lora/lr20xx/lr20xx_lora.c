@@ -1658,6 +1658,8 @@ static bool lr20xx_irq_rx_done(struct lr20xx_data *data, uint32_t irq,
 	}
 
 	LOG_WRN("RX: invalid len %d", pkt_len);
+	/* Unread bytes would misalign the next read; restart_rx keeps the FIFO. */
+	lr20xx_radio_fifo_clear_rx(ctx);
 	lr20xx_restart_rx(data);
 	*rx_restarted = true;
 	return false;
@@ -2125,6 +2127,10 @@ static int lr20xx_lora_send_cad_lbt(const struct device *dev,
 			: LR20XX_RADIO_LORA_IQ_STANDARD,
 	};
 	lr20xx_radio_lora_set_packet_params(ctx, &pkt);
+	/* The TX FIFO appends and Tx reads from its head: bytes a busy CAD, an
+	 * abort or a Tx timeout left unsent would go out in place of this
+	 * packet. Clear it before every write (LLD 05 §19). */
+	lr20xx_radio_fifo_clear_tx(ctx);
 	lr20xx_radio_fifo_write_tx(ctx, buf, (uint16_t)data_len);
 
 	/* Armed before SetLoraCAD: on a clear channel the chip starts Tx
@@ -2304,7 +2310,8 @@ static int lr20xx_lora_send_async(const struct device *dev,
 	};
 	lr20xx_radio_lora_set_packet_params(ctx, &pkt);
 
-	/* Write to TX FIFO */
+	/* Write to an empty TX FIFO (see lr20xx_lora_send_cad_lbt()) */
+	lr20xx_radio_fifo_clear_tx(ctx);
 	lr20xx_radio_fifo_write_tx(ctx, buf, (uint16_t)data_len);
 
 	/* Clear ALL errors + IRQs right before set_tx */

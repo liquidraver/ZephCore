@@ -51,6 +51,9 @@ minutes on USB (which dropped Bluetooth), and the GPS is switched on rather than
 - **Only real LoRa bandwidths are accepted** (7.8 to 500 kHz, limited to what the radio supports). A value such
   as 42 or 100 used to be saved while the radio ran at 125 kHz; a node with such a value starts on defaults.
 - **SF8 / 15.6 kHz** now works between SX1262 or LR2021 boards and the rest of the mesh.
+- **LR2021 boards send the right packet again.** Each time the channel check found the channel busy, the radio
+  kept the unsent packet, and every later transmit sent an older packet instead of the current one, until a
+  restart. A repeater forwarded stale packets and a companion's messages went out late or not at all.
 - **SNR in quarter-dB steps** on SX1262, LR1110 and LR2021 boards (it read up to 0.75 dB low).
 - **LR1110 and LR2021:** never transmit when the channel check fails; receive duty cycle keeps its margin on
   fast presets.

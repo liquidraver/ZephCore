@@ -590,6 +590,10 @@ doubles as the Tx timeout and is 24 bits of 32 MHz periods = **524 ms maximum**,
 so transmits whose airtime exceeds that take the classic host path instead — at
 SF7/BW62.5 the crossover is roughly a 96-byte payload. Without that guard the
 timeout wraps and truncates the packet on air.
+The packet is written to the TX FIFO *before* the CAD, so a busy verdict leaves it
+there; both send paths therefore clear the FIFO before every write. Without that,
+each busy verdict added one packet of lag to every later transmit until a reset
+(fixed 2026-11-17, LLD 05 §19).
 
 **RX duty cycle.** An NSS falling edge terminates the cycle (DS §6.3.8), so
 incidental pollers must not issue SPI into a sleep window, and TX stands the
