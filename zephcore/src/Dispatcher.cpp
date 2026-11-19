@@ -33,6 +33,7 @@ Dispatcher::Dispatcher(Radio& radio, MillisecondClock& ms, PacketManager& mgr)
   lbt_next_warn = 0;
   lbt_streak_max = 0;
   lbt_refusals = 0;
+  lbt_forced = 0;
   tx_hold = false;
   wait_rx_end = false;
   rx_end_seq_seen = 0;
@@ -376,6 +377,7 @@ void Dispatcher::onLbtRefused(uint32_t now, int len, uint32_t rx_seq) {
   LOG_INF("checkSend: startSendRaw refused (LBT busy), re-queuing delay=%u", retry);
   noteTxAttempt(outbound, NULL, retry);  // before the count moves: ref = refusals before this one
   if (lbt_refusals < 255) lbt_refusals++;  // ref= on the LBT lines
+  if (outbound->_zc_lbt_since == 0) outbound->_zc_lbt_since = now ? now : 1;  // cad.ceiling counts from here
   holdTxUntil(now + retry);  // nothing else goes out before the retry either
   waitForRxEnd(rx_seq);        // a busy CAD is usually a packet we are about to receive
 
@@ -420,9 +422,9 @@ int Dispatcher::formatLbtStatus(char* buf, int cap) {
   if (cap <= 0) return 0;
   uint32_t now = (uint32_t)_ms->getMillis();
   uint32_t streak = lbt_busy_start ? now - lbt_busy_start : 0;
-  int n = snprintf(buf, cap, "streak:%ums max:%ums ref:%u",
+  int n = snprintf(buf, cap, "streak:%ums max:%ums ref:%u ceil:%u",
                    (unsigned)streak, (unsigned)(streak > lbt_streak_max ? streak : lbt_streak_max),
-                   (unsigned)lbt_refusals);
+                   (unsigned)lbt_refusals, (unsigned)lbt_forced);
   if (n < 0) return 0;
   if (n < cap) n += _radio->formatLbtCounters(buf + n, cap - n);
   return n < cap ? n : cap - 1;  // snprintf reports the untruncated length
@@ -430,11 +432,13 @@ int Dispatcher::formatLbtStatus(char* buf, int cap) {
 
 void Dispatcher::resetLbtStats() {
   lbt_streak_max = 0;
+  lbt_forced = 0;
   _radio->resetLbtCounters();
 }
 
-// ZEPHCORE: first-queue stamp for the LBT lines' q=/d= (Packet::_zc_queued_ms).
-// Only the two first-queue sites call it; LBT and budget re-queues keep the stamp.
+// ZEPHCORE: first-queue stamp for the LBT lines' q=/d= (Packet::_zc_queued_ms),
+// and the cad.ceiling clock cleared (Packet::_zc_lbt_since). Only the two
+// first-queue sites call it; LBT and budget re-queues keep both.
 // ZEPHCORE: see Dispatcher.h.
 uint32_t Dispatcher::msSinceRxEnd(uint32_t now) const {
   uint32_t end = _radio->getLastRxEndMillis();
@@ -443,6 +447,7 @@ uint32_t Dispatcher::msSinceRxEnd(uint32_t now) const {
 }
 
 void Dispatcher::stampQueued(Packet* pkt, uint32_t delay_ms) {
+  pkt->_zc_lbt_since = 0;
 #ifdef CONFIG_ZEPHCORE_LBT_LOGGING
   pkt->_zc_queued_ms = (uint32_t)_ms->getMillis();
   pkt->_zc_queue_delay_ms = delay_ms;
@@ -582,6 +587,7 @@ void Dispatcher::checkSend() {
       if (_radio->isReceiving() || !_radio->isRadioReady() || _radio->isTxActive()) {
         uint32_t retry = getCADFailRetryDelay();
         noteTxAttempt(outbound, "final", retry);
+        if (outbound->_zc_lbt_since == 0) outbound->_zc_lbt_since = now ? now : 1;
         _mgr->requeueOutbound(outbound, outbound_priority, futureMillis(0));  // held by next_tx_time
         outbound = NULL;
         holdTxUntil(now + retry);
@@ -590,20 +596,32 @@ void Dispatcher::checkSend() {
         return;
       }
 
-      bool success = _radio->startSendRaw(raw, len);
+      // ZEPHCORE: cad.ceiling. Deferred that long since its first refusal: send
+      // without LBT CAD; a reception in progress still holds it (LLD 02 §27).
+      uint32_t ceiling = getLbtCeilingMs();
+      bool forced = ceiling != 0 && outbound->_zc_lbt_since != 0 &&
+                    now - outbound->_zc_lbt_since >= ceiling;
+      bool success = forced ? _radio->startSendRawNoLbt(raw, len) : _radio->startSendRaw(raw, len);
       if (!success) {
         onLbtRefused(now, len, rx_seq);  // ZEPHCORE: re-queue (upstream drops the packet)
         return;
       }
-      noteTxAttempt(outbound, NULL, 0);
+      noteTxAttempt(outbound, forced ? "ceiling" : NULL, 0);
       outbound_expiry = futureMillis(max_airtime);
-      cad_busy_start = 0;  // ZEPHCORE: a transmit got out, so any refusal streak is over
+      cad_busy_start = 0;  // ZEPHCORE: a transmit got out
       wait_rx_end = false;
-      if (lbt_busy_start != 0 && now - lbt_busy_start > lbt_streak_max) {
-        lbt_streak_max = now - lbt_busy_start;
+      if (forced) {
+        // Not a clear channel: the LBT streak (and its starvation relax) goes on.
+        if (lbt_forced < UINT32_MAX) lbt_forced++;
+        LOG_WRN("checkSend: cad.ceiling — sent without LBT after %ums deferred (len=%d)",
+                (unsigned)(now - outbound->_zc_lbt_since), len);
+      } else {
+        if (lbt_busy_start != 0 && now - lbt_busy_start > lbt_streak_max) {
+          lbt_streak_max = now - lbt_busy_start;
+        }
+        lbt_busy_start = 0;
+        lbt_refusals = 0;
       }
-      lbt_busy_start = 0;
-      lbt_refusals = 0;
     }
   }
 }

@@ -34,8 +34,11 @@ someone in range keeps password logins closed this way.
   a completed packet.
 - **A packet held back by a busy channel keeps its place in line.** It used to go behind packets queued after it,
   so the one that had waited longest went out last.
+- **No more endless waits on a busy channel.** A packet that listen-before-talk has held back for 15 s is sent
+  anyway, while the app on the other end still waits for it (`set cad.ceiling`, 5-59 s). A packet the node is
+  receiving at that moment still goes first.
 
-A node still never transmits over traffic it can hear. New `get lbt.stats` shows how listen-before-talk is doing;
+New `get lbt.stats` shows how listen-before-talk is doing;
 the `lbt_logging.conf` build option logs every transmit attempt.
 
 ## LilyGo T-Impulse Plus
@@ -96,6 +99,7 @@ Details in [CLI_commands.md](../docs/CLI_commands.md).
 | `gps firstfix [<time>]` | New: how long the GPS searches after it was off before giving up (default 5 min, `0` = until a fix) |
 | `get/set ble.name` | New on companions: a Bluetooth name of your own instead of `MeshCore-<name>` (after a reboot) |
 | `get lbt.stats` | New; `clear stats` resets it |
+| `get/set cad.ceiling` | New: seconds before a packet held back by a busy channel is sent anyway (5-59, default 15) |
 | `get txdelay` | Shows the neighbour estimate and number of steps |
 | `get/set backoff.multiplier` | Removed; a saved value is ignored |
 | Remote CLI on a companion | Can run the `gps` commands, `get/set adc.multiplier` and `get/set ble.name`, as in MeshCore |

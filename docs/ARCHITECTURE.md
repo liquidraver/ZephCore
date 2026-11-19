@@ -398,6 +398,12 @@ The three native drivers share `zc_lora_timing.h`: the true LoRa bandwidths (`zc
    preamble gets an `fpre` line (`sx126x_lbt_rx_evidence()`, which reads foreign-sync-word evidence; LLD 03 §19).
    Lines with a packet carry `q=` (ms since it was first queued) and `d=` (the jitter it was queued with), the per-hop
    delay; `Dispatcher::stampQueued()` keeps them in two `Packet` fields that exist only in LBT-logging builds.
+6. **`cad.ceiling`** (5-59 s, default 15): a packet whose first LBT refusal or final-gate deferral
+   (`Packet::_zc_lbt_since`) is that old is sent through `startSendRawNoLbt()`. `configure()` cancels RX and loads
+   a config with `LORA_CAD_MODE_NONE` (a CAD-mode change needs the chip at rest), the driver transmits without CAD,
+   and the next `configureRx()` restores LBT the same way. The receive gates in steps 1-2 still apply, the
+   duty-cycle budget is never bypassed, and the send does not end the LBT refusal streak. Counted as `ceil:` in
+   `get lbt.stats` (LLD 02 §27, LLD 03 §29, ADR 0006 amendment).
 
 **RX Flow**:
 1. `lora_recv_async()` with callback. SX126x `recv_async` clears `IRQ_ALL` and resets the RX-busy signals on every fresh entry.
@@ -427,7 +433,7 @@ The poll path is otherwise non-destructive — IRQ bits are cleared only by the 
 
 ### 5.2.2 CAD-Timeout Recovery
 
-`Dispatcher::checkSend()` tracks `cad_busy_start` while `isReceiving()` keeps the TX gate closed; every reception that ends resets it. If `getRxStuckDuration()` elapses (max(10 s, 3 x max-packet airtime); upstream uses `getCADFailMaxDuration()`, 4 s from the first hold), the dispatcher calls `_radio->recoverRxState()` and then tries the pending transmit. That attempt still passes the final `isReceiving()` gate and the driver's LBT CAD, so a fresh busy reading re-queues it; nothing is transmitted over a CAD busy. `LoRaRadio::recoverRxState()` does:
+`Dispatcher::checkSend()` tracks `cad_busy_start` while `isReceiving()` keeps the TX gate closed; every reception that ends resets it. If `getRxStuckDuration()` elapses (max(10 s, 3 x max-packet airtime); upstream uses `getCADFailMaxDuration()`, 4 s from the first hold), the dispatcher calls `_radio->recoverRxState()` and then tries the pending transmit. That attempt still passes the final `isReceiving()` gate and the driver's LBT CAD, so a fresh busy reading re-queues it; nothing is transmitted over a CAD busy, except a packet past `cad.ceiling` (§5.2). `LoRaRadio::recoverRxState()` does:
 
 ```cpp
 hwCancelReceive();              // RX → IDLE → STANDBY → SLEEP (REST_STATE)

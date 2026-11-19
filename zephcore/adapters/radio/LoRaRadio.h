@@ -52,6 +52,7 @@ public:
 	uint32_t getEstAirtimeFor(int len_bytes) override;
 	float packetScore(float snr, int packet_len) override;
 	bool startSendRaw(const uint8_t *bytes, int len) override;
+	bool startSendRawNoLbt(const uint8_t *bytes, int len) override;
 	bool isSendComplete() override;
 	void onSendFinished() override;
 	bool isInRecvMode() const override;
@@ -243,6 +244,9 @@ private:
 	void configure(bool tx);
 	void configureRx();
 	void configureTx();
+	/* Body of startSendRaw()/startSendRawNoLbt(); lbt = false skips the
+	 * driver's LBT CAD for this one transmit (cad.ceiling). */
+	bool sendRaw(const uint8_t *bytes, int len, bool lbt);
 	void startReceive();
 	void startTxThread();
 
@@ -385,6 +389,11 @@ private:
 	/* Config cache — skip redundant hwConfigure() */
 	struct lora_modem_config _last_cfg;
 	bool _config_cached;
+	/* cad.ceiling: buildModemConfig() asks for no LBT CAD (set only around one
+	 * transmit's configureTx()), and the driver may still hold such a config
+	 * (cleared once an LBT config is accepted). */
+	bool _lbt_off;
+	bool _lbt_off_in_driver;
 
 	/* Radio param override — when set, buildModemConfig() uses these
 	 * for freq/bw/sf/cr instead of _prefs.  Everything else (tx_power,

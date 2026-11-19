@@ -1404,6 +1404,8 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, const char* command, cha
 			 _prefs->cad_auto ? "on" : "off");
 	} else if (memcmp(config, "cad.offset", 10) == 0) {
 		snprintf(reply, CLI_REPLY_SIZE, "> %d", (int)_prefs->cad_offset);
+	} else if (memcmp(config, "cad.ceiling", 11) == 0) {
+		snprintf(reply, CLI_REPLY_SIZE, "> %u", (unsigned)_prefs->cad_ceiling);
 	} else if (memcmp(config, "cad.busycap", 11) == 0) {
 		if (_prefs->cad_busycap == 0) {
 			strcpy(reply, "> 0 (off)");
@@ -1582,6 +1584,16 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, const char* command, cha
 		} else {
 			_prefs->cad_busycap = (uint8_t)val;
 			_callbacks->applyCadPrefs();
+			savePrefs();
+			strcpy(reply, "OK");
+		}
+	} else if (memcmp(config, "cad.ceiling ", 12) == 0) {
+		long val;
+		if (!cliNum(&config[12], cliDefaults()->cad_ceiling, &val) ||
+		    val < CAD_CEILING_MIN_S || val > CAD_CEILING_MAX_S) {
+			strcpy(reply, "Error: ceiling is 5-59 seconds, or default");
+		} else {
+			_prefs->cad_ceiling = (uint8_t)val;  /* read per transmit, applies at once */
 			savePrefs();
 			strcpy(reply, "OK");
 		}

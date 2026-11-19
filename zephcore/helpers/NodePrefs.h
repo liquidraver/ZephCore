@@ -92,6 +92,11 @@ static inline bool zcRadioBwValid(float khz)
 #define CAD_OFFSET_MIN  (-8)
 #define CAD_OFFSET_MAX  12
 
+/* cad.ceiling, seconds (LLD 02 §27). */
+#define CAD_CEILING_MIN_S      5
+#define CAD_CEILING_MAX_S      59
+#define CAD_CEILING_DEFAULT_S  15
+
 /* leds_disabled in the server prefs layout sits in the byte that held
  * agc_reset_interval (offset 120), so it is magic-encoded: any other value is
  * a legacy AGC interval and decodes to LEDs on. */
@@ -198,6 +203,10 @@ struct NodePrefs {
 	 * stored). Lets the firmware re-anchor the offset at boot when the driver's
 	 * base table changes (LoRaRadio::setCadParams). */
 	uint8_t cad_base;
+
+	/* `cad.ceiling`: seconds a packet may be held back by LBT (from its first
+	 * refusal) before it is sent without CAD, 5-59, default 15. */
+	uint8_t cad_ceiling;
 
 	/* ---- Companion-only fields ---- */
 	uint8_t manual_add_contacts;
@@ -406,6 +415,10 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 	p->flood_max_unscoped  = clampPref<uint8_t>(p->flood_max_unscoped, 0, 64);
 	p->flood_max_advert    = clampPref<uint8_t>(p->flood_max_advert, 0, 64);
 	p->cad_busycap         = clampPref<uint8_t>(p->cad_busycap, 0, 90);
+	/* The default, not the boundary: there is no "off" to mistake it for. */
+	if (p->cad_ceiling < CAD_CEILING_MIN_S || p->cad_ceiling > CAD_CEILING_MAX_S) {
+		p->cad_ceiling = CAD_CEILING_DEFAULT_S;
+	}
 	/* Neutral, not the boundary — a garbage offset is not a request to run
 	 * the CAD staircase at one end of its range. */
 	if (p->cad_offset < CAD_OFFSET_MIN || p->cad_offset > CAD_OFFSET_MAX) p->cad_offset = 0;
@@ -499,6 +512,7 @@ static inline void initNodePrefs(NodePrefs* prefs) {
 	prefs->cad_offset = 0;            // Start at family base detPeak (SF+13 on SX126x)
 	prefs->probe_interval = 15;       // floor sample + CAD probe; staircase responds in ~1-2 h
 	prefs->cad_busycap = 15;          // back off detPeak once >15% of quiet-moment probes trip on faint signals
+	prefs->cad_ceiling = CAD_CEILING_DEFAULT_S;  // send without CAD after 15 s of LBT refusals
 	prefs->wake_on_msg = 1;           // Default ON — wake display when message arrives
 	prefs->display_rotate = 0;        // Default OFF — panel in the stock case orientation
 	prefs->input_rotate = 0;          // Default OFF — joystick axes as the board wires them

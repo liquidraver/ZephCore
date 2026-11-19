@@ -74,6 +74,7 @@ LoRaRadio::LoRaRadio(const struct device *lora_dev, MainBoard &board)
 	  _last_tx(LAST_NONE), _last_tx_err(0), _last_busy_rssi{},
 	  _last_busy_pre(0xFF), _last_busy_fp_age(UINT32_MAX), _foreign_seen(0),
 	  _config_cached(false),
+	  _lbt_off(false), _lbt_off_in_driver(false),
 	  _has_radio_override(false),
 	  _override_freq(0), _override_bw(0),
 	  _override_sf(0), _override_cr(0),
@@ -354,8 +355,9 @@ void LoRaRadio::buildModemConfig(struct lora_modem_config &cfg, bool tx)
 	 * Set unconditionally so the value reaches the driver via the
 	 * initial RX lora_config() call and survives configureTx()'s
 	 * direction-only fast path (which skips hwConfigure). RX paths
-	 * never read cad.mode, so this is harmless during receive. */
-	cfg.cad.mode = LORA_CAD_MODE_LBT;
+	 * never read cad.mode, so this is harmless during receive. A
+	 * cad.ceiling transmit asks for none (sendRaw()). */
+	cfg.cad.mode = _lbt_off ? LORA_CAD_MODE_NONE : LORA_CAD_MODE_LBT;
 
 	/* LBT CAD length in symbols (a count; drivers default to 2 when it is
 	 * 0, and the SX126x driver encodes it for the chip). The drivers take
@@ -463,6 +465,25 @@ void LoRaRadio::configure(bool tx)
 	buildModemConfig(cfg, tx);
 
 	const char *who = tx ? "configureTx" : "configureRx";
+
+	/* cad.ceiling: the driver's CAD mode changes, to none for one transmit or
+	 * back to LBT after it. lora_config() wants the chip at rest (SX126x
+	 * refuses it from RX), so walk it through REST as reconfigure() does. */
+	if (cfg.cad.mode != LORA_CAD_MODE_LBT || _lbt_off_in_driver) {
+		hwCancelReceive();
+		atomic_set(&_in_recv_mode, 0);
+		bool ok = hwConfigure(cfg);
+
+		_lbt_off_in_driver = cfg.cad.mode != LORA_CAD_MODE_LBT || !ok;
+		if (ok) {
+			_last_cfg = cfg;
+		}
+		_config_cached = ok;
+		LOG_INF("%s: LBT %s for cad.ceiling%s", who,
+			cfg.cad.mode == LORA_CAD_MODE_LBT ? "restored" : "off",
+			ok ? "" : " (config failed, retried next time)");
+		return;
+	}
 
 	if (_config_cached && configParamsEqual(cfg, _last_cfg)) {
 		LOG_DBG("%s: params unchanged, skipping hwConfigure", who);
@@ -766,6 +787,18 @@ int LoRaRadio::recvRaw(uint8_t *bytes, int sz)
 
 bool LoRaRadio::startSendRaw(const uint8_t *bytes, int len)
 {
+	return sendRaw(bytes, len, true);
+}
+
+/* cad.ceiling (LLD 02 §27): the receive gates below still apply; only the
+ * driver's LBT CAD is skipped. SX127x (loramac-node) has no driver LBT. */
+bool LoRaRadio::startSendRawNoLbt(const uint8_t *bytes, int len)
+{
+	return sendRaw(bytes, len, _ops.loramac_node);
+}
+
+bool LoRaRadio::sendRaw(const uint8_t *bytes, int len, bool lbt)
+{
 	if (len > (int)sizeof(_tx_buf)) {
 		_last_tx = LAST_TOO_LONG;
 		return false;
@@ -805,8 +838,11 @@ bool LoRaRadio::startSendRaw(const uint8_t *bytes, int len)
 	_last_tx_start_ms = k_uptime_get_32();
 
 	/* LBT: stay in RX (no cancel) so the driver's send_async takes its
-	 * RX->TX entry and restores RX itself on CAD-busy. */
+	 * RX->TX entry and restores RX itself on CAD-busy. Without LBT,
+	 * configure() takes the chip out of RX for the mode change. */
+	_lbt_off = !lbt;
 	configureTx();
+	_lbt_off = false;
 
 	memcpy(_tx_buf, bytes, len);
 	/* Published before the _tx_start_sem handoff below so txWaitBudgetMs()
@@ -874,7 +910,9 @@ bool LoRaRadio::startSendRaw(const uint8_t *bytes, int len)
 
 	/* TX has actually started — now we're no longer in RX. */
 	atomic_set(&_in_recv_mode, 0);
-	_lbt_clear++;
+	if (lbt) {
+		_lbt_clear++;  /* a cad.ceiling send is counted by the Dispatcher */
+	}
 	_last_tx = LAST_CLEAR;
 
 	LOG_DBG("TX started async, len=%d", len);

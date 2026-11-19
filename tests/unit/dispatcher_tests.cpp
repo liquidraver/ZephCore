@@ -222,7 +222,7 @@ TEST(dispatch_lbt_status, "UNIT-DISPATCH-020", "lbt.stats reports streaks, stays
     f.clock.now = 200; f.dispatcher.loop(); f.clock.now = 250;
     char buf[64];
     int n = f.dispatcher.formatLbtStatus(buf, sizeof(buf));
-    CHECK(std::strcmp(buf, "streak:150ms max:150ms ref:2") == 0 && n == int(std::strlen(buf)));
+    CHECK(std::strcmp(buf, "streak:150ms max:150ms ref:2 ceil:0") == 0 && n == int(std::strlen(buf)));
     char tiny[8];
     n = f.dispatcher.formatLbtStatus(tiny, sizeof(tiny));
     CHECK(n == 7 && std::strlen(tiny) == 7);
@@ -343,4 +343,26 @@ TEST(dispatch_refusal_order, "UNIT-DISPATCH-026", "Refused or gated packet keeps
         f.dispatcher.loop(); f.complete();
         CHECK(f.radio.sent == order && f.pool.getFreeCount() == 32);
     }
+}
+TEST(dispatch_lbt_ceiling, "UNIT-DISPATCH-027", "cad.ceiling sends without LBT once the first refusal is that old") {
+    Fixture f; f.begin(); f.radio.accept = false; f.dispatcher.ceiling = 1000;
+    f.dispatcher.sendPacket(f.packet(), 1); f.dispatcher.loop();          // first refusal at 100
+    for (uint32_t t = 200; t <= 1000; t += 100) { f.clock.now = t; f.dispatcher.loop(); }
+    CHECK(f.radio.attempts == 10 && f.radio.no_lbt == 0 && f.radio.sent.empty());
+    f.clock.now = 1100; f.dispatcher.loop();                               // 1000 ms after it
+    CHECK(f.radio.no_lbt == 1 && f.radio.sent.size() == 1);
+    CHECK(f.dispatcher.lbtStats().find("ref:10 ceil:1") != std::string::npos);  // streak not ended
+    f.complete();
+    f.dispatcher.sendPacket(f.packet(), 1);                                // a new packet: own clock
+    f.clock.now = 1200; f.dispatcher.loop(); f.clock.now = 1300; f.dispatcher.loop();
+    CHECK(f.radio.no_lbt == 1 && f.radio.sent.size() == 1);
+    f.radio.accept = true; f.clock.now = 1400; f.dispatcher.loop(); f.complete();
+    CHECK(f.radio.no_lbt == 1 && f.radio.sent.size() == 2 && f.pool.getFreeCount() == 32);
+    CHECK(f.dispatcher.lbtStats().find("ref:0 ceil:1") != std::string::npos);   // a clear send ends it
+
+    Fixture g; g.begin(); g.radio.accept = false;                          // no ceiling: never forced
+    g.dispatcher.sendPacket(g.packet(), 1);
+    for (uint32_t t = 100; t <= 5000; t += 100) { g.clock.now = t; g.dispatcher.loop(); }
+    CHECK(g.radio.no_lbt == 0 && g.radio.sent.empty());
+    g.radio.accept = true; g.clock.now = 5100; g.dispatcher.loop(); g.complete();
 }

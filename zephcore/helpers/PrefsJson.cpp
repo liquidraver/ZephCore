@@ -74,6 +74,7 @@ protected:
 		def("cad_base", _p->cad_base);
 		def("probe_int", _p->probe_interval);
 		def("busycap", _p->cad_busycap);
+		def("cad_ceil", _p->cad_ceiling);
 		def("xsf", (void *)_p->extra_sf, EXTRA_SF_MAX);
 		def("disp_rot", _p->display_rotate);
 		def("in_rot", _p->input_rotate);

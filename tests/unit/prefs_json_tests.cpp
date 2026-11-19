@@ -36,6 +36,7 @@ TEST(pjson_companion_roundtrip, "UNIT-PJSON-001", "Companion prefs survive prefs
     CHECK(q.offgrid_home_freq == 869.618f);
     CHECK(q.gps_first_fix == 1800);
     CHECK(std::strcmp(q.ble_name, "My Radio") == 0);
+    CHECK(q.cad_ceiling == 42);
 }
 
 TEST(pjson_server_roundtrip, "UNIT-PJSON-002", "Server prefs survive prefs.json field for field") {
@@ -47,6 +48,11 @@ TEST(pjson_server_roundtrip, "UNIT-PJSON-002", "Server prefs survive prefs.json 
     checkServer(q, p);
     CHECK(q.led_brightness == 42);
     CHECK(q.gps_first_fix == 1800);
+    CHECK(q.cad_ceiling == 42);
+    // Out of range in the file: the default, not a boundary.
+    MemStream bad("{zc:{cad_ceil:200}}");
+    NodePrefs r = defaults();
+    CHECK(serverPrefsFromJson(r, bad) && r.cad_ceiling == CAD_CEILING_DEFAULT_S);
 }
 
 TEST(pjson_upstream_file, "UNIT-PJSON-003", "A companion prefs.json as upstream v1.17 writes it loads") {
@@ -70,6 +76,7 @@ TEST(pjson_upstream_file, "UNIT-PJSON-003", "A companion prefs.json as upstream 
     // No "zc" object: ZephCore's own fields keep their defaults.
     NodePrefs d = defaults();
     CHECK(q.cad_auto == d.cad_auto && q.probe_interval == d.probe_interval && q.wake_on_msg == d.wake_on_msg);
+    CHECK(q.cad_ceiling == 15);
 }
 
 TEST(pjson_parse_errors, "UNIT-PJSON-004", "A broken prefs.json leaves prefs untouched, an empty object changes nothing") {

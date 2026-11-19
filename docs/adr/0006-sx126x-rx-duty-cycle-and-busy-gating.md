@@ -1,6 +1,6 @@
 # ADR 0006 — SX126x: RX duty cycle from datasheet limits; four-layer RX-busy gating
 
-Status: accepted (recorded 2026-09-25; code in `patches/zephyr/0003-lora-sx126x-native.patch`)
+Status: accepted (recorded 2026-09-25; code in `patches/zephyr/0003-lora-sx126x-native.patch`); amended 2026-11-19 (`cad.ceiling`)
 
 ## Context
 
@@ -43,7 +43,7 @@ back to continuous RX. `get dc.restarts` counts false-preamble re-arms.
    `hwCancelReceive → _in_recv_mode=0 → _config_cached=false → startReceive`). `Dispatcher::checkSend()`'s CAD-timeout
    block (10 s, or 3 max-length packets, of RX-busy with no reception ending; 4 s from the first hold before
    2026-11-09) calls it and then tries the pending transmit, which still passes the final `isReceiving()` gate
-   and the driver's LBT CAD: a CAD busy is never transmitted over (LLD 02 §13, §18).
+   and the driver's LBT CAD: a CAD busy is never transmitted over (LLD 02 §13, §18), except past `cad.ceiling` (Amendment 2026-11-19).
 
 The C++ adapter virtual is `hwIsReceiving()` (formerly `hwIsPreambleDetected` — renamed when the latch made the
 old name a lie). It calls the family's `*_is_receiving()` through the ops table (`LoRaRadioOps.h`); that function
@@ -57,3 +57,15 @@ As above; the other radio families mirror layers 3-4.
 
 Any change to preamble length, DC timing or the IRQ handling must keep the two duty-cycle inequalities and the
 four gating layers; bench-check with `get dc.restarts` and CAD stats.
+
+## Amendment (2026-11-19): `cad.ceiling` sends a long-deferred packet without LBT
+
+Layer 4's rule "a CAD busy is never transmitted over" now has one bounded exception. A packet whose first LBT
+refusal (or final-gate deferral) is `cad.ceiling` seconds old (5-59, default 15) is sent without the driver's LBT
+CAD (`Radio::startSendRawNoLbt()`). Reason: after about 20 s the other end's app has timed out, so a later send is
+airtime spent for nothing. The receive gates still hold it: a reception in progress (`isReceiving()`, radio not
+ready, previous TX ending) defers it as before, at most one packet. Roof diagsink, 80 h on three nodes: per-packet
+holds of 15 s or more were 5.7 and 7.2 a day on the two hilltop repeaters and none on the third. Vanilla MeshCore
+forces after 4 s of unbroken busy; ZephCore keeps LBT much longer because those long holds were mesh-wide bursts,
+when a forced send lands in a busy channel. A forced send does not end the LBT refusal streak, so the 60 s
+starvation relax still fires when the detector refuses everything. Detail: LLD 02 §27, LLD 03.

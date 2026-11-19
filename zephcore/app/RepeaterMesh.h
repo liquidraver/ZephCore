@@ -165,6 +165,7 @@ protected:
     // Arduino formula: duty% = 100 / (af + 1). af=0 -> 100%, af=9 -> 10%.
     return zcDutyCyclePercent(_prefs.airtime_factor);
   }
+  uint32_t getLbtCeilingMs() const override { return (uint32_t)_prefs.cad_ceiling * 1000U; }  // ZEPHCORE
 
   bool allowPacketForward(const mesh::Packet* packet) override;
   bool filterRecvFloodPacket(mesh::Packet* packet) override;  // ZEPHCORE

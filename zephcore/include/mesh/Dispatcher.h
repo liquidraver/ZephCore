@@ -47,6 +47,10 @@ public:
   */
   virtual bool startSendRaw(const uint8_t* bytes, int len) = 0;
 
+  // ZEPHCORE: as startSendRaw(), without the driver's LBT CAD (cad.ceiling,
+  // LLD 02 §27). The radio's own receive gates still apply.
+  virtual bool startSendRawNoLbt(const uint8_t* bytes, int len) { return startSendRaw(bytes, len); }
+
   /**
    * \returns true if the previous 'startSendRaw()' completed successfully.
    * ZEPHCORE: one-shot — returns true exactly once per completed transmit and
@@ -225,7 +229,8 @@ class Dispatcher {
   uint32_t lbt_next_warn;
   uint32_t lbt_streak_max;
   uint8_t lbt_refusals;
-  bool tx_hold;               // next_tx_time is a live hold (a stale stamp must not hold)
+  uint32_t lbt_forced;        // sends past the LBT ceiling (get lbt.stats ceil:)
+  bool tx_hold;              // next_tx_time is a live hold (a stale stamp must not hold)
   bool wait_rx_end;           // deferred: retry once a reception ends
   uint32_t rx_end_seq_seen;   // getRxEndSeq() when the deferral began
   int8_t cad_offset_shadow;
@@ -272,6 +277,9 @@ protected:
   // ZEPHCORE: how long "receiving" may defer TX with no reception ending before
   // the radio is judged stuck and recoverRxState() runs.
   virtual uint32_t getRxStuckDuration() const;
+  // ZEPHCORE: `cad.ceiling`: a packet deferred this long since its first LBT
+  // refusal is sent without LBT CAD. 0 = never (no ceiling).
+  virtual uint32_t getLbtCeilingMs() const { return 0; }
   // Adaptive CAD moved the operating detPeak offset; subclasses persist it.
   virtual void onCadOffsetChanged(int8_t offset) { }
   // LBT refusals since the last transmit that got out (saturating); logged as

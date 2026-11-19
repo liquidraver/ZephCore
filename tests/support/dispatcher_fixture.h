@@ -4,6 +4,7 @@
 #include <mesh/StaticPoolPacketManager.h>
 #include <algorithm>
 #include <deque>
+#include <string>
 
 namespace test_support {
 struct Clock : mesh::MillisecondClock {
@@ -35,6 +36,11 @@ struct Radio : mesh::Radio {
         sent.emplace_back(bytes, bytes + len); active = true; recv_mode = false;
         return true;
     }
+    unsigned no_lbt = 0;  // startSendRawNoLbt() calls: no CAD, so accept is ignored
+    bool startSendRawNoLbt(const uint8_t *bytes, int len) override {
+        ++no_lbt; bool was = accept; accept = true;
+        bool ok = startSendRaw(bytes, len); accept = was; return ok;
+    }
     bool isSendComplete() override {
         ++completion_queries;
         if (!completion) return false;
@@ -62,6 +68,9 @@ struct Radio : mesh::Radio {
 struct Dispatcher : mesh::Dispatcher {
     uint8_t duty = 0;
     uint32_t window = 1000;
+    uint32_t ceiling = 0;
+    uint32_t getLbtCeilingMs() const override { return ceiling; }
+    std::string lbtStats() { char b[128]; formatLbtStatus(b, sizeof(b)); return b; }
     mesh::DispatcherAction action = ACTION_RELEASE;
     std::vector<mesh::Packet> received;
     std::vector<mesh::Packet*> held;

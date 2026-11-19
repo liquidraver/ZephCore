@@ -53,6 +53,9 @@ public:
   uint8_t path[MAX_PATH_SIZE];
   uint8_t payload[MAX_PACKET_PAYLOAD];
   int8_t _snr;
+  // ZEPHCORE: uptime ms of this packet's first LBT refusal or final-gate
+  // deferral, 0 = none yet; cleared when first queued (cad.ceiling).
+  uint32_t _zc_lbt_since;
 #ifdef CONFIG_ZEPHCORE_LBT_LOGGING
   // ZEPHCORE: LBT logging only. Uptime ms when the Dispatcher first queued this
   // packet for TX, and the delay it was queued with (re-queues keep both).
