@@ -407,8 +407,9 @@ void Dispatcher::onLbtRefused(uint32_t now, int len, uint32_t rx_seq) {
   }
   logTxFail(outbound, outbound->getRawLength());
   // Due now: next_tx_time holds it, and checkSend() must keep seeing a due
-  // packet to notice the reception end that reschedules the retry.
-  _mgr->queueOutbound(outbound, outbound_priority, futureMillis(0));
+  // packet to notice the reception end that reschedules the retry. Front of the
+  // queue: it keeps its place ahead of equal-priority packets.
+  _mgr->requeueOutbound(outbound, outbound_priority, futureMillis(0));
   outbound = NULL;
   notifyTxQueued(retry);
 }
@@ -581,7 +582,7 @@ void Dispatcher::checkSend() {
       if (_radio->isReceiving() || !_radio->isRadioReady() || _radio->isTxActive()) {
         uint32_t retry = getCADFailRetryDelay();
         noteTxAttempt(outbound, "final", retry);
-        _mgr->queueOutbound(outbound, outbound_priority, futureMillis(0));  // held by next_tx_time
+        _mgr->requeueOutbound(outbound, outbound_priority, futureMillis(0));  // held by next_tx_time
         outbound = NULL;
         holdTxUntil(now + retry);
         waitForRxEnd(rx_seq);

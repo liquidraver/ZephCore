@@ -169,6 +169,12 @@ public:
   // score-based RX delay. Instead, schedule access:
   virtual uint32_t getOutboundSchedule(int i) const = 0;
   virtual uint8_t peekNextOutboundPriority(uint32_t now) const = 0;
+  // ZEPHCORE: puts back a packet just taken by getNextOutbound() that could not
+  // be sent (LBT refusal, final RX gate), ahead of its equal-priority peers so it
+  // keeps its place in line (LLD 02 §26).
+  virtual void requeueOutbound(Packet* packet, uint8_t priority, uint32_t scheduled_for) {
+    queueOutbound(packet, priority, scheduled_for);
+  }
 };
 
 // ZEPHCORE: event-loop hooks. The mesh thread sleeps in k_event_wait(); these

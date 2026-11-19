@@ -32,6 +32,8 @@ someone in range keeps password logins closed this way.
   false alarms, and brief false dips no longer pull the noise floor down by 3 dB.
 - **A long burst of traffic no longer restarts the radio.** The stuck-radio restart now waits for 10 s without
   a completed packet.
+- **A packet held back by a busy channel keeps its place in line.** It used to go behind packets queued after it,
+  so the one that had waited longest went out last.
 
 A node still never transmits over traffic it can hear. New `get lbt.stats` shows how listen-before-talk is doing;
 the `lbt_logging.conf` build option logs every transmit attempt.

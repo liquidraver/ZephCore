@@ -196,7 +196,9 @@ zephcore/
 1. **Allocation**: `StaticPoolPacketManager::allocNew()` — fixed pool of 32 `Packet` objects (no heap)
 2. **Creation**: `Mesh::createDatagram()`, `createAdvert()`, `createAck()`, etc.
 3. **Queuing**: `Dispatcher::sendPacket()` → `PacketManager::queueOutbound()` with priority + scheduled time
-4. **Transmission**: `Dispatcher::checkSend()` → CAD check → serialize → `radio->startSendRaw()`
+4. **Transmission**: `Dispatcher::checkSend()` → CAD check → serialize → `radio->startSendRaw()`. Due packets go
+   lowest priority number first, oldest first among equals; a packet refused by LBT or held at the final RX gate goes
+   back with `PacketManager::requeueOutbound()`, at the front, so it keeps its place among equal priorities
 5. **Release**: `PacketManager::free()` after TX complete or processing done
 
 ### 4.2 Packet Structure

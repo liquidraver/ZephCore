@@ -329,3 +329,18 @@ TEST(dispatch_budget_long_idle, "UNIT-DISPATCH-025", "Budget refill survives a l
     CHECK(h.radio.attempts == 1 && h.dispatcher.getRemainingTxBudget() == 21);  // 10 + 11 % of 100 ms
     h.clock.now = 1000; h.dispatcher.loop(); h.complete(); CHECK(h.pool.getFreeCount() == 32);
 }
+TEST(dispatch_refusal_order, "UNIT-DISPATCH-026", "Refused or gated packet keeps its place ahead of equal priorities") {
+    const std::vector<std::vector<uint8_t>> order({{9, 0, 0xAA}, {9, 0, 0xBB}});
+    for (int gate = 0; gate < 2; ++gate) {
+        Fixture f; f.begin();
+        if (gate) f.radio.block_final_gate = true; else f.radio.accept = false;
+        auto a = f.packet(), b = f.packet(); b->payload[0] = 0xBB;
+        f.dispatcher.sendPacket(a, 3); f.dispatcher.sendPacket(b, 3);
+        f.dispatcher.loop();                                           // a picked, refused / gated
+        CHECK(f.radio.attempts == unsigned(1 - gate) && f.pool.getOutboundByIdx(0) == a);
+        f.radio.accept = true; f.radio.block_final_gate = false;
+        f.clock.now = 200; f.dispatcher.loop(); f.complete();
+        f.dispatcher.loop(); f.complete();
+        CHECK(f.radio.sent == order && f.pool.getFreeCount() == 32);
+    }
+}

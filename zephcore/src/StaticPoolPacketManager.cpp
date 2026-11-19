@@ -101,6 +101,19 @@ struct PacketQueue {
     }
     return best;
   }
+  bool addFront(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) {   // index 0: first among equals
+    if (_num == QUEUE_SIZE) return false;
+    for (int j = _num; j > 0; j--) {
+      _table[j] = _table[j-1];
+      _pri_table[j] = _pri_table[j-1];
+      _schedule_table[j] = _schedule_table[j-1];
+    }
+    _table[0] = packet;
+    _pri_table[0] = priority;
+    _schedule_table[0] = scheduled_for;
+    _num++;
+    return true;
+  }
 };
 
 mesh::Packet packet_pool[POOL_SIZE];
@@ -180,4 +193,12 @@ uint32_t StaticPoolPacketManager::getOutboundSchedule(int i) const {
 }
 uint8_t StaticPoolPacketManager::peekNextOutboundPriority(uint32_t now) const {
   return send_queue.peekPriority(now);
+}
+
+// ZEPHCORE: a packet that could not be sent goes back at the front, so get()
+// picks it again before any equal-priority packet. It was just removed, so there
+// is room; if not, the normal full-queue handling applies.
+void StaticPoolPacketManager::requeueOutbound(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) {
+  if (packet == NULL) return;
+  if (!send_queue.addFront(packet, priority, scheduled_for)) queueOutbound(packet, priority, scheduled_for);
 }

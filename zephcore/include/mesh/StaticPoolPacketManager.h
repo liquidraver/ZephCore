@@ -20,4 +20,5 @@ public:
   // ZEPHCORE: no inbound queue (see mesh::PacketManager); schedule access instead.
   uint32_t getOutboundSchedule(int i) const override;
   uint8_t peekNextOutboundPriority(uint32_t now) const override;
+  void requeueOutbound(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) override;  // ZEPHCORE
 };
