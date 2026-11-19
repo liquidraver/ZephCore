@@ -648,8 +648,9 @@ void Dispatcher::sendPacket(Packet* packet, uint8_t priority, uint32_t delay_mil
   } else {
     stampQueued(packet, delay_millis);  // ZEPHCORE: LBT logging, per-hop delay
     _mgr->queueOutbound(packet, priority, futureMillis(delay_millis));
-    // ZEPHCORE: wake the loop even for delay 0 — companion sends enqueue from the
-    // system work queue, off the mesh thread, and need the drain signal.
+    // ZEPHCORE: wake the loop even for delay 0. Every sender runs on the mesh
+    // thread, but some from an event that does not run loop() (a UI button
+    // advert); the drain event is what sends the packet then.
     notifyTxQueued(delay_millis);
   }
 }
