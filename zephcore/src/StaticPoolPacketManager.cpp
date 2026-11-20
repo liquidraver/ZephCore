@@ -119,6 +119,7 @@ struct PacketQueue {
 mesh::Packet packet_pool[POOL_SIZE];
 PacketQueue unused, send_queue;
 bool initialized = false;
+uint32_t alloc_fails = 0;  // ZEPHCORE: getAllocFails()
 
 // load up our unusued Packet pool (on first use: no static-init ordering hazard)
 void init_pool() {
@@ -133,7 +134,10 @@ void init_pool() {
 
 mesh::Packet* StaticPoolPacketManager::allocNew() {
   init_pool();  // ZEPHCORE
-  return unused.removeByIdx(0);  // just get first one (returns NULL if empty)
+  // ZEPHCORE: count the misses (getAllocFails()).
+  mesh::Packet* pkt = unused.removeByIdx(0);  // just get first one (returns NULL if empty)
+  if (pkt == NULL && alloc_fails < UINT32_MAX) alloc_fails++;
+  return pkt;
 }
 
 void StaticPoolPacketManager::free(mesh::Packet* packet) {
@@ -201,4 +205,9 @@ uint8_t StaticPoolPacketManager::peekNextOutboundPriority(uint32_t now) const {
 void StaticPoolPacketManager::requeueOutbound(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) {
   if (packet == NULL) return;
   if (!send_queue.addFront(packet, priority, scheduled_for)) queueOutbound(packet, priority, scheduled_for);
+}
+
+// ZEPHCORE: see mesh::PacketManager.
+uint32_t StaticPoolPacketManager::getAllocFails() const {
+  return alloc_fails;
 }

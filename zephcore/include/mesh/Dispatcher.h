@@ -179,6 +179,8 @@ public:
   virtual void requeueOutbound(Packet* packet, uint8_t priority, uint32_t scheduled_for) {
     queueOutbound(packet, priority, scheduled_for);
   }
+  // ZEPHCORE: allocNew() calls that found the pool empty, since boot (LBT lines).
+  virtual uint32_t getAllocFails() const { return 0; }
 };
 
 // ZEPHCORE: event-loop hooks. The mesh thread sleeps in k_event_wait(); these

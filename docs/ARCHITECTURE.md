@@ -398,6 +398,10 @@ The three native drivers share `zc_lora_timing.h`: the true LoRa bandwidths (`zc
    preamble gets an `fpre` line (`sx126x_lbt_rx_evidence()`, which reads foreign-sync-word evidence; LLD 03 §19).
    Lines with a packet carry `q=` (ms since it was first queued) and `d=` (the jitter it was queued with), the per-hop
    delay; `Dispatcher::stampQueued()` keeps them in two `Packet` fields that exist only in LBT-logging builds.
+   Every line ends with the send queue's state: `qn=` packets queued (not the one on the line), `qa=` ms since the
+   oldest was first queued, `free=` unused pool slots, `pfail=` allocations since boot that found the pool empty
+   (`PacketManager::getAllocFails()`). Pool and queue both hold 32, so a full pool, not a full queue, is where
+   packets are lost.
 6. **`cad.ceiling`** (5-59 s, default 15): a packet whose first LBT refusal or final-gate deferral
    (`Packet::_zc_lbt_since`) is that old is sent through `startSendRawNoLbt()`. `configure()` cancels RX and loads
    a config with `LORA_CAD_MODE_NONE` (a CAD-mode change needs the chip at rest), the driver transmits without CAD,

@@ -59,6 +59,20 @@ TEST(pool_requeue_front, "UNIT-POOL-005", "Requeued packet goes first among equa
     CHECK(pool.getNextOutbound(100) == c); pool.free(c);
     CHECK(pool.getOutboundTotal() == 0 && pool.getFreeCount() == 32);
 }
+TEST(pool_alloc_fails, "UNIT-POOL-006", "Allocations from an empty pool are counted, others are not") {
+    StaticPoolPacketManager pool;
+    uint32_t before = pool.getAllocFails();   // process-global pool: count the difference
+    std::vector<Packet*> held;
+    for (int i = 0; i < 32; ++i) held.push_back(pool.allocNew());
+    CHECK(pool.getAllocFails() == before);
+    CHECK(pool.allocNew() == nullptr && pool.allocNew() == nullptr);
+    CHECK(pool.getAllocFails() == before + 2);
+    pool.free(held.back()); held.pop_back();
+    held.push_back(pool.allocNew());
+    CHECK(held.back() != nullptr && pool.getAllocFails() == before + 2);
+    for (auto p : held) pool.free(p);
+    CHECK(pool.getFreeCount() == 32);
+}
 TEST(pool_sequence, "UNIT-POOL-004", "Seeded pool ownership conservation") {
     StaticPoolPacketManager pool;
     // Initialize the process-global pool through its public allocation API.

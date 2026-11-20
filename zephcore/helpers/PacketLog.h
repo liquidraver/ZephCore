@@ -12,6 +12,7 @@
 
 #include <zephyr/kernel.h>
 #include <mesh/Packet.h>
+#include <mesh/Dispatcher.h>
 #include <mesh/Utils.h>
 
 #if IS_ENABLED(CONFIG_ZEPHCORE_PACKET_LOGGING)
@@ -88,26 +89,44 @@ static inline void packet_log_tx(const char *, const mesh::Packet *) {}
  * refusals before this attempt; retry the backoff picked (0 = none); q the ms
  * since the packet was first queued and d the delay it was queued with
  * (q - d = time held by LBT, the duty budget and the queue); nf the
- * noise-floor estimate. Fields: docs/ARCHITECTURE.md, LLD 03 §17. */
+ * noise-floor estimate. Then the send queue, without the packet on the line:
+ * qn packets queued, qa ms since the oldest of them was first queued (0 when
+ * empty), free the unused pool slots, pfail the allocations since boot that
+ * found the pool empty (each one a packet lost). Fields: docs/ARCHITECTURE.md,
+ * LLD 03 §17, LLD 02 §28. */
 static inline void packet_log_lbt(const char *outcome, const mesh::Packet *pkt,
-				  unsigned ref, uint32_t retry_ms, int noise_floor)
+				  unsigned ref, uint32_t retry_ms, int noise_floor,
+				  mesh::PacketManager *mgr)
 {
+	uint32_t now = k_uptime_get_32();
+	int qn = mgr->getOutboundTotal();
+	uint32_t qa = 0;
+
+	for (int i = 0; i < qn; i++) {
+		const mesh::Packet *q = mgr->getOutboundByIdx(i);
+
+		if (q && now - q->_zc_queued_ms > qa) {
+			qa = now - q->_zc_queued_ms;
+		}
+	}
 	zc_console_line_start();
 	if (pkt) {
-		uint32_t now = k_uptime_get_32();
-
-		printk("LBT t=%u %s ref=%u retry=%u len=%d type=%d route=%s q=%u d=%u nf=%d\n",
+		printk("LBT t=%u %s ref=%u retry=%u len=%d type=%d route=%s q=%u d=%u nf=%d"
+		       " qn=%d qa=%u free=%d pfail=%u\n",
 			now, outcome, ref, retry_ms, pkt->getRawLength(),
 			pkt->getPayloadType(), pkt->isRouteDirect() ? "D" : "F",
-			now - pkt->_zc_queued_ms, pkt->_zc_queue_delay_ms, noise_floor);
+			now - pkt->_zc_queued_ms, pkt->_zc_queue_delay_ms, noise_floor,
+			qn, qa, mgr->getFreeCount(), mgr->getAllocFails());
 	} else {
-		printk("LBT t=%u %s ref=%u retry=%u nf=%d\n",
-			k_uptime_get_32(), outcome, ref, retry_ms, noise_floor);
+		printk("LBT t=%u %s ref=%u retry=%u nf=%d qn=%d qa=%u free=%d pfail=%u\n",
+			now, outcome, ref, retry_ms, noise_floor,
+			qn, qa, mgr->getFreeCount(), mgr->getAllocFails());
 	}
 }
 
 #else
 
-static inline void packet_log_lbt(const char *, const mesh::Packet *, unsigned, uint32_t, int) {}
+static inline void packet_log_lbt(const char *, const mesh::Packet *, unsigned, uint32_t, int,
+				  mesh::PacketManager *) {}
 
 #endif

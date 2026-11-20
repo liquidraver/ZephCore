@@ -39,7 +39,7 @@ someone in range keeps password logins closed this way.
   receiving at that moment still goes first.
 
 New `get lbt.stats` shows how listen-before-talk is doing;
-the `lbt_logging.conf` build option logs every transmit attempt.
+the `lbt_logging.conf` build option logs every transmit attempt, with how full the send queue is.
 
 ## LilyGo T-Impulse Plus
 
