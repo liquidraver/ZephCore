@@ -13,8 +13,9 @@ also gets bounded WiFi buffers and a measured 72 KB heap (Kconfig, `HEAP_MEM_POO
 and the classic ESP32 boards do not fit WiFi + BLE (DRAM). Upstream's
 `set/get wifi.ssid|pwd|enabled`, `set wifi.clear`, `get wifi.status|ip`; applied on reboot; TCP port
 `CONFIG_ZEPHCORE_TCP_PORT` (5000, as upstream). The Zephyr ESP32 WiFi stack needed patches `0017`/`0018` and
-hal_espressif `0001` to survive traffic bursts; since the 2026-09-26 Zephyr bump only `0017` remains (the other
-two fixes are upstream, `67151dfaf73` and hal_espressif `af97fb02df`) (§13).
+hal_espressif `0001` to survive traffic bursts; since the 2026-09-26 Zephyr bump only `0017` remained (the other
+two fixes are upstream, `67151dfaf73` and hal_espressif `af97fb02df`), and since the 2026-11-23 bump none: upstream
+`30ccc940f63` drops the frame instead of waiting, as `0017` did (§13).
 
 ## Decision
 
@@ -22,7 +23,8 @@ WiFi + BLE on every board that can hold both; fewer contacts on the no-PSRAM one
 
 ## Consequences
 
-Watch patch `0017` on every west update: upstream's RX path still blocks for 100 ms.
+Since the 2026-11-23 Zephyr bump the ESP32 Wi-Fi RX path no longer blocks upstream (`30ccc940f63`, `0017` retired).
+A Zephyr change that brings the wait back needs the flood test again (LLD 08 §13).
 
 The four no-PSRAM WiFi boards also go without BLE OTA (`ble_ota: false`, 2026-10-26): it needs about 6 KB
 more DRAM than they have at these contact counts, and the contacts were kept ([ADR 0011](0011-esp32-companion-ble-ota.md)).

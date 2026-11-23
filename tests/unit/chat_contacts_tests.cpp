@@ -22,7 +22,11 @@ struct ChatMesh : BaseChatMesh {
     ChatMesh(mesh::Radio& r, mesh::MillisecondClock& ms, mesh::RNG& rng, mesh::RTCClock& rtc,
              mesh::PacketManager& mgr, mesh::MeshTables& t) : BaseChatMesh(r, ms, rng, rtc, mgr, t) {}
     void onDiscoveredContact(ContactInfo&, bool, uint8_t, const uint8_t*) override {}
-    ContactInfo* processAck(const uint8_t*) override { return nullptr; }
+    ContactInfo* ack_from = nullptr;
+    ContactInfo* processAck(const uint8_t*) override { return ack_from; }
+    int path_retries = 0;
+    void handleReturnPathRetry(const ContactInfo&, const uint8_t*, uint8_t) override { ++path_retries; }
+    using BaseChatMesh::onAckRecv;
     void onContactPathUpdated(const ContactInfo&) override {}
     void onMessageRecv(const ContactInfo&, mesh::Packet*, uint32_t, const char*) override {}
     void onCommandDataRecv(const ContactInfo&, mesh::Packet*, uint32_t, const char*) override {}
@@ -146,4 +150,22 @@ TEST(anon_req_small_order_sender, "UNIT-CHAT-005", "An ANON_REQ from a small-ord
     mesh::LocalIdentity peer; uint8_t peer_seed[SEED_SIZE]; memset(peer_seed, 9, sizeof(peer_seed));
     peer.fromSeed(peer_seed);
     CHECK(reachesDecrypt(peer.pub_key));                            // control: a real key is decrypted
+}
+TEST(ack_flood_path_retry, "UNIT-CHAT-006", "A flood ACK for us from a contact with a known path re-sends the return path, then is marked do-not-retransmit") {
+    auto ackOnRoute = [](uint8_t route, uint8_t out_path_len) {
+        ChatFixture f;
+        ContactInfo c = makeContact(0x11, ADV_TYPE_CHAT, "bob");
+        c.out_path_len = out_path_len;
+        f.mesh.ack_from = &c;
+        mesh::Packet pkt;
+        pkt.header = uint8_t((PAYLOAD_TYPE_ACK << 2) | route);
+        pkt.path_len = 0;
+        f.mesh.onAckRecv(&pkt, 0x12345678);
+        CHECK(pkt.isMarkedDoNotRetransmit());
+        return f.mesh.path_retries;
+    };
+    CHECK(ackOnRoute(ROUTE_TYPE_FLOOD, 0) == 1);
+    CHECK(ackOnRoute(ROUTE_TYPE_TRANSPORT_FLOOD, 2) == 1);
+    CHECK(ackOnRoute(ROUTE_TYPE_FLOOD, OUT_PATH_UNKNOWN) == 0);     // no path of ours to re-send
+    CHECK(ackOnRoute(ROUTE_TYPE_DIRECT, 0) == 0);                   // the peer already routes directly
 }

@@ -995,7 +995,7 @@ static bool isUpstreamCompanionCommand(const char *cmd)
 		"reboot", "poweroff", "shutdown", "get name", "get wifi.pwd", "set wifi.clear",
 		"get wifi.ssid", "get wifi.enabled", "get wifi.status", "get wifi.ip",
 		"board", "ver", "get tz.offset", "get adc.multiplier",
-		"get ble.name", "set ble.name",
+		"get ble.name", "set ble.name", "get buzzer",
 		"gps", "gps fix", "gps period", "gps fix_stats", "gps diag", "gps firstfix",
 		"gps guard", "gps fence", "gps ref",  /* CONFIG_ZEPHCORE_GPS_GUARD */
 	};
@@ -1005,6 +1005,7 @@ static bool isUpstreamCompanionCommand(const char *cmd)
 		"set path.hash.mode ", "set multi.acks ", "set txdelay ", "set direct.txdelay ",
 		"set name ", "set pin ", "set wifi.ssid ", "set wifi.pwd ", "set wifi.enabled ",
 		"set tz.offset ", "set adc.multiplier ", "set ble.name ",
+		"set buzzer ",
 		/* upstream's CommonGpsPrefs, matched by prefix as there */
 		"gps once", "gps on", "gps off", "gps period ", "gps sync", "gps firstfix ",
 		"gps guard ", "gps fence ",

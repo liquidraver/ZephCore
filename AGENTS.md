@@ -16,21 +16,25 @@ touch before writing code. Decisions are in `docs/adr/`.
    If the diff is larger than the bug, expect to be asked to cut it.
 4. **Do what upstream MeshCore does** when it already solves the problem, unless ours can be more accurate at no
    compatibility cost (`docs/DESIGN.md` §9).
-5. **Comment diet.** A comment says what the code does or the invariant it keeps, in a few lines. Rationale,
+5. **Reuse before you write.** Before adding code, look for what already does the job, in this order: this repo
+   (a helper in `helpers/`, an adapter, the pattern the surrounding code uses), Zephyr (a subsystem, a `sys/`
+   utility, a driver API), a module already in the west manifest. Use it the way the surrounding code does. Do
+   not add a library or a west project for a few lines.
+6. **Comment diet.** A comment says what the code does or the invariant it keeps, in a few lines. Rationale,
    history, incidents, measurements and rejected alternatives go in the PR description and `docs/`, not in code.
    Do not comment the obvious.
-6. **Fix it for every board.** A fix or feature that concerns behaviour goes in the common path, for all
+7. **Fix it for every board.** A fix or feature that concerns behaviour goes in the common path, for all
    platforms and roles. Do not scope it to the board or SoC family where it was found or tested, and do not
    exclude a platform because the problem cannot happen there today; a later port or Zephyr bump can make it
    real. Untested boards still get the change; the PR says which hardware it ran on.
-7. **Gate on the capability, never on the name.** The only reason to gate code is that the hardware is absent,
+8. **Gate on the capability, never on the name.** The only reason to gate code is that the hardware is absent,
    and the test for that is a devicetree node or property, or a Kconfig symbol for the feature. Never
    `CONFIG_SOC_*`, `CONFIG_BOARD_*` or a board name as a stand-in for "has this part" or "has this bug". A board
    that lacks the hardware then carries no code for it, and a new board that has it gets the behaviour for free.
-8. **A real platform difference is stated as one.** If something truly is specific to one SoC or chip (an
+9. **A real platform difference is stated as one.** If something truly is specific to one SoC or chip (an
    erratum, a vendor blob, a peripheral that exists nowhere else), it lives in that platform's layer and the PR
    cites the source that makes it specific. "Only seen on X" is not that.
-9. **Chip state belongs to the driver.** A register or mode is set inside the driver, while the chip is awake and
+10. **Chip state belongs to the driver.** A register or mode is set inside the driver, while the chip is awake and
    under the driver's lock, and must survive every sleep the driver uses (SX126x: the warm-start retention
    list). A write from an adapter hook after `begin()` is lost at the next sleep. Bus errors are returned to the
    caller, not discarded with `(void)`.
@@ -69,6 +73,11 @@ touch before writing code. Decisions are in `docs/adr/`.
 - A changed `zephcore/patches/zephyr` patch must apply to the pinned Zephyr; check it before pushing.
 - Remove what the change orphans: a hook, API or Kconfig symbol left with no user goes in the same PR. Grep
   docs, comments and patch headers for every name and number you changed.
+- Before changing a function's signature, return value or behaviour, grep every caller. Fix a bug in the shared
+  function, not in the one caller where it showed up; in an upstream-ported file the fix is still fenced
+  `// ZEPHCORE:`.
+- Code that is moved, merged or de-duplicated keeps its error handling, bounds checks and lock scope. A refactor
+  that drops one is a bug, not a cleanup.
 - PR CI runs the host tests only. Build every board you touched and one you did not, and run each role you
   changed. Releases build from `zephcore.yml` alone, so nothing may depend on a hand-passed fragment. A role or
   fragment no `zephcore.yml` row builds goes into the "compile-only roles" step of `.github/workflows/build.yml`.

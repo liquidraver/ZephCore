@@ -70,6 +70,8 @@ minutes on USB (which dropped Bluetooth), and the GPS is switched on rather than
   configuration for the Wio-LR2021 module does.
 - **Heltec receive workaround** (`0x08B5`) now survives radio sleep.
 - **Companion:** the app's airtime factor is limited to 0–9, as `set af` is.
+- **Companion:** when a contact you already have a route to keeps answering by flood, the companion sends it
+  the route again, as MeshCore always meant to. The check never fired before, here or in MeshCore.
 - **`tempradio`** takes at most 35000 minutes; longer times never reverted.
 - **Lower power when off or idle:** RAK4631 and RAK3401 1W switch off WisBlock slot power on `poweroff` (about
   30 mA to 1.3 mA with GPS, as measured by MeshCore); the unused radio on RAK3401 firmware on a RAK4631 core
@@ -77,6 +79,8 @@ minutes on USB (which dropped Bluetooth), and the GPS is switched on rather than
 - **Room server:** a login no longer lowers a member's or admin's role. A mistyped password on a room with
   `allow.read.only` on used to turn an admin into a read-only guest; lowering a role is `setperm`'s.
 - **KISS modem:** an `EncryptData` plaintext over 184 bytes is refused instead of overwriting memory.
+- **Wi-Fi (observer, MQTT uplink, Wi-Fi companion):** after the access point goes away, the node reconnects on its
+  own with short, then growing pauses, instead of every 5 s.
 
 ## New
 
@@ -102,4 +106,4 @@ Details in [CLI_commands.md](../docs/CLI_commands.md).
 | `get/set cad.ceiling` | New: seconds before a packet held back by a busy channel is sent anyway (5-59, default 15) |
 | `get txdelay` | Shows the neighbour estimate and number of steps |
 | `get/set backoff.multiplier` | Removed; a saved value is ignored |
-| Remote CLI on a companion | Can run the `gps` commands, `get/set adc.multiplier` and `get/set ble.name`, as in MeshCore |
+| Remote CLI on a companion | Can run the `gps` commands, `get/set adc.multiplier`, `get/set ble.name` and `get/set buzzer`, as in MeshCore |

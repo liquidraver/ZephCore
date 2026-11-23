@@ -6,7 +6,8 @@
  *   wifi_station_start() → issues NET_REQUEST_WIFI_CONNECT
  *   NET_EVENT_WIFI_CONNECT_RESULT      → link up, wait for DHCP
  *   NET_EVENT_IPV4_DHCP_BOUND          → IP assigned → run SNTP → signal WIFI_READY_BIT
- *   NET_EVENT_WIFI_DISCONNECT_RESULT   → clear WIFI_READY_BIT, schedule reconnect in 5s
+ *   NET_EVENT_WIFI_DISCONNECT_RESULT   → clear WIFI_READY_BIT; the driver reconnects
+ *                                        (CONFIG_ESP32_WIFI_STA_RECONNECT, LLD 08)
  */
 
 #include "ZephyrWiFiStation.h"
@@ -163,8 +164,8 @@ static void wifi_event_handler(struct net_mgmt_event_callback *cb,
 		s_wifi_ready   = false;
 		sleep_block_update();
 		k_event_clear(&g_wifi_events, WIFI_READY_BIT);
-		/* Reconnect after 5s backoff */
-		k_work_reschedule(&connect_work, K_SECONDS(5));
+		/* A lost link is reconnected by the driver; a connect request now
+		 * would be refused with -EALREADY and a CONN_FAIL event. */
 		break;
 	default:
 		break;
