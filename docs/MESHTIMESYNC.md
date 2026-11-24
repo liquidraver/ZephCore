@@ -58,30 +58,25 @@ worth watching that dry-run output for a day before (and after) enabling.
   region of the live mesh has a 60+ node island that is 28 hours fast), your
   node may step toward them. The damage is bounded to 4 hours per day and
   every step is visible in the logs and in `get meshtimesync`.
-- A backward step mutes this node's own adverts at peers for a window equal
-  to the step size. It self-heals as their clocks pass the old mark, or
-  delete + re-add the contact in the app to recover instantly.
+- A backward correction is not a step: the clock runs at 11/12 speed until
+  it reaches the mesh time (an hour takes 12 hours), so it never goes back
+  and nothing is muted. `get meshtimesync` counts it as a step all the same.
 - Worst case — a coordinated wrong majority around you: turn it off
   (`set meshtimesync off`) and set the clock manually, which also arms the
   7-day protection.
 
 ## Recovery recipe
 
-If the clock ever ends up AHEAD of true time (`time` alone will refuse with
-"clock cannot go backwards"):
+If the clock ever ends up AHEAD of true time, set the correct time:
 
 ```
-set meshtimesync off
-clkreboot
-(log back in)
 time <correct epoch>
-set meshtimesync on
 ```
 
-Works over remote admin too. The off/on bracket makes it deterministic (no
-bootstrap race), and the manual set arms the 7-day protection anyway. Fresh
-adverts take tens of minutes to accumulate after a reboot, so an operator
-syncing right after login always wins.
+(or `clock sync` from the app). It slews the clock back at 1/12 of real time
+instead of stepping it, so nothing is locked out on the way, and arms the
+7-day protection like any manual set. A time before the firmware's build day
+is still refused; `clkreboot` is the only command that steps the clock back.
 
 For the design details (consensus algorithm, security model, why the limits
 are what they are), see [ARCHITECTURE.md](ARCHITECTURE.md) section 4.9.

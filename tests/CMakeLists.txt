@@ -23,6 +23,7 @@ add_executable(zephcore_unit
   unit/dispatcher_tests.cpp
   unit/identity_tests.cpp
   unit/timesync_tests.cpp
+  unit/clock_slew_tests.cpp
   unit/helper_tests.cpp
   unit/radio_tests.cpp
   unit/sx126x_heltec_tests.cpp

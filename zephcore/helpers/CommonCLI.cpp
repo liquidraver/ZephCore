@@ -426,7 +426,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 		strcpy(reply, "OK - rebooting");
 		scheduleReboot(REBOOT_NORMAL);
 	} else if (memcmp(command, "clkreboot", 9) == 0) {
-		getRTCClock()->setCurrentTime(1715770351);  // 15 May 2024, 8:50pm
+		getRTCClock()->resetCurrentTime(1715770351);  // 15 May 2024, 8:50pm
 		/* Deferred like every other reboot path: called inline this reset the
 		 * board before the reply — and before any delivery-ack — could leave
 		 * the TX queue. */
@@ -440,18 +440,24 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 		strcpy(reply, "OK - Advert sent");
 	} else if (memcmp(command, "clock sync", 10) == 0) {
 		uint32_t curr = getRTCClock()->getCurrentTime();
-		if (sender_timestamp > curr) {
-			getRTCClock()->setCurrentTime(sender_timestamp + 1);
+		uint32_t target = sender_timestamp + 1;
+		if (sender_timestamp > curr || target >= FIRMWARE_BUILD_EPOCH) {
+			getRTCClock()->setCurrentTime(target);
 			time_sync_report(TIME_SYNC_CLI);
 			MeshTimeSync* ts = _callbacks->getMeshTimeSync();
 			if (ts) ts->noteManualSync((uint32_t)(k_uptime_get() / 1000));
-			uint32_t now = getRTCClock()->getCurrentTime();
-			time_t t = (time_t)now;
-			struct tm *tm = gmtime(&t);
-			snprintf(reply, CLI_REPLY_SIZE, "OK - clock set: %02d:%02d - %d/%d/%d UTC",
-				 tm->tm_hour, tm->tm_min, tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900);
+			if (target < curr) {
+				snprintf(reply, CLI_REPLY_SIZE, "OK - clock slewing back %u s",
+					 (unsigned)(curr - target));
+			} else {
+				uint32_t now = getRTCClock()->getCurrentTime();
+				time_t t = (time_t)now;
+				struct tm *tm = gmtime(&t);
+				snprintf(reply, CLI_REPLY_SIZE, "OK - clock set: %02d:%02d - %d/%d/%d UTC",
+					 tm->tm_hour, tm->tm_min, tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900);
+			}
 		} else {
-			strcpy(reply, "ERR: clock cannot go backwards");
+			strcpy(reply, "ERR: clock cannot go before the build day");
 		}
 	} else if (memcmp(command, "clock", 5) == 0) {
 		uint32_t now = getRTCClock()->getCurrentTime();
@@ -462,17 +468,22 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 	} else if (memcmp(command, "time ", 5) == 0) {
 		uint32_t secs = _atoi(&command[5]);
 		uint32_t curr = getRTCClock()->getCurrentTime();
-		if (secs > curr) {
+		if (secs > curr || secs >= FIRMWARE_BUILD_EPOCH) {
 			getRTCClock()->setCurrentTime(secs);
 			time_sync_report(TIME_SYNC_CLI);
 			MeshTimeSync* ts = _callbacks->getMeshTimeSync();
 			if (ts) ts->noteManualSync((uint32_t)(k_uptime_get() / 1000));
-			time_t t = (time_t)secs;
-			struct tm *tm = gmtime(&t);
-			snprintf(reply, CLI_REPLY_SIZE, "OK - clock set: %02d:%02d - %d/%d/%d UTC",
-				 tm->tm_hour, tm->tm_min, tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900);
+			if (secs < curr) {
+				snprintf(reply, CLI_REPLY_SIZE, "OK - clock slewing back %u s",
+					 (unsigned)(curr - secs));
+			} else {
+				time_t t = (time_t)secs;
+				struct tm *tm = gmtime(&t);
+				snprintf(reply, CLI_REPLY_SIZE, "OK - clock set: %02d:%02d - %d/%d/%d UTC",
+					 tm->tm_hour, tm->tm_min, tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900);
+			}
 		} else {
-			strcpy(reply, "(ERR: clock cannot go backwards)");
+			strcpy(reply, "(ERR: clock cannot go before the build day)");
 		}
 #ifndef ZEPHCORE_COMPANION  /* no region map on a companion */
 	} else if (_region_map && memcmp(command, "region", 6) == 0) {

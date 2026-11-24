@@ -124,6 +124,10 @@ public:
   */
   virtual void setCurrentTime(uint32_t time) = 0;
 
+  // ZEPHCORE: setCurrentTime() never moves the clock back (it slews); this
+  // steps to any time, for clkreboot.
+  virtual void resetCurrentTime(uint32_t time) { setCurrentTime(time); }
+
   /**
    * override in classes that need to periodically update internal state
    */

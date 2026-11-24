@@ -1689,26 +1689,21 @@ void RepeaterMesh::timeSyncTick() {
   if (!_prefs.meshtimesync) return;
   if (!_timesync.runTick(*getRTCClock())) return;
 
-  /* Step applied — wall-clock-anchored bookkeeping must move with it, or a
-   * backward step underflows the unsigned "seconds ago" math. 0 = unset
-   * sentinel. */
+  /* A forward step moves wall-clock-anchored bookkeeping with it. A backward
+   * correction is slewed (the clock never goes back), so those stamps stay.
+   * 0 = unset sentinel. */
   int64_t delta = _timesync.lastStepDelta();
+  if (delta > 0) {
 #if MAX_NEIGHBOURS > 0
-  for (int i = 0; i < MAX_NEIGHBOURS; i++) {
-    if (neighbours[i].heard_timestamp == 0) continue;
-    int64_t shifted = (int64_t)neighbours[i].heard_timestamp + delta;
-    neighbours[i].heard_timestamp = (shifted > 0) ? (uint32_t)shifted : 1;
-  }
+    for (int i = 0; i < MAX_NEIGHBOURS; i++) {
+      if (neighbours[i].heard_timestamp == 0) continue;
+      neighbours[i].heard_timestamp += (uint32_t)delta;
+    }
 #endif
-  for (int i = 0; i < acl.getNumClients(); i++) {
-    ClientInfo* c = acl.getClientByIdx(i);
-    if (c->last_activity == 0) continue;
-    int64_t shifted = (int64_t)c->last_activity + delta;
-    c->last_activity = (shifted > 0) ? (uint32_t)shifted : 1;
+    for (int i = 0; i < acl.getNumClients(); i++) {
+      ClientInfo* c = acl.getClientByIdx(i);
+      if (c->last_activity == 0) continue;
+      c->last_activity += (uint32_t)delta;
+    }
   }
-  /* A backward step would otherwise wedge these shut until wall-clock
-   * catch-up. */
-  discover_limiter.reset();
-  anon_limiter.reset();
-  login_fail_limiter.reset();
 }

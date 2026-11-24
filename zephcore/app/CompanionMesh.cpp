@@ -2186,8 +2186,9 @@ bool CompanionMesh::handleCmdSetDeviceTime(const uint8_t *data, size_t len)
 
 		uint32_t secs = get_le32(&data[1]);
 		uint32_t curr = getRTCClock()->getCurrentTime();
-		// Arduino: only allow setting time forward (prevents time attacks)
-		if (secs >= curr) {
+		/* Forward steps; backward slews (ADR 0013), but not to before
+		 * the firmware's build day. */
+		if (secs >= curr || secs >= FIRMWARE_BUILD_EPOCH) {
 			getRTCClock()->setCurrentTime(secs);
 			time_sync_report(TIME_SYNC_APP);
 			_timesync.noteManualSync((uint32_t)(k_uptime_get() / 1000));

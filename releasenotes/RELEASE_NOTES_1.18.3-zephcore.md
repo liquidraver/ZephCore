@@ -1,7 +1,8 @@
 # ZephCore 1.18.3-zephcore
 
 A failed-login limit that really limits, faster and less colliding transmits on a busy channel, a fix for nodes
-that fell silent after 25 days, and a working charger on the LilyGo T-Impulse Plus.
+that fell silent after 25 days, clocks that can be set back when they run fast, and a working charger on the
+LilyGo T-Impulse Plus.
 
 > [!NOTE]
 > A normal upgrade keeps your identity, settings, contacts and phone pairing.
@@ -45,6 +46,18 @@ the `lbt_logging.conf` build option logs every transmit attempt, with how full t
 
 The battery now charges on USB without LilyGo's firmware first, the wristband no longer restarts every few
 minutes on USB (which dropped Bluetooth), and the GPS is switched on rather than off.
+
+## A clock that runs fast can be set back
+
+Node clocks run a little fast: a second or two a day on most boards, and up to about 40 s a day on an ESP32 with
+`powersaving on`. Until now the app and the CLI could only move the clock forward, so a fast node stayed ahead
+and the app kept asking to fix the clock. Now **an earlier time is accepted** from the app's time sync, `time`
+and `clock sync`: the clock runs at 11/12 speed until it matches instead of jumping back, so adverts, logins and
+replay checks keep working on the way. A minute ahead is gone in 12 minutes, an hour in 12 hours. GPS and mesh
+time sync correct a fast clock the same way; before, they set it back in one jump, which made the node's
+adverts and logins look like replays to the nodes that had heard it. A time before the firmware's build date is
+still refused, and `clkreboot` still resets the clock at once. The app may keep showing its clock hint until the
+clock has caught up.
 
 ## Fixes
 
@@ -105,5 +118,6 @@ Details in [CLI_commands.md](../docs/CLI_commands.md).
 | `get lbt.stats` | New; `clear stats` resets it |
 | `get/set cad.ceiling` | New: seconds before a packet held back by a busy channel is sent anyway (5-59, default 15) |
 | `get txdelay` | Shows the neighbour estimate and number of steps |
+| `time <epoch>`, `clock sync` | Accept an earlier time and slew the clock back to it (`OK - clock slewing back <n> s`); only a time before the firmware's build day is refused |
 | `get/set backoff.multiplier` | Removed; a saved value is ignored |
 | Remote CLI on a companion | Can run the `gps` commands, `get/set adc.multiplier`, `get/set ble.name` and `get/set buzzer`, as in MeshCore |
