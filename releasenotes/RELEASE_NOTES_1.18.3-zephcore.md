@@ -1,6 +1,7 @@
 # ZephCore 1.18.3-zephcore
 
-A failed-login limit that really limits, faster and less colliding transmits on a busy channel, a fix for nodes
+A failed-login limit that really limits, faster and less colliding transmits on a busy channel, repeaters that
+stop re-flooding damaged packets, a fix for nodes
 that fell silent after 25 days, clocks that can be set back when they run fast, and a working charger on the
 LilyGo T-Impulse Plus.
 
@@ -41,6 +42,14 @@ someone in range keeps password logins closed this way.
 
 New `get lbt.stats` shows how listen-before-talk is doing;
 the `lbt_logging.conf` build option logs every transmit attempt, with how full the send queue is.
+
+## Repeaters stop re-flooding damaged copies
+
+LoRa's checksum lets some errors in the last two bytes of a packet through. A repeater cannot tell such a copy is
+damaged, and because its bytes changed it looks like a new packet, so the whole mesh used to flood it again: on a
+busy repeater about one forward in ten was a copy nobody could read. Now **a repeater does not forward a copy that
+is a few bits off a packet it has just forwarded** and has heard at least twice. Every packet is still forwarded
+once. `get twin.guard` shows how many copies were held back; `set twin.guard off` turns it off.
 
 ## LilyGo T-Impulse Plus
 
@@ -117,6 +126,7 @@ Details in [CLI_commands.md](../docs/CLI_commands.md).
 | `get/set ble.name` | New on companions: a Bluetooth name of your own instead of `MeshCore-<name>` (after a reboot) |
 | `get lbt.stats` | New; `clear stats` resets it |
 | `get/set cad.ceiling` | New: seconds before a packet held back by a busy channel is sent anyway (5-59, default 15) |
+| `get/set twin.guard` | New on repeaters: damaged copies of a packet already forwarded are not flooded again (default on); `get` shows how many were held back |
 | `get txdelay` | Shows the neighbour estimate and number of steps |
 | `time <epoch>`, `clock sync` | Accept an earlier time and slew the clock back to it (`OK - clock slewing back <n> s`); only a time before the firmware's build day is refused |
 | `get/set backoff.multiplier` | Removed; a saved value is ignored |

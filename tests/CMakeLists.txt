@@ -17,6 +17,8 @@ add_executable(zephcore_unit
   unit/policy_tests.cpp
   unit/filter_tests.cpp
   ${PRODUCTION}/helpers/FwdFilter.cpp
+  unit/twin_guard_tests.cpp
+  ${PRODUCTION}/helpers/TwinGuard.cpp
   unit/pool_tests.cpp
   unit/contention_tests.cpp
   unit/advert_tests.cpp

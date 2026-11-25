@@ -74,10 +74,26 @@ static inline void packet_log_tx(const char *datetime, const mesh::Packet *pkt)
 	}
 }
 
+/* A flood the twin guard did not forward (helpers/TwinGuard.h): its hash and
+ * how many bits it differs from the copy already forwarded. Starts with
+ * "TWIN " and holds neither "U: " nor "-> ", like the LBT lines. */
+static inline void packet_log_twin(const mesh::Packet *pkt, int bits)
+{
+	static uint8_t packet_hash[MAX_HASH_SIZE];
+	static char hash_hex[MAX_HASH_SIZE * 2 + 1];
+
+	zc_console_line_start();
+	pkt->calculatePacketHash(packet_hash);
+	mesh::Utils::toHex(hash_hex, packet_hash, MAX_HASH_SIZE);
+	printk("TWIN t=%u hash=%s type=%d len=%d bits=%d\n", k_uptime_get_32(), hash_hex,
+	       pkt->getPayloadType(), pkt->payload_len, bits);
+}
+
 #else
 
 static inline void packet_log_rx(const char *, const mesh::Packet *, float, float, uint32_t) {}
 static inline void packet_log_tx(const char *, const mesh::Packet *) {}
+static inline void packet_log_twin(const mesh::Packet *, int) {}
 
 #endif
 

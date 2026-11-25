@@ -1199,6 +1199,12 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, const char* command, cha
 	} else if (memcmp(config, "allow.read.only", 15) == 0) {
 		snprintf(reply, CLI_REPLY_SIZE, "> %s", _prefs->allow_read_only ? "on" : "off");
 #endif
+#ifdef CONFIG_ZEPHCORE_ROLE_REPEATER
+	/* Repeater only: nothing else forwards floods. */
+	} else if (memcmp(config, "twin.guard", 10) == 0) {
+		snprintf(reply, CLI_REPLY_SIZE, "> %s, %u refused", _prefs->twin_guard ? "on" : "off",
+			 (unsigned)_callbacks->getTwinsRefused());
+#endif
 	} else if (memcmp(config, "flood.advert.interval", 21) == 0) {
 		snprintf(reply, CLI_REPLY_SIZE, "> %u", (uint32_t)_prefs->flood_advert_interval);
 	} else if (memcmp(config, "advert.interval", 15) == 0) {
@@ -1647,6 +1653,18 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, const char* command, cha
 		int on = cliOnOff(&config[16], cliDefaults()->allow_read_only);
 		if (on >= 0) {
 			_prefs->allow_read_only = (uint8_t)on;
+			savePrefs();
+			strcpy(reply, "OK");
+		} else {
+			strcpy(reply, "Error: must be on, off or default");
+		}
+#endif
+#ifdef CONFIG_ZEPHCORE_ROLE_REPEATER
+	/* Repeater only -- see the matching guard on the `get` side. */
+	} else if (memcmp(config, "twin.guard ", 11) == 0) {
+		int on = cliOnOff(&config[11], cliDefaults()->twin_guard);
+		if (on >= 0) {
+			_prefs->twin_guard = (uint8_t)on;  /* read per packet, applies at once */
 			savePrefs();
 			strcpy(reply, "OK");
 		} else {

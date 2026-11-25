@@ -49,6 +49,7 @@ TEST(pjson_server_roundtrip, "UNIT-PJSON-002", "Server prefs survive prefs.json 
     CHECK(q.led_brightness == 42);
     CHECK(q.gps_first_fix == 1800);
     CHECK(q.cad_ceiling == 42);
+    CHECK(q.twin_guard == 0);
     // Out of range in the file: the default, not a boundary.
     MemStream bad("{zc:{cad_ceil:200}}");
     NodePrefs r = defaults();
@@ -77,6 +78,7 @@ TEST(pjson_upstream_file, "UNIT-PJSON-003", "A companion prefs.json as upstream 
     NodePrefs d = defaults();
     CHECK(q.cad_auto == d.cad_auto && q.probe_interval == d.probe_interval && q.wake_on_msg == d.wake_on_msg);
     CHECK(q.cad_ceiling == 15);
+    CHECK(q.twin_guard == 1);
 }
 
 TEST(pjson_parse_errors, "UNIT-PJSON-004", "A broken prefs.json leaves prefs untouched, an empty object changes nothing") {

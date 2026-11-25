@@ -243,6 +243,8 @@ Path_len byte:
 
 **Deduplication**: `SimpleMeshTables` maintains a circular buffer of 160 packet hashes (8 bytes each, SHA-256 truncated); ACKs are deduped through the same packet-hash path. `wasSeen()` is a pure query; call sites insert explicitly via `markSeen()` to prevent duplicate processing and retransmission.
 
+**Twin guard** (repeater, `twin.guard`, default on; ADR 0014): the LoRa payload CRC lets some errors in the last two payload bytes through, and a changed payload is a new hash, so a damaged copy would be flooded again. `helpers/TwinGuard` keeps the last 16 forwarded flood payloads; `RepeaterMesh::allowPacketForward()` does not forward an encrypted-type flood (REQ, RESPONSE, TXT_MSG, GRP_TXT, GRP_DATA, ANON_REQ, PATH) that has the same type and length as one forwarded in the last 60 s, differs from it in 1-24 bits, and whose forwarded version was received at least twice on paths without this node (counted in `filterRecvFloodPacket()`, before the duplicate table). The twin is still marked seen and handled locally. About 3 KB of RAM, repeater builds only. `get twin.guard` counts refusals; packet-logging builds print a `TWIN` line for each.
+
 ### 4.5 Dispatcher Scheduling
 
 The Dispatcher runs a tight loop:
@@ -1421,7 +1423,7 @@ Phone sends CMD_SEND_TXT_MSG via BLE NUS
 Dispatcher::checkRecv() → Mesh::onRecvPacket()
   → flood packet, not for us
     → routeRecvPacket() → allowPacketForward()
-      → RepeaterMesh checks: disable_fwd? flood_max? region filter?
+      → RepeaterMesh checks: disable_fwd? flood_max? region filter? loop? list filter? twin guard? request limit?
         → if allowed: append self hash to path, ACTION_RETRANSMIT_DELAYED
           → re-queued outbound with priority = hop count
 ```

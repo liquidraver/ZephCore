@@ -208,6 +208,10 @@ struct NodePrefs {
 	 * refusal) before it is sent without CAD, 5-59, default 15. */
 	uint8_t cad_ceiling;
 
+	/* `twin.guard` (repeater): 1 = do not forward a damaged copy of a flood
+	 * already forwarded (helpers/TwinGuard.h). Default 1. */
+	uint8_t twin_guard;
+
 	/* ---- Companion-only fields ---- */
 	uint8_t manual_add_contacts;
 	uint8_t telemetry_mode_base;
@@ -397,6 +401,7 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 	/* Never let a corrupt byte take the radio off the air or hide BLE — both
 	 * remove the only ways left to fix the node. */
 	p->ble_disabled        = saneBool<uint8_t>(p->ble_disabled, 0);
+	p->twin_guard          = saneBool<uint8_t>(p->twin_guard, 1);
 
 	/* Permission and privacy enums: out of range means deny/withhold. */
 	if (p->telemetry_mode_base > TELEM_MODE_ALLOW_ALL) p->telemetry_mode_base = TELEM_MODE_DENY;
@@ -513,6 +518,7 @@ static inline void initNodePrefs(NodePrefs* prefs) {
 	prefs->probe_interval = 15;       // floor sample + CAD probe; staircase responds in ~1-2 h
 	prefs->cad_busycap = 15;          // back off detPeak once >15% of quiet-moment probes trip on faint signals
 	prefs->cad_ceiling = CAD_CEILING_DEFAULT_S;  // send without CAD after 15 s of LBT refusals
+	prefs->twin_guard = 1;            // Default ON — damaged copies of forwarded floods are not re-flooded
 	prefs->wake_on_msg = 1;           // Default ON — wake display when message arrives
 	prefs->display_rotate = 0;        // Default OFF — panel in the stock case orientation
 	prefs->input_rotate = 0;          // Default OFF — joystick axes as the board wires them

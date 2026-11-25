@@ -26,6 +26,7 @@
 #include <helpers/RateLimiter.h>
 #include <helpers/ReplyEchoGuard.h>
 #include <helpers/FwdFilter.h>
+#include <helpers/TwinGuard.h>
 
 struct RepeaterStats {
   uint16_t batt_milli_volts;
@@ -111,6 +112,8 @@ class RepeaterMesh : public mesh::Mesh, public CommonCLICallbacks {
   ReplyEchoGuard _reply_echo;      // ZEPHCORE: our last CLI replies, refused as commands
   uint32_t _replay_floor = 0;      // ZEPHCORE: lowest last_timestamp this boot (begin())
   FwdFilter _filter;               // ZEPHCORE: flood blacklists, off until unlocked (LLD 07 section 25)
+  TwinGuard _twins;                // ZEPHCORE: damaged copies of forwarded floods (LLD 02 section 30)
+  uint32_t _twins_refused = 0;     // ZEPHCORE: since boot or `clear stats`
   uint32_t pending_discover_tag;
   unsigned long pending_discover_until;
   bool region_load_active;
@@ -153,6 +156,7 @@ class RepeaterMesh : public mesh::Mesh, public CommonCLICallbacks {
   mesh::Packet* createSelfAdvert();
 
   bool isLooped(const mesh::Packet* packet, const uint8_t max_counters[]);
+  bool pathHasSelf(const mesh::Packet* packet);  // ZEPHCORE
   void loadFilter();  // ZEPHCORE
   void saveFilter();  // ZEPHCORE
 
@@ -314,6 +318,7 @@ public:
   // Duty-cycle false-preamble re-arms (SX126x only; others return 0).
   uint32_t getDutyCycleTimeoutRestarts() const override;
   void resetDutyCycleTimeoutRestarts() override;
+  uint32_t getTwinsRefused() const override { return _twins_refused; }  // ZEPHCORE
 
   // ZEPHCORE: folds this role's own deadlines (adverts, tempradio, ACL flush,
   // uplink status, time sync) into the base maintenance deadline, so the event

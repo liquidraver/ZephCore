@@ -607,17 +607,44 @@ bool RepeaterMesh::allowPacketForward(const mesh::Packet *packet) {
     }
   }
   // ZEPHCORE: the list rules again (for a copy the receive hook let through as
-  // ours), then the request limit, once per distinct packet.
-  if (packet->isRouteFlood()
-      && (_filter.matches(packet) || _filter.overLimit(packet, (uint32_t)_ms->getMillis()))) {
+  // ours), the twin guard, then the request limit, once per distinct packet.
+  if (packet->isRouteFlood() && _filter.matches(packet)) {
     return false;
   }
+  uint32_t now = (uint32_t)_ms->getMillis();
+  if (packet->isRouteFlood() && _prefs.twin_guard) {
+    int bits = _twins.twinBits(packet, now);
+    if (bits > 0) {
+      _twins_refused++;
+      packet_log_twin(packet, bits);
+      return false;
+    }
+  }
+  if (packet->isRouteFlood() && _filter.overLimit(packet, now)) {
+    return false;
+  }
+  if (packet->isRouteFlood() && _prefs.twin_guard) {
+    _twins.noteForward(packet, pathHasSelf(packet), now);
+  }
   return true;
+}
+
+// ZEPHCORE: ours. True if this node's hash is anywhere in the packet's path.
+bool RepeaterMesh::pathHasSelf(const mesh::Packet* packet) {
+  uint8_t hash_size = packet->getPathHashSize();
+  const uint8_t* path = packet->path;
+  for (uint8_t n = packet->getPathHashCount(); n > 0; n--, path += hash_size) {
+    if (self_id.isHashMatch(path, hash_size)) return true;
+  }
+  return false;
 }
 
 // ZEPHCORE: ours. Drops a blacklisted flood copy before it is marked seen, so
 // a later clean copy is still handled; a packet for this node is kept.
 bool RepeaterMesh::filterRecvFloodPacket(mesh::Packet* packet) {
+  if (_prefs.twin_guard) {
+    _twins.noteReception(packet, pathHasSelf(packet), (uint32_t)_ms->getMillis());
+  }
   if (FwdFilter::isAddressedTo(packet, self_id.pub_key[0])) return false;
   return _filter.matches(packet);
 }
@@ -1394,6 +1421,7 @@ void RepeaterMesh::clearStats() {
   radio_driver.resetDutyCycleTimeoutRestarts();
   resetStats();
   ((SimpleMeshTables *)getTables())->resetStats();
+  _twins_refused = 0;
 }
 
 // ZEPHCORE: ours. Reply-header budget, blank lines, uplink and neighbour CLI.

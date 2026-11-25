@@ -97,7 +97,7 @@ inline NodePrefs sample() {
     p.auto_shutdown_mv = 3300; p.v_contact_enabled = 0; p.v_battery_alert_mv = 3500;
     p.v_contact_flags = 0x81; p.wifi_enabled = 0; p.offgrid_home_freq = 869.618f;
     strcpy(p.wifi_ssid, "MyNet"); strcpy(p.wifi_pwd, "secret");
-    p.gps_first_fix = 1800; strcpy(p.ble_name, "My Radio"); p.cad_ceiling = 42;
+    p.gps_first_fix = 1800; strcpy(p.ble_name, "My Radio"); p.cad_ceiling = 42; p.twin_guard = 0;
     return p;
 }
 
