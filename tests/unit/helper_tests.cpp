@@ -2,6 +2,7 @@
 #include <TxtDataHelpers.h>
 #include <ReplyEchoGuard.h>
 #include <battery_curve.h>
+#include <MeshcoreJson.h>
 #include <mesh/MeshCore.h>
 #include <algorithm>
 #include <cstring>
@@ -214,4 +215,16 @@ TEST(battery_curve, "UNIT-BATTERY-001", "Battery endpoints interpolation multice
         auto percent = battery_curve_lookup(&battery_curve_default, mv);
         CHECK(percent >= previous && percent <= 100); previous = percent;
     }
+}
+TEST(mqtt_status_json, "UNIT-MQTT-001", "Status JSON carries the counters CoreScope derives airtime and error rate from") {
+    MeshcoreStatusJson sj = {"online", 0, "node", "AB", "869.618,62.5,7,5", "board", "fw",
+                             3700, 60, 0, 2, -101, 11, 22, 33, 44, 55, true};
+    char out[1024];
+    int n = meshcore_build_status_json(out, sizeof(out), &sj);
+    CHECK(n > 0 && n < (int)sizeof(out));
+    const std::string json(out);
+    for (const char *field : {"\"noise_floor\":-101,", "\"tx_air_secs\":11,", "\"rx_air_secs\":22,",
+                              "\"recv_errors\":33,", "\"packets_recv\":44,", "\"packets_sent\":55}",
+                              "\"repeat\":\"on\""})
+        CHECK(json.find(field) != std::string::npos);
 }

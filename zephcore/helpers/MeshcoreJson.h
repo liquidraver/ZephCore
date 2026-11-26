@@ -87,6 +87,8 @@ struct MeshcoreStatusJson {
 	unsigned    tx_air_secs;
 	unsigned    rx_air_secs;
 	unsigned    recv_errors;
+	unsigned    packets_recv;   /* CRC-good receptions */
+	unsigned    packets_sent;
 	/* Whether this node relays packets, published as the top-level
 	 * "repeat" field.  CoreScope's ingestor reads it only at the top
 	 * level (never nested under "stats") and maps it to
@@ -126,12 +128,15 @@ static inline int meshcore_build_status_json(char *out, size_t out_size,
 			"\"noise_floor\":%d,"
 			"\"tx_air_secs\":%u,"
 			"\"rx_air_secs\":%u,"
-			"\"recv_errors\":%u"
+			"\"recv_errors\":%u,"
+			"\"packets_recv\":%u,"
+			"\"packets_sent\":%u"
 		"}"
 		"}",
 		s->status, ts_buf, s->origin, s->origin_id, s->radio,
 		s->model, s->firmware_version,
 		s->repeat ? "on" : "off",
 		s->battery_mv, s->uptime_secs, s->debug_flags, s->queue_len,
-		s->noise_floor, s->tx_air_secs, s->rx_air_secs, s->recv_errors);
+		s->noise_floor, s->tx_air_secs, s->rx_air_secs, s->recv_errors,
+		s->packets_recv, s->packets_sent);
 }

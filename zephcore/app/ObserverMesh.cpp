@@ -118,9 +118,11 @@ void ObserverMesh::buildStatusJson(const char *status, char *out, size_t out_siz
 		0u,                                              /* debug_flags */
 		0u,                                              /* queue_len */
 		((LoRaRadio *)_radio)->getNoiseFloor(),
-		0u,                                              /* tx_air_secs */
-		0u,                                              /* rx_air_secs */
+		getTotalAirTime() / 1000,
+		getReceiveAirTime() / 1000,
 		((LoRaRadio *)_radio)->getPacketsRecvErrors(),
+		((LoRaRadio *)_radio)->getPacketsRecv(),
+		((LoRaRadio *)_radio)->getPacketsSent(),
 		false,                                           /* repeat: observer never forwards */
 	};
 	meshcore_build_status_json(out, out_size, &sj);

@@ -810,7 +810,9 @@ Headless store-and-forward shared message room (BBS). Clients log in with the ad
 
 ### 6.5 ObserverMesh
 
-Listen-only node (ESP32 only): receives LoRa packets and publishes them to an MQTT broker over WiFi STA (`adapters/mqtt/`, `adapters/wifi/`). Never transmits. Configured at runtime via serial CLI (credentials in `observer_creds.cpp`); build with `boards/common/observer.conf`.
+Listen-only node (ESP32 only): receives LoRa packets and publishes them to an MQTT broker over WiFi STA (`adapters/mqtt/`, `adapters/wifi/`). Never transmits. Configured at runtime via serial CLI (credentials in `observer_creds.cpp`); build with `boards/common/observer.conf`. Its event loop runs the Dispatcher's deadline-driven radio maintenance (noise floor, AGC watchdog, image recalibration; no CAD probing) on a one-shot timer, as the servers do.
+
+The observer and the repeater uplink publish the same status JSON (`helpers/MeshcoreJson.h`): `stats` carries `battery_mv`, `uptime_secs`, `debug_flags`, `queue_len`, `noise_floor`, `tx_air_secs`, `rx_air_secs`, `recv_errors`, `packets_recv` and `packets_sent`; `repeat` is top-level. CoreScope derives airtime percentages and the receive-error rate from the deltas of these counters.
 
 ### 6.5.1 KISS modem
 

@@ -56,7 +56,11 @@ static const struct gpio_dt_spec led0 = GPIO_DT_SPEC_GET(LED0_NODE, gpios);
 /* The shared bits are in mesh_events.h; these are the observer's own. */
 #define MESH_EVENT_STATUS       BIT(MESH_EVENT_ROLE_BASE)      /* 300 s status publish */
 #define MESH_EVENT_MQTT_CONNECT BIT(MESH_EVENT_ROLE_BASE + 1)  /* MQTT (re)connected — publish status+self-advert on main */
-#define MESH_EVENT_ALL       (MESH_EVENT_LORA_RX | MESH_EVENT_CLI_RX | MESH_EVENT_STATUS | MESH_EVENT_MQTT_CONNECT)
+#define MESH_EVENT_ALL       (MESH_EVENT_LORA_RX | MESH_EVENT_CLI_RX | MESH_EVENT_MAINTENANCE | MESH_EVENT_STATUS | MESH_EVENT_MQTT_CONNECT)
+
+/* Floor on the maintenance wake, as on the servers: a deadline reported as
+ * due now never arms a zero-length timer. */
+#define MAINTENANCE_MIN_MS      50
 
 static struct k_event mesh_events;
 
@@ -119,6 +123,14 @@ static void status_timer_fn(struct k_timer *timer)
 }
 
 K_TIMER_DEFINE(status_timer, status_timer_fn, NULL);
+
+static void maintenance_timer_fn(struct k_timer *timer)
+{
+	ARG_UNUSED(timer);
+	k_event_post(&mesh_events, MESH_EVENT_MAINTENANCE);
+}
+
+K_TIMER_DEFINE(maintenance_timer, maintenance_timer_fn, NULL);
 
 /* Observer never transmits — TX done callback not needed */
 
@@ -476,6 +488,15 @@ int main(void)
 
 		if (ev & MESH_EVENT_LORA_RX) {
 			observer_mesh.loop();
+		}
+
+		/* Radio maintenance (noise floor, AGC watchdog, image recal) on
+		 * every pass, then sleep until its soonest deadline. */
+		observer_mesh.maintenanceLoop();
+		uint32_t next = observer_mesh.msUntilNextMaintenance();
+
+		if (next != mesh::MAINTENANCE_IDLE) {
+			k_timer_start(&maintenance_timer, K_MSEC(MAX(next, MAINTENANCE_MIN_MS)), K_NO_WAIT);
 		}
 
 		if (ev & MESH_EVENT_CLI_RX) {

@@ -107,6 +107,10 @@ clock has caught up.
 - **KISS modem:** an `EncryptData` plaintext over 184 bytes is refused instead of overwriting memory.
 - **Wi-Fi (observer, MQTT uplink, Wi-Fi companion):** after the access point goes away, the node reconnects on its
   own with short, then growing pauses, instead of every 5 s.
+- **Observer:** reports its real noise floor and receive airtime to MQTT; it sent 0 for both. It also runs the
+  radio's receiver watchdog and temperature recalibration, as repeaters do.
+- **MQTT status (observer and repeater uplink)** now carries `packets_recv` and `packets_sent`, so CoreScope
+  shows the receive-error rate for ZephCore nodes.
 
 ## New
 
