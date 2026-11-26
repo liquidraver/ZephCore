@@ -640,7 +640,22 @@ lr20xx_status_t lr20xx_radio_common_set_cca( const void* context, const uint32_t
 	return ( lr20xx_status_t ) lr20xx_hal_write( context, cbuffer, LR20XX_RADIO_COMMON_SET_CCA_CMD_LENGTH, 0, 0 );
 }
 
-lr20xx_status_t lr20xx_radio_common_get_cca_result( const void* context, lr20xx_radio_common_cca_res_t* cca_res )
+lr20xx_status_t lr20xx_radio_common_set_cca_with_gain( const void* context, const uint32_t duration, lr20xx_radio_common_gain_step_t gain )
+{
+	const uint8_t cbuffer[LR20XX_RADIO_COMMON_SET_CCA_CMD_LENGTH + 1] = {
+		( uint8_t ) ( LR20XX_RADIO_COMMON_SET_CCA_OC >> 8 ),
+		( uint8_t ) ( LR20XX_RADIO_COMMON_SET_CCA_OC >> 0 ),
+		( uint8_t ) ( duration >> 16 ),
+		( uint8_t ) ( duration >> 8 ),
+		( uint8_t ) ( duration >> 0 ),
+		( uint8_t ) gain,
+	};
+
+	return ( lr20xx_status_t ) lr20xx_hal_write( context, cbuffer, LR20XX_RADIO_COMMON_SET_CCA_CMD_LENGTH + 1, 0, 0 );
+}
+
+lr20xx_status_t lr20xx_radio_common_get_cca_result( const void* context, bool half_db_results,
+													lr20xx_radio_common_cca_res_t* cca_res )
 {
 	const uint8_t cbuffer[LR20XX_RADIO_COMMON_GET_CCA_RESULT_CMD_LENGTH] = {
 		( uint8_t ) ( LR20XX_RADIO_COMMON_GET_CCA_RESULT_OC >> 8 ),
@@ -648,15 +663,29 @@ lr20xx_status_t lr20xx_radio_common_get_cca_result( const void* context, lr20xx_
 	};
 
 	uint8_t cca_res_raw[4] = { 0 };
+	const uint8_t n_bytes_to_read = half_db_results ? 4 : 3;
 
 	const lr20xx_status_t status = ( lr20xx_status_t ) lr20xx_hal_read(
-	    context, cbuffer, LR20XX_RADIO_COMMON_GET_RX_PACKET_LENGTH_CMD_LENGTH, cca_res_raw, 4 );
+		context, cbuffer, LR20XX_RADIO_COMMON_GET_CCA_RESULT_CMD_LENGTH, cca_res_raw, n_bytes_to_read );
 
 	if( status == LR20XX_STATUS_OK )
 	{
+		if( half_db_results == true )
+		{
+			cca_res->resolution_is_half_db = true;
+			cca_res->min =
+				( int16_t ) ( -( ( int16_t ) ( ( cca_res_raw[0] << 1 ) + ( ( cca_res_raw[3] >> 2 ) & 0x01 ) ) ) );
+			cca_res->max =
+				( int16_t ) ( -( ( int16_t ) ( ( cca_res_raw[1] << 1 ) + ( ( cca_res_raw[3] >> 1 ) & 0x01 ) ) ) );
+			cca_res->avg = ( int16_t ) ( -( ( int16_t ) ( ( cca_res_raw[2] << 1 ) + ( cca_res_raw[3] & 0x01 ) ) ) );
+		}
+		else
+		{
+			cca_res->resolution_is_half_db = false;
 		cca_res->min = ( int16_t )( -( ( int16_t ) cca_res_raw[0] ) );
 		cca_res->max = ( int16_t )( -( ( int16_t ) cca_res_raw[1] ) );
 		cca_res->avg = ( int16_t )( -( ( int16_t ) cca_res_raw[2] ) );
+		}
 	}
 
 	return status;

@@ -55,6 +55,13 @@ extern "C" {
  * --- PUBLIC MACROS -----------------------------------------------------------
  */
 
+#ifndef LR20XX_WORKAROUND_DISABLE_CLEAR_POST_TEMPERATURE_READ
+#define LR20XX_WORKAROUND_CONDITIONNALY_APPLY_CLEAR_POST_TEMPERATURE_READ( cont ) \
+	lr20xx_workaround_clear_post_temperature_read( cont )
+#else
+#define LR20XX_WORKAROUND_CONDITIONNALY_APPLY_CLEAR_POST_TEMPERATURE_READ( cont ) LR20XX_STATUS_OK
+#endif
+
 /*
  * -----------------------------------------------------------------------------
  * --- PUBLIC CONSTANTS --------------------------------------------------------
@@ -298,6 +305,133 @@ lr20xx_status_t lr20xx_workarounds_1024_byte_fifo_cfg_irq(
 lr20xx_status_t lr20xx_workarounds_1024_byte_fifo_cfg_irq_store_retention_mem( const void* context,
 									       uint8_t     retention_slot_rx_thresholds,
 									       uint8_t retention_slot_tx_thresholds );
+
+/**
+ * @brief Disable the LoRa Rx length check
+ *
+ * The payload length configured in @ref lr20xx_radio_lora_pkt_params_s::pld_len_in_bytes is used by the chip as both
+ * the maximal payload length of received packets and the length of trasmitted packets.
+ * This workaround disables the Rx length check.
+ * It can typically be used when AutoTxRx feature is enabled as the same payload length configuration is used in the
+ * transmission and reception phase.
+ *
+ * This workaround is reset after a call to @ref lr20xx_radio_lora_set_packet_params. Therefore it must be applied
+ * after calling @ref lr20xx_radio_lora_set_packet_params.
+ *
+ * This workaround is not maintained when entering sleep mode with retention. To maintain it, it must be stored in
+ * retention memory with @ref lr20xx_workarounds_lora_disable_rx_length_check_store_retention_mem.
+ *
+ * @param [in] context Chip implementation context
+ *
+ * @return Operation status
+ *
+ * @see lr20xx_workarounds_lora_disable_rx_length_check_store_retention_mem, lr20xx_radio_lora_set_packet_params,
+ * lr20xx_radio_common_configure_auto_tx_rx
+ *
+ */
+lr20xx_status_t lr20xx_workarounds_lora_disable_rx_length_check( const void* context );
+
+/**
+ * @brief Store the disabling of LoRa Rx length check in retention memory
+ *
+ * Calling this function allows to store the disabling of Lora Rx Length check during sleep mode. This helper function
+ * internally calls @ref lr20xx_system_add_register_to_retention_mem with the appropriate register address.
+ *
+ * @param context Chip implementation context
+ * @param slot Index in the storage list. Allowed values [0:31]
+ *
+ * @return Operation status
+ *
+ * @see lr20xx_system_add_register_to_retention_mem, lr20xx_workarounds_lora_disable_rx_length_check
+ */
+lr20xx_status_t lr20xx_workarounds_lora_disable_rx_length_check_store_retention_mem( const void* context,
+																					 uint8_t     slot );
+
+/**
+ * @brief Enable/Disable double rate sampling for FLRC
+ *
+ * This function must be called after @ref lr20xx_radio_flrc_set_modulation_params.
+ * It is typically used to enable double sampling rate for FLRC with datarate inferior or equal to 2.05Mbps
+ * to avoid low power spurs.
+ *
+ * @param [in] context Chip implementation context
+ * @param [in] enable True to enable the double sampling rate. False to disable it.
+ *
+ * @return Operation status
+ *
+ * @see lr20xx_radio_flrc_set_modulation_params,
+ * lr20xx_workarounds_flrc_configure_double_rate_sampling_store_retention_mem
+ */
+lr20xx_status_t lr20xx_workarounds_flrc_configure_double_rate_sampling( const void* context, bool enable );
+
+/**
+ * @brief Store the configuration of FLRC double rate sampling in retention memory
+ *
+ * Calling this function allows to store the configuration of FLRC double rate sampling during sleep mode.
+ * This helper function internally calls @ref lr20xx_system_add_register_to_retention_mem with the appropriate
+ * register address.
+ *
+ * @param context Chip implementation context
+ * @param slot Index in the storage list. Allowed values [0:31]
+ *
+ * @return Operation status
+ *
+ * @see lr20xx_system_add_register_to_retention_mem, lr20xx_workarounds_flrc_configure_double_rate_sampling
+ */
+lr20xx_status_t lr20xx_workarounds_flrc_configure_double_rate_sampling_store_retention_mem( const void* context,
+																							uint8_t     slot );
+
+/**
+ * @brief Disable FLRC IF correlators
+ *
+ * Disabling the intermediate frequency FLRC correlators allows to reduce FLRC reception power consumption, and to
+ * reduce the probability of false detection.
+ * However the frequency error with transmitter must have been compensated.
+ *
+ * To re-enable the FLRC IF correlators, the command @ref lr20xx_radio_flrc_set_modulation_params has to be
+ * called.
+ *
+ * This configuration is reset by a call to @ref lr20xx_radio_flrc_set_modulation_params, so this function must
+ * be called after @ref lr20xx_radio_flrc_set_modulation_params.
+ *
+ * @param context Chip implementation context
+ * @return Operation status
+ *
+ * @see lr20xx_regmem_write_regmem32, lr20xx_radio_flrc_set_modulation_params
+ */
+lr20xx_status_t lr20xx_workarounds_flrc_disable_if_correlators( const void* context );
+
+/**
+ * @brief Store the configuration of FLRC IF correlators workaround in retention memory
+ *
+ * Calling this function allows to store the configuration of FLRC IF correlators during sleep mode.
+ * This helper function internally calls @ref lr20xx_system_add_register_to_retention_mem with the appropriate
+ * register address.
+ *
+ * @param context Chip implementation context
+ * @param slot Index in the storage list. Allowed values [0:31]
+ *
+ * @return Operation status
+ *
+ * @see lr20xx_system_add_register_to_retention_mem, lr20xx_workarounds_flrc_disable_if_correlators
+ */
+lr20xx_status_t lr20xx_workarounds_flrc_disable_if_correlators_store_retention_mem( const void* context, uint8_t slot );
+
+/**
+ * @brief Clear internal state after reading temperature value
+ *
+ * If @ref lr20xx_system_get_temp is called with @p src being @ref LR20XX_SYSTEM_TEMP_SRC_VBE or @ref
+ * LR20XX_SYSTEM_TEMP_SRC_XOSC, an internal state is not reset so that next call to @ref lr20xx_system_get_vbat returns
+ * an incorrect value.
+ *
+ * This workaround reset the appropriate internal state.
+ *
+ * @param context Chip implementation context
+ * @return Operation status
+ *
+ * @see lr20xx_system_get_temp, lr20xx_system_get_vbat
+ */
+lr20xx_status_t lr20xx_workaround_clear_post_temperature_read( const void* context );
 
 #ifdef __cplusplus
 }

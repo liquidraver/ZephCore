@@ -123,7 +123,7 @@ lr20xx_status_t lr20xx_system_clear_reset_status_info( const void* context );
  * | Derivative | Version major | Version minor |
  * | ---------- | ------------- | ------------- |
  * | LR2021     | 0x01          | 0x18          |
- * | LR2022     | 0x02          | 0x00          |
+ * | LR2022/12  | 0x02          | 0x00          |
  *
  * @param [in] context Chip implementation context
  * @param [out] version Pointer to the structure holding the system version
@@ -401,6 +401,13 @@ lr20xx_status_t lr20xx_system_get_vbat( const void* context, lr20xx_system_value
  * @remark If a TCXO is used, make sure to configure it with @ref lr20xx_system_set_tcxo_mode before calling this
  * function
  *
+ * @note An internal state is not reset correctly if this function is called with @p src is @ref
+ * LR20XX_SYSTEM_TEMP_SRC_VBE or @ref LR20XX_SYSTEM_TEMP_SRC_XOSC, which leads to an erroneous value being read on next
+ * @ref lr20xx_system_get_temp call. The workaround @ref lr20xx_workaround_clear_post_temperature_read resets the
+ * appropriate internal state.
+ * This function automatically call @ref lr20xx_workaround_clear_post_temperature_read appropriately, unless the macro
+ * @p LR20XX_WORKAROUND_DISABLE_CLEAR_POST_TEMPERATURE_READ is defined.
+ *
  * @param [in] context Chip implementation context
  * @param [in] format Format of the returned value of @p temp
  * @param [in] res Resolution of the measure
@@ -408,6 +415,8 @@ lr20xx_status_t lr20xx_system_get_vbat( const void* context, lr20xx_system_value
  * @param [out] temp A pointer to the @p temp value
  *
  * @returns Operation status
+ *
+ * @see lr20xx_workaround_clear_post_temperature_read
  */
 lr20xx_status_t lr20xx_system_get_temp( const void* context, lr20xx_system_value_format_t format,
 					lr20xx_system_meas_res_t res, lr20xx_system_temp_src_t src, uint16_t* temp );
@@ -507,6 +516,21 @@ lr20xx_status_t lr20xx_system_set_lbd_cfg( const void* context, bool is_enabled,
  * @returns Operation status
  */
 lr20xx_status_t lr20xx_system_configure_xosc( const void* context, uint8_t xta, uint8_t xtb, uint8_t wait_time_us );
+
+/**
+ * @brief Configure the XTAL start time
+ *
+ * This function allows to configure only the XTAL time without reconfiguring @p xta and @p xtb as it is done by @ref
+ * lr20xx_system_configure_xosc.
+ *
+ * @param context Chip implementation context
+ * @param wait_time_us Additional wait time after XTAL readiness in microsecond
+ *
+ * @returns Operation status
+ *
+ * @see lr20xx_regmem_write_regmem32_mask
+ */
+lr20xx_status_t lr20xx_system_configure_xosc_wait_time( const void* context, uint8_t wait_time_us );
 
 /*!
  * @brief Set the temperature compensation configuration

@@ -11,9 +11,10 @@ zephyr_library_compile_definitions(LR20XX_DISABLE_WARNINGS)
 
 zephyr_library_sources(lr20xx_lora.c lr20xx_hal_zephyr.c)
 
-# Semtech lr20xx_driver, vendored unmodified in lr20xx_driver/ (with its
-# LICENSE). Not taken from LoRa Basics Modem: that snapshot is older and has no
-# PRAM loader (lr20xx_patch.c), which the LR2021 needs.
+# Semtech lr20xx_driver v2.1.0 (usp v1.3.0+1), vendored unmodified in
+# lr20xx_driver/ (with its LICENSE; indentation converted to tabs). Not taken
+# from LoRa Basics Modem: that snapshot is older and has no PRAM loader
+# (lr20xx_pram.c), which the LR2021 needs.
 set(LR20XX_SDK_DIR ${CMAKE_CURRENT_SOURCE_DIR}/lr20xx_driver)
 zephyr_library_sources(
   ${LR20XX_SDK_DIR}/lr20xx_radio_common.c
@@ -23,7 +24,7 @@ zephyr_library_sources(
   ${LR20XX_SDK_DIR}/lr20xx_regmem.c
   ${LR20XX_SDK_DIR}/lr20xx_workarounds.c
   ${LR20XX_SDK_DIR}/lr20xx_driver_version.c
-  ${LR20XX_SDK_DIR}/lr20xx_patch.c
+  ${LR20XX_SDK_DIR}/lr20xx_pram.c
 )
 zephyr_library_include_directories(${LR20XX_SDK_DIR})
 

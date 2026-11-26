@@ -73,6 +73,18 @@
 #define LR20XX_WORKAROUND_CFG_IRQ_RX_FIFO_THRESHOLDS_REGISTER ( 0xF2A098 )
 #define LR20XX_WORKAROUND_CFG_IRQ_TX_FIFO_THRESHOLDS_REGISTER ( 0xF2A09C )
 
+#define LR20XX_WORKAROUND_DISABLE_RX_LENGTH_CHECK_REGISTER_ADDRESS ( 0xF30A1C )
+#define LR20XX_WORKAROUND_DISABLE_RX_LENGTH_CHECK_MASK ( 0x00010000 )
+
+#define LR20XX_WORKAROUND_GENMOD_SHAPECFG_REG_ADDR ( 0xF30904 )
+#define LR20XX_WORKAROUND_GENMOD_SHAPECFG_DBLRATE_MASK ( 1 << 8 )
+
+#define LR20XX_WORKAROUNDS_FLRC_DISABLE_IF_CORRELATORS_REG_ADDR ( 0xF30D18 )
+
+#define LR20XX_WORKAROUND_CLEAR_POST_VBAT_READ_REG_ADDRESS ( 0xF40500 )
+#define LR20XX_WORKAROUND_CLEAR_POST_VBAT_READ_REG_MASK ( 0x3 << 8 )
+#define LR20XX_WORKAROUND_CLEAR_POST_VBAT_READ_REG_VALUE_RESET ( 0 )
+
 /*
  * -----------------------------------------------------------------------------
  * --- PRIVATE CONSTANTS -------------------------------------------------------
@@ -417,6 +429,52 @@ lr20xx_status_t lr20xx_workarounds_1024_byte_fifo_cfg_irq_store_retention_mem( c
 	    context, retention_slot_rx_thresholds, LR20XX_WORKAROUND_CFG_IRQ_RX_FIFO_THRESHOLDS_REGISTER ) );
 	return lr20xx_system_add_register_to_retention_mem( context, retention_slot_tx_thresholds,
 							    LR20XX_WORKAROUND_CFG_IRQ_TX_FIFO_THRESHOLDS_REGISTER );
+}
+
+lr20xx_status_t lr20xx_workarounds_lora_disable_rx_length_check( const void* context )
+{
+	return lr20xx_regmem_write_regmem32_mask( context, LR20XX_WORKAROUND_DISABLE_RX_LENGTH_CHECK_REGISTER_ADDRESS,
+											  LR20XX_WORKAROUND_DISABLE_RX_LENGTH_CHECK_MASK, 0 );
+}
+
+lr20xx_status_t lr20xx_workarounds_lora_disable_rx_length_check_store_retention_mem( const void* context, uint8_t slot )
+{
+	return lr20xx_system_add_register_to_retention_mem( context, slot,
+														LR20XX_WORKAROUND_DISABLE_RX_LENGTH_CHECK_REGISTER_ADDRESS );
+}
+
+lr20xx_status_t lr20xx_workarounds_flrc_configure_double_rate_sampling( const void* context, bool enable )
+{
+	return lr20xx_regmem_write_regmem32_mask( context, LR20XX_WORKAROUND_GENMOD_SHAPECFG_REG_ADDR,
+											  LR20XX_WORKAROUND_GENMOD_SHAPECFG_DBLRATE_MASK,
+											  enable ? LR20XX_WORKAROUND_GENMOD_SHAPECFG_DBLRATE_MASK : 0U );
+}
+
+lr20xx_status_t lr20xx_workarounds_flrc_configure_double_rate_sampling_store_retention_mem( const void* context,
+																							uint8_t     slot )
+{
+	return lr20xx_system_add_register_to_retention_mem( context, slot, LR20XX_WORKAROUND_GENMOD_SHAPECFG_REG_ADDR );
+}
+
+lr20xx_status_t lr20xx_workarounds_flrc_disable_if_correlators( const void* context )
+{
+	const uint32_t value_disable_flrc_if_correlators = 0;
+	return lr20xx_regmem_write_regmem32( context, LR20XX_WORKAROUNDS_FLRC_DISABLE_IF_CORRELATORS_REG_ADDR,
+										 &value_disable_flrc_if_correlators, 1 );
+}
+
+lr20xx_status_t lr20xx_workarounds_flrc_disable_if_correlators_store_retention_mem( const void* context,
+																					uint8_t     slot )
+{
+	return lr20xx_system_add_register_to_retention_mem( context, slot,
+														LR20XX_WORKAROUNDS_FLRC_DISABLE_IF_CORRELATORS_REG_ADDR );
+}
+
+lr20xx_status_t lr20xx_workaround_clear_post_temperature_read( const void* context )
+{
+	return lr20xx_regmem_write_regmem32_mask( context, LR20XX_WORKAROUND_CLEAR_POST_VBAT_READ_REG_ADDRESS,
+											  LR20XX_WORKAROUND_CLEAR_POST_VBAT_READ_REG_MASK,
+											  LR20XX_WORKAROUND_CLEAR_POST_VBAT_READ_REG_VALUE_RESET );
 }
 
 /*

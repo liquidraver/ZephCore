@@ -577,18 +577,37 @@ lr20xx_status_t lr20xx_radio_common_get_elapsed_time_in_tick( const void*       
  * @param [in] duration CCA duration in 32MHz step
  *
  * @returns Operation status
+ *
+ * @see lr20xx_radio_common_set_cca_with_gain
  */
 lr20xx_status_t lr20xx_radio_common_set_cca( const void* context, const uint32_t duration );
+
+/*!
+ * @brief Launch a CCA (Clear Channel Assessment) operation with gain configuration
+ *
+ * @param [in] context Chip implementation context
+ * @param [in] duration CCA duration in 32MHz step
+ * @param [in] gain Gain step to use during CCA operation
+ *
+ * @returns Operation status
+ *
+ * @see lr20xx_radio_common_set_cca
+ */
+lr20xx_status_t lr20xx_radio_common_set_cca_with_gain( const void* context, const uint32_t duration,
+													   lr20xx_radio_common_gain_step_t gain );
 
 /*!
  * @brief Get the CCA values once the operation is over
  *
  * @param [in] context Chip implementation context
+ * @param [in] half_db_results Configure resolution of read results: true for 0.5dB resolution, false for 1 dB
+ * resolution
  * @param [out] cca_res Structure holding CCA result
  *
  * @returns Operation status
  */
-lr20xx_status_t lr20xx_radio_common_get_cca_result( const void* context, lr20xx_radio_common_cca_res_t* cca_res );
+lr20xx_status_t lr20xx_radio_common_get_cca_result( const void* context, bool half_db_results,
+													lr20xx_radio_common_cca_res_t* cca_res );
 
 /*!
  * @brief Set the gain to be used by the AGC (Automatic Gain Control)

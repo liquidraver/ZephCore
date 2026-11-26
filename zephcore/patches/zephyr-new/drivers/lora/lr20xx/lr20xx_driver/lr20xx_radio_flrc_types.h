@@ -107,6 +107,7 @@ typedef enum lr20xx_radio_flrc_cr_e
 typedef enum lr20xx_radio_flrc_pulse_shape_e
 {
 	LR20XX_RADIO_FLRC_PULSE_SHAPE_OFF   = 0x00,
+	LR20XX_RADIO_FLRC_PULSE_SHAPE_BT_03 = 0x04,
 	LR20XX_RADIO_FLRC_PULSE_SHAPE_BT_05 = 0x05,
 	LR20XX_RADIO_FLRC_PULSE_SHAPE_BT_1  = 0x07,
 } lr20xx_radio_flrc_pulse_shape_t;
@@ -235,6 +236,7 @@ typedef struct lr20xx_radio_flrc_pkt_status_s
 	uint8_t  rssi_avg_half_dbm_count;   //!< Count of 0.5 dBm to subtract to rssi_avg_in_dbm value in dBm
 	int16_t  rssi_sync_in_dbm;          //!< RSSI in dBm - averaged over the last received packet
 	uint8_t  rssi_sync_half_dbm_count;  //!< Count of 0.5 dBm to subtract to rssi_sync_in_dbm value in dBm
+	int32_t  freq_offset_hz;            //!< Frequency offset of the last packet received in Hz
 } lr20xx_radio_flrc_pkt_status_t;
 
 /*

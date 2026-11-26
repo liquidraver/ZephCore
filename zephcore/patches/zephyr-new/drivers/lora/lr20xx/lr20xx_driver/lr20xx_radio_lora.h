@@ -401,6 +401,24 @@ lr20xx_status_t lr20xx_radio_lora_set_side_detector_syncwords( const void* conte
 							       uint8_t n_syncword );
 
 /**
+ * @brief Enable or disable the LoRa Rx extended bandwidth
+ *
+ * Typical frequency error tolerance for LoRa reception is +/-25% of LoRa bandwidth.
+ * Enabling the LoRa Rx extended feature allows increase frequency error tolerance to +/-33% of LoRa bandwidth.
+ *
+ * This helper function enable or disable the LoRa Rx extended bandwidth feature. It relies on
+ * @ref lr20xx_regmem_write_regmem32_mask function.
+ *
+ * @param context Chip implementation context
+ * @param enable True to enable LoRa Rx extended feature, false to disable it
+ *
+ * @return lr20xx_status_t Operation status
+ *
+ * @see lr20xx_regmem_write_regmem32_mask
+ */
+lr20xx_status_t lr20xx_radio_lora_configure_rx_bandwidth_extension( const void* context, bool enable );
+
+/**
  * @brief Compute the numerator for LoRa time-on-air computation.
  *
  * @remark To get the actual time-on-air in seconds, this value has to be divided by the LoRa bandwidth in Hertz.

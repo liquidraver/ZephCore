@@ -39,6 +39,7 @@
 
 #include "lr20xx_radio_lora.h"
 #include "lr20xx_hal.h"
+#include "lr20xx_regmem.h"
 #include "lr20xx_workarounds.h"
 #include <stdbool.h>
 
@@ -71,6 +72,9 @@
 
 #define LR20XX_RADIO_LORA_GET_RX_STATISTICS_RBUFFER_LENGTH ( 10 )
 #define LR20XX_RADIO_LORA_GET_PACKET_STATUS_RBUFFER_LENGTH ( 9 )
+
+#define LR20XX_RADIO_LORA_EXTENDED_RX_BW_REGISTER_ADDRESS ( 0x00F30A2C )
+#define LR20XX_RADIO_LORA_EXTENDED_RX_BW_REGISTER_MASK ( 3 << 16 )
 
 /*
  * -----------------------------------------------------------------------------
@@ -611,6 +615,12 @@ lr20xx_radio_lora_ppm_t lr20xx_radio_lora_get_recommended_ppm_offset( lr20xx_rad
 		}
 	}
 	return ppm_offset;
+}
+
+lr20xx_status_t lr20xx_radio_lora_configure_rx_bandwidth_extension( const void* context, bool enable ){
+	return lr20xx_regmem_write_regmem32_mask(
+		context, LR20XX_RADIO_LORA_EXTENDED_RX_BW_REGISTER_ADDRESS,
+		LR20XX_RADIO_LORA_EXTENDED_RX_BW_REGISTER_MASK, ( enable ? ( 1 << 16 ) : 0 ) );
 }
 
 /*

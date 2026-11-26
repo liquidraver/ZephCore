@@ -36,9 +36,8 @@ struct lr20xx_freq_offset_stats {
 	uint32_t count;    /* 0 = nothing measured */
 };
 
-/* Fills *out; returns the packet count. Decoded from status bytes the
- * datasheet does not document (SDK v2.0.2), so values past +/-200 kHz are
- * dropped as implausible. */
+/* Fills *out; returns the packet count. GetLoraPacketStatus freq_offset (DS
+ * rev 2.2 §9.9.9); values past +/-200 kHz are dropped as implausible. */
 uint32_t lr20xx_get_freq_offset(const struct device *dev,
 				struct lr20xx_freq_offset_stats *out);
 void lr20xx_reset_freq_offset(const struct device *dev);

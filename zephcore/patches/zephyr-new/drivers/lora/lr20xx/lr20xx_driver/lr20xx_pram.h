@@ -1,5 +1,5 @@
 /*!
- * @file      lr20xx_patch.h
+ * @file      lr20xx_pram.h
  *
  * @brief     Patching commands for Lr20xx
  *
@@ -32,8 +32,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#ifndef LR20XX_PATCH_H
-#define LR20XX_PATCH_H
+#ifndef LR20XX_PRAM_H
+#define LR20XX_PRAM_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -73,7 +73,7 @@ extern "C" {
  *
  * This function is a helper function that execute several calls to @ref lr20xx_regmem_write_regmem32 in order to
  * transfer the complete PRAM.
- * After loading the PRAM with @ref lr20xx_patch_load_pram, it must be enabled by calling @ref lr20xx_patch_enable_pram.
+ * After loading the PRAM with @ref lr20xx_pram_load_pram, it must be enabled by calling @ref lr20xx_pram_enable_pram.
  *
  * @note The helper functions @ref lr20xx_pram_load_pram_lr2021 and @ref lr20xx_pram_load_pram_lr20x2 handle the load
  * and enabling of the appropriate PRAM.
@@ -86,28 +86,54 @@ extern "C" {
  *
  * @return lr20xx_status_t Operation status
  *
- * @see lr20xx_patch_enable_pram, lr20xx_regmem_write_regmem32, lr20xx_patch_get_version
+ * @see lr20xx_pram_enable_pram, lr20xx_regmem_write_regmem32, lr20xx_pram_get_version
  */
-lr20xx_status_t lr20xx_patch_load_pram( const void* context, const uint32_t address, const uint32_t* buffer,
-					const uint32_t length );
+lr20xx_status_t lr20xx_pram_load_pram( const void* context, const uint32_t address, const uint32_t* buffer,
+									   const uint32_t length );
 
 /**
  * @brief Enable Patch RAM (PRAM)
  *
- * This function must be called after @ref lr20xx_patch_load_pram to enable the PRAM usage.
+ * This function must be called after @ref lr20xx_pram_load_pram to enable the PRAM usage.
  *
  * @param context Chip implementation context
  *
  * @return lr20xx_status_t Operation status
  *
- * @see lr20xx_patch_load_pram, lr20xx_patch_get_version, lr20xx_pram_load_pram_lr2021, lr20xx_pram_load_pram_lr20x2
+ * @see lr20xx_pram_load_pram, lr20xx_pram_get_version, lr20xx_pram_load_pram_lr2021, lr20xx_pram_load_pram_lr20x2
  */
-lr20xx_status_t lr20xx_patch_enable_pram( const void* context );
+lr20xx_status_t lr20xx_pram_enable_pram( const void* context );
+
+/**
+ * @brief Load and enable the LR2021-dedicated Patch RAM (PRAM) into the chip
+ *
+ * This function is a helper function that calls @ref lr20xx_pram_load_pram and @ref lr20xx_pram_enable_pram.
+ *
+ * @param context Chip implementation context
+ *
+ * @return lr20xx_status_t Operation status
+ *
+ * @see lr20xx_pram_load_pram, lr20xx_pram_enable_pram, lr20xx_pram_load_pram_lr20x2
+ */
+lr20xx_status_t lr20xx_pram_load_pram_lr2021( const void* context );
+
+/**
+ * @brief Load and enable the LR20X2-dedicated Patch RAM (PRAM) into the chip
+ *
+ * This function is a helper function that calls @ref lr20xx_pram_load_pram and @ref lr20xx_pram_enable_pram.
+ *
+ * @param context Chip implementation context
+ *
+ * @return lr20xx_status_t Operation status
+ *
+ * @see lr20xx_pram_load_pram, lr20xx_pram_enable_pram, lr20xx_pram_load_pram_lr2021
+ */
+lr20xx_status_t lr20xx_pram_load_pram_lr20x2( const void* context );
 
 /**
  * @brief Get Patch RAM (PRAM) version information
  *
- * This function can be called after @ref lr20xx_patch_load_pram to check that PRAM has been correctly loaded.
+ * This function can be called after @ref lr20xx_pram_load_pram to check that PRAM has been correctly loaded.
  *
  * @param context Chip implementation context
  * @param pram_version The version information of the PRAM. Only valid if function returned with status @ref
@@ -115,14 +141,42 @@ lr20xx_status_t lr20xx_patch_enable_pram( const void* context );
  *
  * @return lr20xx_status_t Operation status
  *
- * @see lr20xx_patch_load_pram, lr20xx_patch_enable_pram, lr20xx_pram_load_pram_lr2021, lr20xx_pram_load_pram_lr20x2
+ * @see lr20xx_pram_load_pram, lr20xx_pram_enable_pram, lr20xx_pram_load_pram_lr2021, lr20xx_pram_load_pram_lr20x2
  */
-lr20xx_status_t lr20xx_patch_get_version( const void* context, lr20xx_patch_version_t* pram_version );
+
+lr20xx_status_t lr20xx_pram_get_version( const void* context, lr20xx_patch_version_t* pram_version );
+
+/**
+ * @brief Load and enable the LR20X2-dedicated Patch RAM (PRAM) into the chip
+ *
+ * This function is a helper function that calls @ref lr20xx_pram_load_pram and @ref lr20xx_pram_enable_pram.
+ *
+ * @param context Chip implementation context
+ *
+ * @return lr20xx_status_t Operation status
+ *
+ * @see lr20xx_pram_load_pram, lr20xx_pram_enable_pram, lr20xx_pram_check_pram_lr20x2
+ */
+lr20xx_status_t lr20xx_pram_check_pram_lr2021( const void* context );
+
+/**
+ * @brief Check Patch RAM (PRAM) version integrate in chip
+ *
+ * This function can be called after @ref lr20xx_pram_load_pram to check that PRAM has been correctly loaded and
+ * the version is the same compared to the software.
+ *
+ * @param context Chip implementation context
+ *
+ * @return lr20xx_status_t Operation status
+ *
+ * @see lr20xx_pram_load_pram, lr20xx_pram_check_pram_lr2021
+ */
+lr20xx_status_t lr20xx_pram_check_pram_lr20x2( const void* context );
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif  // LR20XX_PATCH_H
+#endif  // LR20XX_PRAM_H
 
 /* --- EOF ------------------------------------------------------------------ */

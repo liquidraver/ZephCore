@@ -123,6 +123,7 @@ lr20xx_status_t lr20xx_radio_flrc_get_rx_stats( const void* context, lr20xx_radi
  * - Available from LR20XX_SYSTEM_IRQ_RX_DONE:
  *     - lr20xx_radio_flrc_pkt_status_t.rssi_avg_in_dbm
  *     - lr20xx_radio_flrc_pkt_status_t.rssi_avg_half_dbm_count
+ *     - lr20xx_radio_flrc_pkt_status_t.freq_offset_hz
  *
  * @note This command is not available to LR2022
  *

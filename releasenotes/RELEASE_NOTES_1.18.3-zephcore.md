@@ -90,6 +90,10 @@ clock has caught up.
   while transmitting, which keeps long packets on frequency. Boards with a TCXO are unchanged.
 - **Seeed LR2021 EVK** runs the radio on its DC-DC converter instead of the LDO, as Semtech's reference
   configuration for the Wio-LR2021 module does.
+- **LR2021 transmit power below 22 dBm follows the setting.** The power table is Semtech's current one: with the
+  old table, `set tx 13` sent about as much as 12, and 14 to 16 dBm all came out alike. The LR2021 radio
+  software and its firmware patch are Semtech's latest (driver v2.1.0, patch 0x16). 22 dBm is unchanged. The
+  2.4 GHz table is Semtech's current one too.
 - **Heltec receive workaround** (`0x08B5`) now survives radio sleep.
 - **Companion:** the app's airtime factor is limited to 0–9, as `set af` is.
 - **Companion:** when a contact you already have a route to keeps answering by flood, the companion sends it

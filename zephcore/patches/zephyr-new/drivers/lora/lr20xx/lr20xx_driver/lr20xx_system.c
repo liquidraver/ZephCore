@@ -41,15 +41,11 @@
 #include "lr20xx_system.h"
 #include "lr20xx_hal.h"
 #include "lr20xx_workarounds.h"
+#include "lr20xx_regmem.h"
 
 /*
  * -----------------------------------------------------------------------------
  * --- PRIVATE MACROS-----------------------------------------------------------
- */
-
-/*
- * -----------------------------------------------------------------------------
- * --- PRIVATE CONSTANTS -------------------------------------------------------
  */
 
 #define LR20XX_SYSTEM_GET_STATUS_CMD_LENGTH ( 2 )
@@ -74,7 +70,7 @@
 #define LR20XX_SYSTEM_SET_FS_MODE_CMD_LENGTH ( 2 )
 #define LR20XX_SYSTEM_ADD_REGISTER_TO_RETENTION_MEM_CMD_LENGTH ( 2 + 4 )
 #define LR20XX_SYSTEM_CONFIGURE_XOSC_CMD_LENGTH ( 2 + 3 )
-#define LR20XX_SYSTEM_SET_EOL_CFG_CMD_LENGTH ( 2 + 1 )
+#define LR20XX_SYSTEM_SET_LBD_CFG_CMD_LENGTH ( 2 + 1 )
 #define LR20XX_SYSTEM_SET_TEMP_COMP_CFG_CMD_LENGTH ( 2 + 1 )
 #define LR20XX_SYSTEM_SET_NTC_PARAMS_CMD_LENGTH ( 2 + 5 )
 
@@ -107,6 +103,26 @@
  * @brief Length in byte of the interrupt flags returned by the transceiver
  */
 #define LR20XX_SYSTEM_INTERRUPTS_LENGTH ( 4 )
+
+/**
+ * @brief Register address of field to configure XTAL wait time
+ */
+#define LR20XX_SYSTEM_XTAL_WAIT_TIME_REGISTER_ADDRESS ( 0x00800020 )
+
+/**
+ * @brief Offset for field to configure XTAL wait time
+ */
+#define LR20XX_SYSTEM_XTAL_WAIT_TIME_REGISTER_MASK ( 0xFF )
+
+/**
+ * @brief Mask of the field to configure XTAL wait time
+ */
+#define LR20XX_SYSTEM_XTAL_WAIT_TIME_REGISTER_OFFSET ( 16 )
+
+/*
+ * -----------------------------------------------------------------------------
+ * --- PRIVATE CONSTANTS -------------------------------------------------------
+ */
 
 static const lr20xx_system_dio_t dio_list[] = {
 	LR20XX_SYSTEM_DIO_5, LR20XX_SYSTEM_DIO_6,  LR20XX_SYSTEM_DIO_7,  LR20XX_SYSTEM_DIO_8,
@@ -144,7 +160,7 @@ enum
 	LR20XX_SYSTEM_SET_STANDBY_MODE_OC              = 0x0128,
 	LR20XX_SYSTEM_SET_FS_MODE_OC                   = 0x0129,
 	LR20XX_SYSTEM_ADD_REGISTER_TO_RETENTION_MEM_OC = 0x012A,
-	LR20XX_SYSTEM_SET_EOL_CFG_OC                   = 0x0130,
+	LR20XX_SYSTEM_SET_LBD_CFG_OC                   = 0x0130,
 	LR20XX_SYSTEM_CONFIGURE_XOSC_OC                = 0x0131,
 	LR20XX_SYSTEM_SET_TEMP_COMP_CFG_OC             = 0x0132,
 	LR20XX_SYSTEM_SET_NTC_PARAMS_OC                = 0x0133,
@@ -469,6 +485,10 @@ lr20xx_status_t lr20xx_system_get_temp( const void* context, lr20xx_system_value
 	if( status == LR20XX_STATUS_OK )
 	{
 		*temp = ( uint16_t ) ( ( ( ( uint16_t ) rbuffer[0] << 8 ) + ( uint16_t ) rbuffer[1] ) >> 3 );
+		if( ( src == LR20XX_SYSTEM_TEMP_SRC_VBE ) || ( src == LR20XX_SYSTEM_TEMP_SRC_XOSC ) )
+		{
+			return LR20XX_WORKAROUND_CONDITIONNALY_APPLY_CLEAR_POST_TEMPERATURE_READ( context );
+		}
 	}
 
 	return status;
@@ -553,13 +573,13 @@ lr20xx_status_t lr20xx_system_add_register_to_retention_mem( const void* context
 
 lr20xx_status_t lr20xx_system_set_lbd_cfg( const void* context, bool is_enabled, lr20xx_system_lbd_trim_t trim )
 {
-	const uint8_t cbuffer[LR20XX_SYSTEM_SET_EOL_CFG_CMD_LENGTH] = {
-		( uint8_t ) ( LR20XX_SYSTEM_SET_EOL_CFG_OC >> 8 ),
-		( uint8_t ) ( LR20XX_SYSTEM_SET_EOL_CFG_OC >> 0 ),
+	const uint8_t cbuffer[LR20XX_SYSTEM_SET_LBD_CFG_CMD_LENGTH] = {
+		( uint8_t ) ( LR20XX_SYSTEM_SET_LBD_CFG_OC >> 8 ),
+		( uint8_t ) ( LR20XX_SYSTEM_SET_LBD_CFG_OC >> 0 ),
 		( uint8_t ) ( ( ( uint8_t ) trim << 1 ) | ( ( is_enabled == true ) ? 1 : 0 ) ),
 	};
 
-	return ( lr20xx_status_t ) lr20xx_hal_write( context, cbuffer, LR20XX_SYSTEM_SET_EOL_CFG_CMD_LENGTH, 0, 0 );
+	return ( lr20xx_status_t ) lr20xx_hal_write( context, cbuffer, LR20XX_SYSTEM_SET_LBD_CFG_CMD_LENGTH, 0, 0 );
 }
 
 lr20xx_status_t lr20xx_system_configure_xosc( const void* context, uint8_t xta, uint8_t xtb, uint8_t wait_time_us )
@@ -573,6 +593,14 @@ lr20xx_status_t lr20xx_system_configure_xosc( const void* context, uint8_t xta, 
 	};
 
 	return ( lr20xx_status_t ) lr20xx_hal_write( context, cbuffer, LR20XX_SYSTEM_CONFIGURE_XOSC_CMD_LENGTH, 0, 0 );
+}
+
+lr20xx_status_t lr20xx_system_configure_xosc_wait_time( const void* context, uint8_t wait_time_us )
+{
+	return lr20xx_regmem_write_regmem32_mask(
+		context, LR20XX_SYSTEM_XTAL_WAIT_TIME_REGISTER_ADDRESS,
+		LR20XX_SYSTEM_XTAL_WAIT_TIME_REGISTER_MASK << LR20XX_SYSTEM_XTAL_WAIT_TIME_REGISTER_OFFSET,
+		wait_time_us << LR20XX_SYSTEM_XTAL_WAIT_TIME_REGISTER_OFFSET );
 }
 
 lr20xx_status_t lr20xx_system_set_temp_comp_cfg( const void* context, lr20xx_system_temp_comp_mode_t mode,

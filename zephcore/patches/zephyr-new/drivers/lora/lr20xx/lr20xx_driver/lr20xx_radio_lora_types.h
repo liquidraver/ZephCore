@@ -111,7 +111,6 @@ typedef enum
  */
 typedef enum
 {
-	LR20XX_RADIO_LORA_NO_CR                   = 0x00,  //!< No Coding Rate
 	LR20XX_RADIO_LORA_CR_4_5                  = 0x01,  //!< Short Interleaver Parity code
 	LR20XX_RADIO_LORA_CR_4_6                  = 0x02,  //!< Short Interleaver Hamming code 2/3
 	LR20XX_RADIO_LORA_CR_4_7                  = 0x03,  //!< Short Interleaver Hamming code 7/5
@@ -236,7 +235,7 @@ typedef struct lr20xx_radio_lora_cad_params_s
 /**
  * @brief Packet parameters for LoRa packet
  */
-typedef struct
+typedef struct lr20xx_radio_lora_pkt_params_s
 {
 	uint16_t                     preamble_len_in_symb;  //!< LoRa Preamble length [symbols]
 	lr20xx_radio_lora_pkt_mode_t pkt_mode;              //!< LoRa packet mode configuration
@@ -298,7 +297,7 @@ typedef struct lr20xx_radio_lora_packet_status_s
 typedef struct
 {
 	lr20xx_radio_lora_hopping_ctrl_t hop_ctrl;  //!< LoRa intra-packet frequency hopping control
-	uint16_t  hop_period;  //!< Number of LoRa symbols between two RF frequency changes (valid values in [0:16383])
+	uint16_t  hop_period;  //!< Number of LoRa symbols between two RF frequency changes (valid values in [0:8191])
 	uint32_t* freq_hop;    //!< List of frequencies. It is up to the caller to ensure that the array pointed to contains
 						   //!< at least nb_freq_hop items
 	uint8_t nb_freq_hop;   //!< Number of frequencies in @ref freq_hop. Possible value in [0:40] included

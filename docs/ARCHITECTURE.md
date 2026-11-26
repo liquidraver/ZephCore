@@ -557,7 +557,7 @@ The custom `lr11xx_lora.c` driver handles several LR1110 firmware bugs:
 
 - **SX127x** (`CONFIG_ZEPHCORE_RADIO_SX127X`): uses Zephyr's loramac-node LoRa backend instead of the native driver (`CONFIG_LORA_MODULE_BACKEND_LORAMAC_NODE`). Patch `0004-lora-sx127x-62k5-bandwidth` adds the 62.5 kHz bandwidth MeshCore defaults to. No RX duty cycle and no RX gain boost on this path. Reference board: TTGO LoRa32 (SX1276).
 - **LR2021** (`CONFIG_ZEPHCORE_RADIO_LR2021`): custom driver in `patches/zephyr-new/drivers/lora/lr20xx/` (copied into the Zephyr tree at configure time, like LR11xx). **Validated on the SenseCAP MeshTracker X1** — RX, TX, LBT and RX duty cycle all confirmed on hardware after a full driver audit (2026-08-12). `promicro_lr2021` builds but is untested; its module was destroyed by overvoltage during bring-up. Notable properties that differ from the SX126x/LR11xx paths:
-  - **Firmware Patch RAM.** DS §22.3 calls the PRAM "highly recommended"; without it the chip runs unpatched. `lr20xx_load_pram()` writes the 560-word image from `0x801000`, activates it with opcode `0x012D`, and verifies the magic word at `0x800FF8` — so the `PRAM loaded:` log line is proof the chip took it, not merely that the writes were accepted. Volatile: reloaded from both reset paths, survives every sleep this driver issues (all with retention).
+  - **Firmware Patch RAM.** DS §22.3 calls the PRAM "highly recommended"; without it the chip runs unpatched. `lr20xx_load_pram()` has the SDK (driver v2.1.0) write the 563-word image (patch version 0x16) from `0x801000` and activate it with opcode `0x012D`, then checks the magic word at `0x800FF8` and that the chip reports the image's version — so the `PRAM loaded:` log line is proof the chip took this patch, not merely that the writes were accepted. Volatile: reloaded from both reset paths, survives every sleep this driver issues (all with retention).
   - **Hardware CAD→TX (`CadExitMode = 0x10`).** The chip runs the LBT CAD and, on a clear channel, transmits itself with no host round-trip. Payload and packet params are staged *before* `SetLoraCAD` and DIO1 stays enabled across it. Bounded by `cad_timeout`, which is 24 bits of 32 MHz periods = **524 ms max Tx timeout** — transmits whose airtime exceeds that take the classic CAD→host→`SetTx` route rather than being truncated (at SF7/BW62.5 the crossover is ~96 bytes).
   - **Front-end calibration is a point calibration, not a band.** `CalibFE` takes up to three individual frequencies (4 MHz steps, bit 15 = LF/HF), unlike the SX126x/LR11xx `CalibrateImage` freq1/freq2 band with datasheet-prescribed edges. It is issued only at config, after a hardware reset, and on the temperature-drift recalibration — never on the Tx/Rx path (DS §6.4.2 keeps the values on chip across retention sleep). (It used to also ride the AGC-reset path; that path no longer exists on this family, and the caller it had explicitly skipped CalibFE anyway, so nothing was lost when it went.) Both 4 MHz neighbours of the operating frequency are calibrated, nearest first, because the SDK rounds the argument up where the chip's own default truncates down.
   - **Side detectors** (multi-SF receive) are LR2021-only; see `lr20xx_configure_side_detectors()`. Mutually exclusive with CAD, whose SF ordering constraint is the inverse.
@@ -571,10 +571,13 @@ Why the driver is shaped the way it is. Kept here rather than in comments; the
 code carries only units, datasheet references, and the constraints that would
 break something if violated.
 
-**PA power.** `pa_lf_table[]` is Semtech's `LR20XX_PA_LF_CFG_TABLE`
-(`examples/radio_hal/lr20xx_pa_pwr_cfg.h`, Clear BSD), indexed −10…+22 dBm, and
-`lr20xx_get_pa_cfg_for_power()` mirrors `lr20xx_get_tx_cfg()` from
-`ral_lr20xx_bsp.c`. `half_power`, `pa_duty_cycle` and `pa_lf_slices` are a
+**PA power.** `pa_lf_table[]` is Semtech's `smtc_shield_lr2021_common_pa_lf_pwr_cfg`
+(usp v1.3.0 `examples/radio_hal/pa_tables_lr20xx_common.c`, Clear BSD), its whole-dBm
+entries from −10 to +22 dBm, and `lr20xx_get_pa_cfg_for_power()` mirrors
+`lr20xx_get_tx_cfg()` from `ral_lr20xx_bsp.c`. The table it replaced (the older
+`LR20XX_PA_LF_CFG_TABLE`) was not monotonic between 12 and 16 dBm on the bench.
+`pa_hf_table[]` is the HF table from the same file (−17…+12 dBm), untested on
+hardware (LLD 05 §21). `half_power`, `pa_duty_cycle` and `pa_lf_slices` are a
 **matched triple per target power** — not independent knobs, which is why the
 board-level `pa-hp-sel`/`pa-duty-cycle` devicetree properties were removed. The
 register is half-dBm (DS Table 7-20, the SDK's `power_half_dbm` parameter name,
@@ -630,7 +633,7 @@ oversizes its sleep window and drops window-edge preambles regardless of signal
 strength.
 
 **Firmware Patch RAM.** Loaded from both reset paths and verified by the magic
-word at `0x800FF8`, so the `PRAM loaded:` line is proof the chip took the patch
+word at `0x800FF8` and the patch version, so the `PRAM loaded:` line is proof the chip took the patch
 rather than that the writes were accepted. Lost on reset, preserved by retention
 sleep.
 

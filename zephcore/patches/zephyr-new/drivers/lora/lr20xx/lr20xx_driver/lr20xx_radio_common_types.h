@@ -193,7 +193,7 @@ typedef enum
  */
 typedef enum
 {
-	LR20XX_RADIO_COMMON_RX_DUTY_CYCLE_MODE_RX  = 0x00,  //!< LoRa/GFSK: Uses Rx for listening to packets
+	LR20XX_RADIO_COMMON_RX_DUTY_CYCLE_MODE_RX  = 0x00,  //!< LoRa/GFSK/FLRC/OOK: Uses Rx for listening to packets
 	LR20XX_RADIO_COMMON_RX_DUTY_CYCLE_MODE_CAD = 0x01,  //!< LoRa only: Uses CAD to listen for over-the-air activity
 } lr20xx_radio_common_rx_duty_cycle_mode_t;
 
@@ -356,12 +356,15 @@ typedef struct lr20xx_radio_common_pa_cfg_s
 
 /*!
  * @brief Clear Channel Assessment results
+ *
+ * Resolution of results is selected when calling @ref lr20xx_radio_common_get_cca_result.
  */
 typedef struct lr20xx_radio_common_cca_res_s
 {
-	int16_t min;  //!< CCA min - in dBm
-	int16_t max;  //!< CCA max - in dBm
-	int16_t avg;  //!< CCA average - in dBm
+	int16_t min;                    //!< CCA min
+	int16_t max;                    //!< CCA max
+	int16_t avg;                    //!< CCA average
+	bool    resolution_is_half_db;  //!< If true, the resolution of result is 0.5dB. If false, it is 1dB
 } lr20xx_radio_common_cca_res_t;
 
 /*!

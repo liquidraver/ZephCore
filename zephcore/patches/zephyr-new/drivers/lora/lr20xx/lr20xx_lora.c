@@ -28,12 +28,8 @@
 #include "lr20xx_system_types.h"
 #include "lr20xx_workarounds.h"
 #include "lr20xx_regmem.h"
-#include "lr20xx_patch.h"
+#include "lr20xx_pram.h"
 #include <zephyr/drivers/lora/zc_lora_timing.h>
-/* Defines the PRAM image itself (pram_lr2021 / pram_lr2021_size).  In C these
- * are const objects at file scope and therefore have external linkage, so this
- * header must be included from exactly one translation unit — this one. */
-#include "lr20xx_pram_lr2021.h"
 
 LOG_MODULE_REGISTER(lr20xx_lora, CONFIG_LORA_LOG_LEVEL);
 
@@ -420,11 +416,12 @@ static void lr20xx_configure_rfswitch(void *ctx, const struct lr20xx_config *cfg
 
 /* ── PA power lookup table (LF / sub-GHz) ─────────────────────────────
  *
- * Semtech's LR20XX_PA_LF_CFG_TABLE (examples/radio_hal/lr20xx_pa_pwr_cfg.h,
- * Clear BSD), indexed -10..+22 dBm.  half_power is in HALF-dBm (DS Table 7-20;
- * the SDK parameter is named power_half_dbm).  The three fields are a matched
- * triple per power level — do not override one from devicetree.
- * See ARCHITECTURE.md 5.5.1. */
+ * Semtech's smtc_shield_lr2021_common_pa_lf_pwr_cfg (usp v1.3.0,
+ * examples/radio_hal/pa_tables_lr20xx_common.c, Clear BSD), its whole-dBm
+ * entries from -10 to +22 dBm.  half_power is in HALF-dBm (the SDK parameter is
+ * named power_half_dbm).  The three fields are a matched triple per power level
+ * — do not override one from devicetree.  See ARCHITECTURE.md 5.5.1 and
+ * LLD 05 §21. */
 struct lr20xx_pa_pwr_entry {
 	int8_t  half_power;      /* -> SetTxParams, in half-dBm */
 	uint8_t pa_duty_cycle;   /* -> SetPaConfig pa_lf_duty_cycle */
@@ -435,38 +432,38 @@ struct lr20xx_pa_pwr_entry {
 #define LR20XX_LF_MAX_PWR 22
 
 static const struct lr20xx_pa_pwr_entry pa_lf_table[] = {
-	{ -18, 3, 6 }, /* -10 dBm */
-	{ -13, 2, 5 }, /*  -9 dBm */
-	{ -13, 6, 1 }, /*  -8 dBm */
-	{  -6, 6, 0 }, /*  -7 dBm */
-	{   4, 1, 0 }, /*  -6 dBm */
+	{  -8, 3, 0 }, /* -10 dBm */
+	{  -6, 3, 0 }, /*  -9 dBm */
+	{   0, 1, 0 }, /*  -8 dBm */
+	{   2, 1, 0 }, /*  -7 dBm */
+	{   2, 2, 0 }, /*  -6 dBm */
 	{   4, 2, 0 }, /*  -5 dBm */
-	{   2, 1, 3 }, /*  -4 dBm */
-	{  14, 0, 0 }, /*  -3 dBm */
-	{   9, 0, 3 }, /*  -2 dBm */
-	{  11, 3, 0 }, /*  -1 dBm */
+	{   8, 0, 1 }, /*  -4 dBm */
+	{   6, 1, 2 }, /*  -3 dBm */
+	{   6, 5, 0 }, /*  -2 dBm */
+	{  12, 1, 1 }, /*  -1 dBm */
 	{  16, 1, 0 }, /*   0 dBm */
-	{  11, 7, 0 }, /*   1 dBm */
+	{  18, 1, 0 }, /*   1 dBm */
 	{  18, 2, 0 }, /*   2 dBm */
-	{  16, 5, 0 }, /*   3 dBm */
-	{  17, 7, 0 }, /*   4 dBm */
-	{  21, 1, 2 }, /*   5 dBm */
-	{  25, 3, 0 }, /*   6 dBm */
-	{  32, 0, 1 }, /*   7 dBm */
-	{  32, 2, 0 }, /*   8 dBm */
-	{  27, 3, 1 }, /*   9 dBm */
-	{  32, 2, 1 }, /*  10 dBm */
-	{  28, 5, 1 }, /*  11 dBm */
-	{  30, 5, 1 }, /*  12 dBm */
-	{  34, 4, 1 }, /*  13 dBm */
-	{  31, 5, 4 }, /*  14 dBm */
-	{  34, 4, 4 }, /*  15 dBm */
-	{  34, 5, 6 }, /*  16 dBm */
-	{  39, 3, 5 }, /*  17 dBm */
-	{  37, 6, 6 }, /*  18 dBm */
-	{  40, 5, 5 }, /*  19 dBm */
-	{  41, 7, 4 }, /*  20 dBm */
-	{  43, 7, 4 }, /*  21 dBm */
+	{  20, 2, 0 }, /*   3 dBm */
+	{  22, 2, 0 }, /*   4 dBm */
+	{  16, 5, 1 }, /*   5 dBm */
+	{  28, 0, 1 }, /*   6 dBm */
+	{  28, 0, 2 }, /*   7 dBm */
+	{  28, 4, 0 }, /*   8 dBm */
+	{  30, 1, 2 }, /*   9 dBm */
+	{  32, 1, 2 }, /*  10 dBm */
+	{  28, 4, 2 }, /*  11 dBm */
+	{  30, 4, 2 }, /*  12 dBm */
+	{  32, 4, 2 }, /*  13 dBm */
+	{  34, 4, 2 }, /*  14 dBm */
+	{  36, 4, 2 }, /*  15 dBm */
+	{  34, 7, 3 }, /*  16 dBm */
+	{  38, 4, 4 }, /*  17 dBm */
+	{  38, 5, 7 }, /*  18 dBm */
+	{  40, 5, 7 }, /*  19 dBm */
+	{  42, 5, 6 }, /*  20 dBm */
+	{  44, 5, 6 }, /*  21 dBm */
 	{  44, 7, 7 }, /*  22 dBm */
 };
 
@@ -477,10 +474,9 @@ BUILD_ASSERT(ARRAY_SIZE(pa_lf_table) ==
 
 /* ── PA power lookup table (HF / 2.4 GHz + S-band) ────────────────────
  *
- * Semtech's LR20XX_PA_HF_CFG_TABLE from the same header, indexed -17..+12 dBm.
- * Transcribed mechanically, and cross-checked against the independently
- * published `tx-power-cfg-hf` in Semtech's Wio-LR2021 shield overlay
- * (usp_zephyr, measured @2445 MHz) — the two agree entry for entry.
+ * Semtech's smtc_shield_lr2021_common_pa_hf_pwr_cfg from the same file, its
+ * whole-dBm entries from -17 to +12 dBm.  DS rev 2.2 Table 7-21 differs from
+ * it at some levels; untested on hardware (LLD 05 §21).
  *
  * Field reuse is Semtech's, not ours: on the HF path `pa_duty_cycle` goes to
  * pa_hf_duty_cycle, and `pa_lf_slices` carries the LF PA's "unused" default of
@@ -489,32 +485,32 @@ BUILD_ASSERT(ARRAY_SIZE(pa_lf_table) ==
 #define LR20XX_HF_MAX_PWR 12
 
 static const struct lr20xx_pa_pwr_entry pa_hf_table[] = {
-	{  -39, 29, 7 }, /* -17 dBm */
-	{  -39, 16, 7 }, /* -16 dBm */
+	{  -39, 28, 7 }, /* -17 dBm */
+	{  -38, 18, 7 }, /* -16 dBm */
 	{  -35, 19, 7 }, /* -15 dBm */
-	{  -32, 19, 7 }, /* -14 dBm */
+	{  -31, 24, 7 }, /* -14 dBm */
 	{  -29, 19, 7 }, /* -13 dBm */
-	{  -27, 16, 7 }, /* -12 dBm */
+	{  -26, 24, 7 }, /* -12 dBm */
 	{  -24, 17, 7 }, /* -11 dBm */
-	{  -22, 16, 7 }, /* -10 dBm */
+	{  -21, 23, 7 }, /* -10 dBm */
 	{  -19, 18, 7 }, /*  -9 dBm */
 	{  -17, 16, 7 }, /*  -8 dBm */
 	{  -14, 21, 7 }, /*  -7 dBm */
 	{  -12, 18, 7 }, /*  -6 dBm */
-	{   -7, 30, 7 }, /*  -5 dBm */
+	{  -10, 16, 7 }, /*  -5 dBm */
 	{   -8, 16, 7 }, /*  -4 dBm */
 	{   -5, 24, 7 }, /*  -3 dBm */
 	{   -2, 27, 7 }, /*  -2 dBm */
 	{    1, 29, 7 }, /*  -1 dBm */
-	{    4, 30, 7 }, /*   0 dBm */
-	{    6, 30, 7 }, /*   1 dBm */
+	{    2, 26, 7 }, /*   0 dBm */
+	{    4, 25, 7 }, /*   1 dBm */
 	{    7, 28, 7 }, /*   2 dBm */
-	{    8, 25, 7 }, /*   3 dBm */
-	{   10, 25, 7 }, /*   4 dBm */
-	{   15, 31, 7 }, /*   5 dBm */
+	{    8, 20, 7 }, /*   3 dBm */
+	{   11, 28, 7 }, /*   4 dBm */
+	{   13, 27, 7 }, /*   5 dBm */
 	{   16, 30, 7 }, /*   6 dBm */
-	{   18, 30, 7 }, /*   7 dBm */
-	{   21, 31, 7 }, /*   8 dBm */
+	{   17, 28, 7 }, /*   7 dBm */
+	{   17, 16, 7 }, /*   8 dBm */
 	{   22, 30, 7 }, /*   9 dBm */
 	{   24, 30, 7 }, /*  10 dBm */
 	{   24, 26, 7 }, /*  11 dBm */
@@ -604,10 +600,6 @@ static void lr20xx_dc_resume(struct lr20xx_data *data, bool was_armed);
 
 /* ── Firmware Patch RAM (PRAM) ──────────────────────────────────────── */
 
-/* Base address the patch image is written to — DS §22.3.1, and the same value
- * lr20xx_patch.c uses internally (it does not export it). */
-#define LR20XX_PRAM_BASE_ADDRESS 0x801000
-
 /* Load and activate the firmware Patch RAM (DS §22: most workarounds live
  * there; use is "highly recommended"). Volatile across reset and cold start,
  * kept by retention sleep. Best-effort: a failure is a warning. Returns true
@@ -632,30 +624,25 @@ static bool lr20xx_load_pram(struct lr20xx_data *data)
 		return false;
 	}
 
-	rc = lr20xx_patch_load_pram(ctx, LR20XX_PRAM_BASE_ADDRESS, pram_lr2021,
-				    pram_lr2021_size);
+	/* Writes the image at 0x801000 (DS §22.3.1) and activates it. */
+	rc = lr20xx_pram_load_pram_lr2021(ctx);
 	if (rc != LR20XX_STATUS_OK) {
-		LOG_ERR("PRAM: load failed (rc=%d) — running unpatched", rc);
+		LOG_ERR("PRAM: load/enable failed (rc=%d) — running unpatched", rc);
 		return false;
 	}
 
-	rc = lr20xx_patch_enable_pram(ctx);
-	if (rc != LR20XX_STATUS_OK) {
-		LOG_ERR("PRAM: enable failed (rc=%d) — running unpatched", rc);
-		return false;
-	}
-
-	/* Reads back the magic word at 0x800FF8 (DS §22.3.2) — the only proof
-	 * the chip actually took the patch, so it is worth the two extra reads
-	 * on a path that runs once per reset. */
-	if (lr20xx_patch_get_version(ctx, &pram) != LR20XX_STATUS_OK ||
+	/* Magic word at 0x800FF8 and the version against the image (DS §22.3.2) —
+	 * the only proof the chip took this patch, worth the reads on a path that
+	 * runs once per reset. */
+	if (lr20xx_pram_check_pram_lr2021(ctx) != LR20XX_STATUS_OK ||
+	    lr20xx_pram_get_version(ctx, &pram) != LR20XX_STATUS_OK ||
 	    !pram.is_pram_loaded) {
-		LOG_ERR("PRAM: magic word absent after load — running unpatched");
+		LOG_ERR("PRAM: not confirmed after load — running unpatched");
 		return false;
 	}
 
-	LOG_INF("PRAM loaded: type=0x%02x version=0x%02x (%u words)",
-		pram.pram_type, pram.pram_version, pram_lr2021_size);
+	LOG_INF("PRAM loaded: type=0x%02x version=0x%02x",
+		pram.pram_type, pram.pram_version);
 	return true;
 }
 
@@ -1498,7 +1485,7 @@ static void lr20xx_log_chip_errors(void *ctx, const char *what)
 }
 
 /* Fold one packet's frequency error into the stats. Values past +/-200 kHz
- * mean the three extra status bytes are junk on this firmware: dropped. */
+ * are not a real carrier error: dropped. */
 #define LR20XX_FREQ_OFFSET_SANE_HZ 200000
 
 static void lr20xx_track_freq_offset(struct lr20xx_data *data, int32_t off_hz)
@@ -1509,9 +1496,8 @@ static void lr20xx_track_freq_offset(struct lr20xx_data *data, int32_t off_hz)
 
 		if (!warned) {
 			warned = true;
-			LOG_WRN("freq offset %d Hz is out of range — the extra "
-				"GetLoraPacketStatus bytes may not carry it on "
-				"this FW; ignoring further outliers", off_hz);
+			LOG_WRN("freq offset %d Hz is out of range; ignoring "
+				"further outliers", off_hz);
 		}
 		return;
 	}
@@ -1679,8 +1665,8 @@ static bool lr20xx_irq_rx_done(struct lr20xx_data *data, uint32_t irq,
 
 		data->last_snr_x4 = (int8_t)pkt_stat.snr_pkt_raw;
 
-		/* Carrier frequency error: SDK v2.0.2 reads 3 status bytes the DS does not
-		 * document; implausible values are dropped as junk. */
+		/* Carrier frequency error, GetLoraPacketStatus freq_offset (DS rev 2.2
+		 * §9.9.9); implausible values are dropped as junk. */
 		lr20xx_track_freq_offset(data,
 					 pkt_stat.freq_offset_hz);
 
