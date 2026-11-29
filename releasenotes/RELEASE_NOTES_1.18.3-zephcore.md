@@ -102,6 +102,8 @@ clock has caught up.
 - **Lower power when off or idle:** RAK4631 and RAK3401 1W switch off WisBlock slot power on `poweroff` (about
   30 mA to 1.3 mA with GPS, as measured by MeshCore); the unused radio on RAK3401 firmware on a RAK4631 core
   sleeps; e-paper controllers on T-Echo and ThinkNode M1 sleep while the screen is off.
+- **INA219 power monitors** draw about 4 µA between telemetry readings instead of about 0.6 mA: the chip is
+  powered down after each reading (about 6% of a XIAO nRF52840 solar repeater's draw).
 - **Room server:** a login no longer lowers a member's or admin's role. A mistyped password on a room with
   `allow.read.only` on used to turn an admin into a read-only guest; lowering a role is `setperm`'s.
 - **KISS modem:** an `EncryptData` plaintext over 184 bytes is refused instead of overwriting memory.
