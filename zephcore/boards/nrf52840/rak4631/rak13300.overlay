@@ -1,0 +1,53 @@
+/*
+ * RAK4631 + RAK13300 (SX1262) in the WisBlock IO slot: the second radio of
+ * the forwarder role (lora1). Paired with rak13300.conf.
+ *
+ * RAK13300 WisIO pins (RAK13300 datasheet; Meshtastic variants/esp32/rak11200):
+ *   SPI on the IO slot bus spi2 (SCK P0.03, MOSI P0.30, MISO P0.29, CS P0.26)
+ *   NRESET IO4 = P0.04, BUSY IO5 = P0.09, DIO1 IO6 = P0.10, ANT_SW IO3 = P0.21
+ *   power from 3V3_S (WB_IO2, P1.02: already hogged high in board.overlay)
+ *   DIO2 drives the RF switch, DIO3 the 1.8 V TCXO.
+ *
+ * BUSY and DIO1 are the NFC pins (the board sets nfct-pins-as-gpios), and
+ * P0.09 is the user button in board.overlay: this build has no button.
+ */
+
+#include <zephyr/dt-bindings/lora/sx126x.h>
+
+/ {
+	aliases {
+		lora1 = &lora_io;
+		/delete-property/ sw0;
+	};
+};
+
+/delete-node/ &{/user_btn_longpress};
+/delete-node/ &{/page_btn_multitap};
+/delete-node/ &buttons;
+
+&spi2 {
+	status = "okay";
+
+	lora_io: lora@0 {
+		compatible = "semtech,sx1262";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+		reset-gpios = <&gpio0 4 GPIO_ACTIVE_LOW>;
+		busy-gpios = <&gpio0 9 GPIO_ACTIVE_HIGH>;
+		dio1-gpios = <&gpio0 10 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+		dio2-tx-enable;
+		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
+		tcxo-power-startup-delay-ms = <5>;
+		rx-boosted;
+	};
+};
+
+&gpio0 {
+	/* RF switch supply (ANT_SW), as P1.05 for the on-module radio. */
+	rak13300_ant_sw {
+		gpio-hog;
+		gpios = <21 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "rak13300-ant-sw";
+	};
+};

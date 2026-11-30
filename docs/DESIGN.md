@@ -76,12 +76,13 @@ A **role** is a firmware personality chosen at build time. Exactly one role per 
 | Companion | Phone-paired chat node: contacts, channels, offline queue | App (BLE/USB/TCP/UART) | `examples/companion_radio` | `/lfs` (+ `/ext`) |
 | Repeater | Autonomous relay: ACL, regions, neighbours, admin CLI | Operator | `examples/simple_repeater` | `/lfs/repeater/` |
 | Room server | Store-and-forward board, per-client sync cursor | Operator + logged-in clients | `examples/simple_room_server` | `/lfs/repeater/` |
+| Forwarder | Two radios (`lora0`, `lora1`), one node: forwards between two networks by `fwd` rules, never repeats on either (ADR 0015) | Operator | none (ZephCore-only; replaces a host running meshcore-forwarder) | `/lfs/repeater/` |
 | Observer | Listen-only; publishes packets to MQTT (ESP32) | Broker | none (ZephCore-only) | `/lfs/repeater/` |
 | KISS modem | Raw packets, radio and identity services for a host | Host program (KISS) | `examples/kiss_modem` | `/lfs/repeater/` (identity) |
 
 Roles share the mesh core; they differ in policy. **Switching between the companion and a server role formats the
-volume** (the identity is lost unless exported first); repeater, room server, observer and KISS modem share one
-layout.
+volume** (the identity is lost unless exported first); repeater, room server, forwarder, observer and KISS modem
+share one layout.
 
 ---
 
@@ -364,7 +365,8 @@ CayenneLPP encoder rounds where the library truncates); upstream bugs found this
 
 Recorded as ADRs in [adr/](adr/README.md): ESP32 boot and flash layout (0001), S3 native-USB companion (0002),
 overlay precedence (0003), BLE privacy (0004), the Zephyr `main` pin (0005), SX126x duty cycle and RX-busy gating
-(0006), adaptive contention window (0007), storage and settings backend (0008), WiFi companion boards (0009).
+(0006), adaptive contention window (0007), storage and settings backend (0008), WiFi companion boards (0009),
+the forwarder role (0015).
 
 Principles recorded in this document rather than as ADRs: the single-threaded mesh (§6.1), the heap-free packet
 path (§8.1), no hardware watchdog (§8.7), forward-only wall clock (§8.2), one owner per patched Zephyr file (R4.4),

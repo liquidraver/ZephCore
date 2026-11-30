@@ -34,11 +34,18 @@ class Mesh : public Dispatcher {
   MacFailThrottle _mac_fails;   // ZEPHCORE: no decryption for a source hash over its failure budget (LLD 02 §31)
 
   void removeSelfFromPath(Packet* packet);
-  void routeDirectRecvAcks(Packet* packet, uint32_t delay_millis);
   //void routeRecvAcks(Packet* packet, uint32_t delay_millis);
   DispatcherAction forwardMultipartDirect(Packet* pkt, uint32_t delay_millis);
 
 protected:
+  // ZEPHCORE: virtual and protected (was private): it builds the forwarded ACKs
+  // and sends them with sendPacket(), so the forwarder role sends them on the
+  // other radio instead.
+  virtual void routeDirectRecvAcks(Packet* packet, uint32_t delay_millis);
+  // ZEPHCORE: the node's failed-datagram budget. Virtual so the forwarder
+  // role's two Meshes (one node, two radios) spend one budget.
+  virtual MacFailThrottle& macFails() { return _mac_fails; }
+
   // ZEPHCORE: contention window — counted dupes size the LBT slot window that
   // forwards and post-busy retries draw from (ADR 0007, LLD 02 §21).
   ContentionTracker _contention;

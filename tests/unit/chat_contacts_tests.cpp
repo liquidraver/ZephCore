@@ -43,6 +43,9 @@ struct ChatMesh : BaseChatMesh {
     using BaseChatMesh::searchPeersByHash;
     bool forward = false;
     bool allowPacketForward(const mesh::Packet*) override { return forward; }
+    mesh::MacFailThrottle* shared_fails = nullptr;  // another Mesh's budget, as a forwarder side uses
+    mesh::MacFailThrottle& macFails() override { return shared_fails ? *shared_fails : ownFails(); }
+    mesh::MacFailThrottle& ownFails() { return mesh::Mesh::macFails(); }
 };
 struct ChatFixture {
     test_support::Clock clock;
@@ -211,4 +214,35 @@ TEST(mac_fail_throttle_mesh, "UNIT-CHAT-008", "Datagrams for us that no contact 
     f.clock.now += mesh::MacFailThrottle::WINDOW_MS;
     send(101);
     CHECK(calls == budget + 1);                                     // the next window decrypts again
+}
+TEST(mac_fail_throttle_shared, "UNIT-CHAT-009", "Two Meshes of one node (forwarder sides) spend one failed-datagram budget") {
+    static int calls;
+    calls = 0;
+    struct ResetHook { ~ResetHook() { test_mac_then_decrypt = nullptr; } } reset;
+    test_mac_then_decrypt = [](const uint8_t*, uint8_t*, const uint8_t*, int) { ++calls; return 0; };
+    ChatFixture a, b;
+    b.mesh.shared_fails = &a.mesh.ownFails();
+    uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+    mesh::LocalIdentity peer; uint8_t peer_seed[SEED_SIZE]; memset(peer_seed, 9, sizeof(peer_seed));
+    peer.fromSeed(peer_seed);
+    for (ChatFixture* f : {&a, &b}) {
+        f->mesh.self_id.fromSeed(seed);
+        ContactInfo c = makeContact(0, ADV_TYPE_CHAT, "bob");
+        memcpy(c.id.pub_key, peer.pub_key, PUB_KEY_SIZE);
+        CHECK(f->mesh.addContact(c));
+        f->mesh.begin();
+    }
+    auto send = [&peer](ChatFixture& f, uint8_t fill) {
+        std::vector<uint8_t> raw = {uint8_t((PAYLOAD_TYPE_TXT_MSG << 2) | ROUTE_TYPE_FLOOD), 0, f.mesh.self_id.pub_key[0], peer.pub_key[0]};
+        raw.insert(raw.end(), 2 + 16, fill);
+        f.radio.incoming.push_back(raw);
+        f.mesh.loop();
+    };
+    const int budget = mesh::MacFailThrottle::BUDGET;
+    for (int n = 0; n < budget / 2; ++n) send(a, uint8_t(n));
+    for (int n = budget / 2; n < budget; ++n) send(b, uint8_t(n));  // spends the same budget
+    CHECK(calls == budget);
+    send(a, 100);
+    send(b, 101);
+    CHECK(calls == budget);                                         // spent on both
 }

@@ -87,7 +87,9 @@ jobs:
 
     # Roles no manifest publishes: compiled, not packaged.
     - name: compile-only roles
-      run: west build -b rak4631 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/kiss_modem.conf"
+      run: |
+        west build -b rak4631 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/kiss_modem.conf"
+        west build -b rak4631 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/forwarder.conf;boards/nrf52840/rak4631/rak13300.conf"
 
     - name: ccache stats
       if: always()

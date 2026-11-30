@@ -366,3 +366,54 @@ TEST(dispatch_lbt_ceiling, "UNIT-DISPATCH-027", "cad.ceiling sends without LBT o
     CHECK(g.radio.no_lbt == 0 && g.radio.sent.empty());
     g.radio.accept = true; g.clock.now = 5100; g.dispatcher.loop(); g.complete();
 }
+namespace {
+// Hands every retransmit to a peer Dispatcher, as the forwarder role does.
+struct HandoffDispatcher : test_support::Dispatcher {
+    mesh::Dispatcher* peer = nullptr;
+    using test_support::Dispatcher::Dispatcher;
+    void queueRetransmit(mesh::Packet* pkt, uint8_t priority, uint32_t delay_millis) override {
+        static_cast<HandoffDispatcher*>(peer)->acceptHandoff(pkt, priority, delay_millis);
+    }
+    void acceptHandoff(mesh::Packet* pkt, uint8_t priority, uint32_t delay_millis) {
+        mesh::Dispatcher::queueRetransmit(pkt, priority, delay_millis);
+    }
+};
+}
+TEST(dispatch_retransmit_handoff, "UNIT-DISPATCH-028", "A retransmit handed to a peer Dispatcher goes out on the peer radio only") {
+    Clock clock; Radio ra, rb;
+    StaticPoolPacketManager pa, pb;
+    HandoffDispatcher a(ra, clock, pa), b(rb, clock, pb);
+    a.peer = &b; b.peer = &a;
+    { auto p = pa.allocNew(); pa.free(p); }
+    a.begin(); b.begin();
+    a.action = ACTION_RETRANSMIT_DELAYED(1, 30);
+    ra.incoming.push_back({0x09, 0x00, 0xAA});  // flood TXT_MSG, no path
+    a.loop();
+    CHECK(a.received.size() == 1 && pa.getOutboundTotal() == 0 && pb.getOutboundTotal() == 1);
+    CHECK(b.wakes == std::vector<uint32_t>({30}) && a.wakes.empty());
+    clock.now += 30; a.loop(); b.loop();
+    CHECK(ra.attempts == 0 && rb.sent == std::vector<std::vector<uint8_t>>({{0x09, 0x00, 0xAA}}));
+    rb.completion = true; b.loop();
+    CHECK(pa.getFreeCount() == 32);
+}
+namespace {
+struct PeerHoldDispatcher : test_support::Dispatcher {
+    bool peer_receiving = false;
+    using test_support::Dispatcher::Dispatcher;
+    bool holdTxForOtherRadio(uint32_t) override { return peer_receiving; }
+};
+}
+TEST(dispatch_peer_hold, "UNIT-DISPATCH-029", "A hold for another radio defers TX without counting toward RX-stuck recovery") {
+    Clock clock; Radio radio; StaticPoolPacketManager pool;
+    PeerHoldDispatcher d(radio, clock, pool);
+    { auto p = pool.allocNew(); pool.free(p); }
+    d.begin(); d.peer_receiving = true;
+    auto p = d.obtainNewPacket(); p->header = ROUTE_TYPE_FLOOD | (PAYLOAD_TYPE_TXT_MSG << 2); p->payload_len = 1;
+    d.sendPacket(p, 1);
+    for (int i = 0; i < 100; i++) { clock.now += 100; d.loop(); }   // 10 s, past the stuck duration
+    CHECK(radio.attempts == 0 && radio.recoveries == 0);
+    CHECK((d.getErrFlags() & ERR_EVENT_CAD_TIMEOUT) == 0 && pool.getOutboundTotal() == 1);
+    d.peer_receiving = false; clock.now += 100; d.loop();
+    CHECK(radio.attempts == 1);
+    radio.completion = true; d.loop(); CHECK(pool.getFreeCount() == 32);
+}

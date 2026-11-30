@@ -18,6 +18,10 @@ add_executable(zephcore_unit
   unit/policy_tests.cpp
   unit/filter_tests.cpp
   ${PRODUCTION}/helpers/FwdFilter.cpp
+  unit/forwarder_rules_tests.cpp
+  ${PRODUCTION}/helpers/ForwarderRules.cpp
+  unit/forwarder_policy_tests.cpp
+  ${PRODUCTION}/helpers/ForwarderPolicy.cpp
   unit/twin_guard_tests.cpp
   ${PRODUCTION}/helpers/TwinGuard.cpp
   unit/pool_tests.cpp

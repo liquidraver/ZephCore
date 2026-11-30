@@ -54,7 +54,7 @@ zephcore/
 │   ├── Identity.cpp        # Ed25519 key management, ECDH shared secrets
 │   ├── Utils.cpp           # AES-ECB encrypt, HMAC-SHA256, MAC
 │   ├── ContentionTracker.cpp        # Adaptive contention window (EMA, backoff)
-│   ├── StaticPoolPacketManager.cpp  # Fixed-size packet pool (32 slots)
+│   ├── StaticPoolPacketManager.cpp  # Fixed-size packet pool (CONFIG_ZEPHCORE_PACKET_POOL_SIZE, 32 default)
 │   ├── main_companion.cpp  # Companion mode entry point + event loop
 │   ├── main_repeater.cpp   # Repeater entry point: its mesh object + ServerRole
 │   ├── main_room_server.cpp # Room server entry point: its mesh object + ServerRole
@@ -193,7 +193,7 @@ zephcore/
 
 ### 4.1 Packet Lifecycle
 
-1. **Allocation**: `StaticPoolPacketManager::allocNew()` — fixed pool of 32 `Packet` objects (no heap)
+1. **Allocation**: `StaticPoolPacketManager::allocNew()` — fixed pool of `Packet` objects (no heap; 32, or 48 on the forwarder), shared by every manager; each manager (one per Dispatcher) owns its send queue
 2. **Creation**: `Mesh::createDatagram()`, `createAdvert()`, `createAck()`, etc.
 3. **Queuing**: `Dispatcher::sendPacket()` → `PacketManager::queueOutbound()` with priority + scheduled time
 4. **Transmission**: `Dispatcher::checkSend()` → CAD check → serialize → `radio->startSendRaw()`. Due packets go
@@ -243,7 +243,7 @@ Path_len byte:
 
 **Deduplication**: `SimpleMeshTables` maintains a circular buffer of 160 packet hashes (8 bytes each, SHA-256 truncated); ACKs are deduped through the same packet-hash path. `wasSeen()` is a pure query; call sites insert explicitly via `markSeen()` to prevent duplicate processing and retransmission.
 
-**Twin guard** (repeater, `twin.guard`, default on; ADR 0014): the LoRa payload CRC lets some errors in the last two payload bytes through, and a changed payload is a new hash, so a damaged copy would be flooded again. `helpers/TwinGuard` keeps the last 16 forwarded flood payloads; `RepeaterMesh::allowPacketForward()` does not forward an encrypted-type flood (REQ, RESPONSE, TXT_MSG, GRP_TXT, GRP_DATA, ANON_REQ, PATH) that has the same type and length as one forwarded in the last 60 s, differs from it in 1-24 bits, and whose forwarded version was received at least twice on paths without this node (counted in `filterRecvFloodPacket()`, before the duplicate table). The twin is still marked seen and handled locally. About 3 KB of RAM, repeater builds only. `get twin.guard` counts refusals; packet-logging builds print a `TWIN` line for each.
+**Twin guard** (repeater and forwarder, `twin.guard`, default on; ADR 0014): the LoRa payload CRC lets some errors in the last two payload bytes through, and a changed payload is a new hash, so a damaged copy would be flooded again. `helpers/TwinGuard` keeps the last 16 forwarded flood payloads; `RepeaterMesh::allowPacketForward()` does not forward an encrypted-type flood (REQ, RESPONSE, TXT_MSG, GRP_TXT, GRP_DATA, ANON_REQ, PATH) that has the same type and length as one forwarded in the last 60 s, differs from it in 1-24 bits, and whose forwarded version was received at least twice on paths without this node (counted in `filterRecvFloodPacket()`, before the duplicate table). The twin is still marked seen and handled locally. About 3 KB of RAM, repeater and forwarder builds only; it lives in `RepeaterShared`, so a forwarder's two sides share one guard and one count. `get twin.guard` counts refusals; packet-logging builds print a `TWIN` line for each.
 
 ### 4.5 Dispatcher Scheduling
 
@@ -318,7 +318,7 @@ Companions spread their originated floods with `getInitialFloodJitter()`, a fixe
 
 ### 4.8 Encryption
 
-- **Peer-to-peer**: ECDH shared secret (Curve25519) → AES-128-ECB encrypt → 2-byte HMAC-SHA256 MAC. A PATH, REQ, RESPONSE or TXT_MSG addressed to this node that no peer with its source hash accepts counts against that hash; after 4 in a 5-minute window, datagrams with that source hash are not decrypted until the window ends (they are forwarded as if not ours). Every role (`MacFailThrottle`, `Mesh::onRecvPacket`)
+- **Peer-to-peer**: ECDH shared secret (Curve25519) → AES-128-ECB encrypt → 2-byte HMAC-SHA256 MAC. A PATH, REQ, RESPONSE or TXT_MSG addressed to this node that no peer with its source hash accepts counts against that hash; after 4 in a 5-minute window, datagrams with that source hash are not decrypted until the window ends (they are forwarded as if not ours). Every role (`MacFailThrottle`, `Mesh::onRecvPacket`); a forwarder's two sides spend one budget (`Mesh::macFails()`, side a's)
 - **Group channels**: SHA-256 of channel name → AES key
 - **Advertisements**: Ed25519 signature over (pubkey + timestamp + app_data). `Identity::verify` refuses public keys of small order (order 1, 2, 4 or 8, the all-zero key among them): Monocypher's cofactored check would otherwise accept an all-zero signature under them for any message. Such keys also give an all-zero ECDH secret, so they are refused as peers: an ANON_REQ from one is dropped like a bad MAC, and the companion's add/update-contact and anon-request commands, `setperm` and the KISS key exchange reject them (`Identity::isSmallOrder`)
 - **ACKs**: SHA-256(shared_secret + packet_hash) truncated to 4 bytes
@@ -801,9 +801,34 @@ Autonomous operation features:
 - **Region filtering**: `RegionMap` with transport key matching per flood packet. Un-scoped floods (`mesh::isUnscopedFlood()`: plain floods, and transport floods with code 0 as upstream 1.18.0) go to the wildcard `*`, whose deny-flood flag and `flood.max.unscoped` apply to both, as upstream since `bd882a2a` (LLD 02 sections 16-17)
 - **Rate limiting**: 4 requests per 120s (discovery), 4 per 180s (anonymous), 4 failed logins per 180s: after the fourth no password is checked, the right one included, until the window ends (`RateLimiter::blocked()`). An empty stored admin password matches no login
 - **Node discovery**: answers discovery requests only while forwarding is on. With `advert.interval` and `flood.advert.interval` both `0` the node is hidden and does not answer, as upstream (`isHiddenNode()`); the request still counts against the discovery rate limit
-- **Neighbor tracking**: RSSI/SNR/name/timestamp table (`CONFIG_ZEPHCORE_MAX_NEIGHBOURS`, default 50 slots)
+- **Neighbor tracking**: RSSI/SNR/name/timestamp table (`CONFIG_ZEPHCORE_MAX_NEIGHBOURS`, default 50 slots), with the radio each entry was heard on (always side a outside the forwarder)
+- **Node state**: ACL, regions, transport keys, `FwdFilter`, time sync and neighbours live in a `RepeaterShared` that the role passes in, with the packet manager; the forwarder's two sides share one
 - **Temporary radio params**: `tempradio` command applies freq/bw/sf/cr via `LoRaRadio::setRadioOverride()` (does not mutate `_prefs`); auto-revert timer calls `clearRadioOverride()` to fall back to saved prefs
 - **WiFi+MQTT uplink** (ESP32, `CONFIG_ZEPHCORE_REPEATER_UPLINK`): `RepeaterUplink.cpp` reports packets observer-style while still repeating; configured via `set uplink.*` CLI
+
+### 6.3.1 ForwarderMesh
+
+Two radios, one node (ADR 0015). `app/ForwarderMesh.cpp` builds two `ForwarderSide`s, each a `RepeaterMesh` on its
+own `LoRaRadio` (`lora0` = side a, `lora1` = side b) with its own `StaticPoolPacketManager` send queue, sharing one
+`RepeaterShared` (ACL, regions, transport keys, `FwdFilter`, twin guard, failed-login limiter, time sync, neighbours) and side a's failed-datagram budget and one `SimpleMeshTables`.
+`main_forwarder.cpp` hands `server_main_common.cpp` a `ServerRole` with `mesh_b`/`prefs_b` set, so the server loop
+runs both sides' `loop()` and maintenance, with one TX-drain wake per side.
+
+- **Forward only**: `queueRetransmit()` and `routeDirectRecvAcks()` hand the packet to the other side, which draws
+  the delay from its own LBT window and tracks the retransmit in its own `ContentionTracker`. Nothing is
+  retransmitted on the arrival radio.
+- **Crossing check**: `RepeaterMesh::allowPacketForward()`, which asks the role's `roleAllowsForward()` after its
+  checks and before it records anything (request limit, twin guard), so a packet the forwarder refuses leaves no
+  trace. The forwarder's answer is the direct-next-hop neighbour check (`forwarder::isDirectCollision()`), then
+  `ForwarderRules` (`helpers/ForwarderRules.cpp`). Both decisions and the hold bound are host tested.
+- **Cross-radio hold**: `holdTxForOtherRadio()` defers a side's TX while the other radio reports a packet in
+  progress (`LoRaRadio::isReceivingPacket()`), for at most one maximum-length packet's airtime (`forwarder::holdForOtherRadio()`).
+- **Prefs**: side b in `prefs_b.json`; `forwarder::copySharedPrefs()` keeps the shared fields equal on every save, and again at boot from side a, whose file is written first.
+- **CLI**: `forwarder::routeCliLine()` sends a line to a side by its `.a`/`.b`/`.peer` suffix before
+  `RepeaterMesh::handleCommand()` runs it; `fwd ...` is handled by the node.
+
+Build with `boards/common/forwarder.conf` plus a conf that adds `lora1` (rak4631: `rak13300.conf`). User view:
+`docs/FORWARDER.md`.
 
 ### 6.4 RoomServerMesh
 

@@ -64,6 +64,7 @@ the [supported boards list](docs/supported_boards.md).
 | **Companion** | Your personal node: contacts, channels, offline message queue | MeshCore app over BLE or USB (WiFi on some ESP32 boards) |
 | **Repeater** | Relays packets for everyone else | [Text CLI](docs/CLI_commands.md) over USB, or remote admin over the mesh |
 | **Room server** | A shared message board that keeps posts for clients who were away | Same CLI as the repeater; users log in from the app |
+| **Forwarder** | One node on two radios that joins two networks with different radio settings, by rules you set; never repeats ([FORWARDER.md](docs/FORWARDER.md)) | Same CLI as the repeater, with per-radio suffixes |
 | **Observer** | Listens only and publishes what it hears to MQTT over WiFi (ESP32) | [Its own small CLI](docs/CLI_commands.md#observer-zephcore-only) over USB |
 | **KISS modem** | Raw LoRa packets for a host program (KISS TNC, as upstream's `kiss_modem`) | [KISS protocol](docs/kiss_modem_protocol.md) over USB |
 
@@ -175,6 +176,7 @@ ZephCore is a plain west workspace application, and it tries to be a well-behave
 | [BUILDING.md](docs/BUILDING.md) | Every build variant, platform notes, Kconfig options |
 | [CLI_commands.md](docs/CLI_commands.md) | Every CLI command |
 | [OFFGRID.md](docs/OFFGRID.md) | Off-grid mode: a companion that relays, and the frequencies it runs on |
+| [FORWARDER.md](docs/FORWARDER.md) | The forwarder role: two radios, one node, and the `fwd` rules |
 | [supported_boards.md](docs/supported_boards.md) | Boards and build strings |
 | [LINUX_NATIVE.md](docs/LINUX_NATIVE.md) | Running on a Pi or Femtofox |
 | [releasenotes/](releasenotes/) | What changed in each release |

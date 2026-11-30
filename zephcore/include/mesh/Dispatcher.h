@@ -292,6 +292,14 @@ protected:
   // RX-busy hold, where nothing has been dequeued yet.
   virtual void logTxAttempt(const Packet* pkt, const char* outcome, uint32_t retry_ms) { }
   void stampQueued(Packet* pkt, uint32_t delay_ms);  // ZEPHCORE: LBT logging
+  // ZEPHCORE: where a received packet goes when onRecvPacket() returns
+  // ACTION_RETRANSMIT*: this Dispatcher's own send queue. The forwarder role
+  // overrides it to hand the packet to the other radio's Dispatcher.
+  virtual void queueRetransmit(Packet* pkt, uint8_t priority, uint32_t delay_millis);
+  // ZEPHCORE: true while another radio on this node is receiving a packet and
+  // this one should not transmit over it (forwarder role); checked before the
+  // own-radio RX gate, so it never counts toward the stuck-radio recovery.
+  virtual bool holdTxForOtherRadio(uint32_t /*now*/) { return false; }
   void notifyTxQueued(uint32_t delay_ms) {
     if (_tx_queued_cb) _tx_queued_cb(delay_ms, _tx_queued_user_data);
   }

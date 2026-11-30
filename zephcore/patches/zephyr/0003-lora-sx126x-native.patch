@@ -17,7 +17,9 @@ primitives the mesh dispatcher is built on.  Upstream main has since grown its
 own async RX, duty cycle and CAD; how the two now relate is in "Rebased onto
 Zephyr main" below.  On top of upstream:
 
-  * DIO1 handling moved off the ISR onto a work queue.
+  * DIO1 handling moved off the ISR onto a work queue, one per instance with
+    its own stack, defined with the instance and passed in sx126x_hal_config
+    (a node can carry two radios).
 
   * RX duty cycle -- sx126x_lora_recv_duty_cycle_async(), filling the
     .recv_duty_cycle_async slot of the lora.h 0.9.0 API, with Rx-gain retention
@@ -800,7 +802,7 @@ Regenerate with:
 appended to this preamble.
 
 diff --git a/drivers/lora/native/sx126x/sx126x.c b/drivers/lora/native/sx126x/sx126x.c
-index 289d19ec4ee..fa6edefe386 100644
+index 289d19ec4ee..15365ce2d3e 100644
 --- a/drivers/lora/native/sx126x/sx126x.c
 +++ b/drivers/lora/native/sx126x/sx126x.c
 @@ -6,15 +6,54 @@
@@ -819,10 +821,10 @@ index 289d19ec4ee..fa6edefe386 100644
  #include <zephyr/logging/log.h>
  LOG_MODULE_REGISTER(sx126x, CONFIG_LORA_LOG_LEVEL);
  
-+/* Dedicated DIO1 work queue -- keeps LoRa interrupt processing off the
-+ * system work queue so USB/BLE/timer work items cannot delay packet RX. */
++/* Dedicated DIO1 work queue per instance -- keeps LoRa interrupt processing
++ * off the system work queue so USB/BLE/timer work items cannot delay packet
++ * RX.  Its stack is defined with the instance (sx126x_hal_config). */
 +#define SX126X_DIO1_WQ_STACK_SIZE 2560
-+K_THREAD_STACK_DEFINE(sx126x_dio1_wq_stack, SX126X_DIO1_WQ_STACK_SIZE);
 +
 +/* PA ramp time handed to SetTxParams at every site that programs TX power.
 + *
@@ -3811,14 +3813,22 @@ index 289d19ec4ee..fa6edefe386 100644
 +	data->dc_watchdog_strikes = 0;
 +
 +	/* Start dedicated DIO1 work queue */
-+	k_work_queue_start(&data->dio1_wq, sx126x_dio1_wq_stack,
-+			   K_THREAD_STACK_SIZEOF(sx126x_dio1_wq_stack),
++	k_work_queue_start(&data->dio1_wq, config->dio1_wq_stack,
++			   SX126X_DIO1_WQ_STACK_SIZE,
 +			   CONFIG_SYSTEM_WORKQUEUE_PRIORITY,
 +			   &(const struct k_work_queue_config){ .name = "sx126x_dio1" });
  
  	/* Initialize HAL */
  	ret = sx126x_hal_init(dev);
-@@ -1751,6 +3806,7 @@ static int sx126x_init(const struct device *dev)
+@@ -1741,6 +3796,7 @@ static int sx126x_init(const struct device *dev)
+ 
+ #define SX126X_INIT(node_id, variant_in)							\
+ 	static struct sx126x_data sx126x_data_##node_id;					\
++	K_THREAD_STACK_DEFINE(sx126x_dio1_wq_stack_##node_id, SX126X_DIO1_WQ_STACK_SIZE);	\
+ 												\
+ 	static const struct sx126x_hal_config sx126x_config_##node_id = {			\
+ 		.spi = SPI_DT_SPEC_GET(node_id, SPI_WORD_SET(8) | SPI_TRANSFER_MSB),		\
+@@ -1751,6 +3807,7 @@ static int sx126x_init(const struct device *dev)
  		.antenna_enable = GPIO_DT_SPEC_GET_OR(node_id, antenna_enable_gpios, {0}),	\
  		.tx_enable = GPIO_DT_SPEC_GET_OR(node_id, tx_enable_gpios, {0}),		\
  		.rx_enable = GPIO_DT_SPEC_GET_OR(node_id, rx_enable_gpios, {0}),		\
@@ -3826,7 +3836,24 @@ index 289d19ec4ee..fa6edefe386 100644
  		.dio2_tx_enable = DT_PROP(node_id, dio2_tx_enable),				\
  		.dio3_tcxo_enable = DT_NODE_HAS_PROP(node_id, dio3_tcxo_voltage),		\
  		.dio3_tcxo_voltage = DT_PROP_OR(node_id, dio3_tcxo_voltage, 0),			\
-@@ -1800,6 +3856,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
+@@ -1758,6 +3815,7 @@ static int sx126x_init(const struct device *dev)
+ 		.rx_boosted = DT_PROP(node_id, rx_boosted),					\
+ 		.regulator_ldo = DT_PROP(node_id, regulator_ldo),				\
+ 		.force_ldro = DT_PROP(node_id, force_ldro),					\
++		.dio1_wq_stack = sx126x_dio1_wq_stack_##node_id,				\
+ 	};											\
+ 												\
+ 	PM_DEVICE_DT_DEFINE(node_id, sx126x_pm_action);						\
+@@ -1785,6 +3843,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
+ 
+ #define SX126X_STM32WL_INIT(inst)						\
+ 	static struct sx126x_data sx126x_stm32wl_data_##inst;			\
++	K_THREAD_STACK_DEFINE(sx126x_stm32wl_dio1_wq_stack_##inst,		\
++			      SX126X_DIO1_WQ_STACK_SIZE);			\
+ 										\
+ 	static const struct sx126x_hal_config sx126x_stm32wl_config_##inst = {	\
+ 		.spi = SPI_DT_SPEC_INST_GET(inst,				\
+@@ -1800,6 +3860,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
  						      {0}),			\
  		.rx_enable = GPIO_DT_SPEC_INST_GET_OR(inst, rx_enable_gpios,	\
  						      {0}),			\
@@ -3835,6 +3862,14 @@ index 289d19ec4ee..fa6edefe386 100644
  		.dio2_tx_enable = DT_INST_PROP(inst, dio2_tx_enable),		\
  		.dio3_tcxo_enable = DT_INST_NODE_HAS_PROP(inst, dio3_tcxo_voltage), \
  		.dio3_tcxo_voltage = DT_INST_PROP_OR(inst, dio3_tcxo_voltage, 0), \
+@@ -1808,6 +3870,7 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
+ 		.rx_boosted = DT_INST_PROP(inst, rx_boosted),			\
+ 		.regulator_ldo = DT_INST_PROP(inst, regulator_ldo),		\
+ 		.force_ldro = DT_INST_PROP(inst, force_ldro),			\
++		.dio1_wq_stack = sx126x_stm32wl_dio1_wq_stack_##inst,		\
+ 	};									\
+ 										\
+ 	PM_DEVICE_DT_INST_DEFINE(inst, sx126x_pm_action);			\
 diff --git a/drivers/lora/native/sx126x/sx126x.h b/drivers/lora/native/sx126x/sx126x.h
 index 07c50f0044d..a2c2073e23c 100644
 --- a/drivers/lora/native/sx126x/sx126x.h
@@ -4081,7 +4116,7 @@ index 87d9412e6a8..ff273392670 100644
  
  	uint8_t buf[2] = { (uint8_t)tx_power, ramp_time };
 diff --git a/drivers/lora/native/sx126x/sx126x_hal.h b/drivers/lora/native/sx126x/sx126x_hal.h
-index 93239087373..3388db4e8e8 100644
+index 93239087373..833ad2066d0 100644
 --- a/drivers/lora/native/sx126x/sx126x_hal.h
 +++ b/drivers/lora/native/sx126x/sx126x_hal.h
 @@ -39,6 +39,10 @@ struct sx126x_hal_config {
@@ -4095,6 +4130,14 @@ index 93239087373..3388db4e8e8 100644
  	uint16_t tcxo_startup_delay_ms;
  	uint8_t dio3_tcxo_voltage;
  	bool dio2_tx_enable;
+@@ -46,6 +50,7 @@ struct sx126x_hal_config {
+ 	bool rx_boosted;
+ 	bool regulator_ldo;
+ 	bool force_ldro;
++	k_thread_stack_t *dio1_wq_stack;	/* one per instance: a node can carry two radios */
+ };
+ 
+ struct sx126x_hal_data {
 diff --git a/drivers/lora/native/sx126x/sx126x_hal_common.c b/drivers/lora/native/sx126x/sx126x_hal_common.c
 index 19c71594193..5f7eece3930 100644
 --- a/drivers/lora/native/sx126x/sx126x_hal_common.c

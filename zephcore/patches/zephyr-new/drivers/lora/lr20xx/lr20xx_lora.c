@@ -37,7 +37,6 @@ LOG_MODULE_REGISTER(lr20xx_lora, CONFIG_LORA_LOG_LEVEL);
  * work queue.  4 KB (siblings use 2560): lr20xx_hardware_reset() runs from this
  * handler and carries the PRAM load, which they have no equivalent of. */
 #define LR20XX_DIO1_WQ_STACK_SIZE 4096
-K_THREAD_STACK_DEFINE(lr20xx_dio1_wq_stack, LR20XX_DIO1_WQ_STACK_SIZE);
 
 /* Hardware limit on concurrent LoRa side detectors (ConfigureSideDetectors
  * takes n in [0:3]). */
@@ -70,6 +69,7 @@ struct lr20xx_config {
 	uint8_t rfswitch_rx_hf;
 	uint8_t rfswitch_tx;
 	uint8_t rfswitch_tx_hp;
+	k_thread_stack_t *dio1_wq_stack;  /* one per instance: a node can carry two radios */
 };
 
 struct lr20xx_data {
@@ -3448,8 +3448,8 @@ static int lr20xx_lora_init(const struct device *dev)
 	k_sem_init(&data->cad_sem, 0, 1);
 	k_work_init(&data->dio1_work, lr20xx_dio1_work_handler);
 
-	k_work_queue_start(&data->dio1_wq, lr20xx_dio1_wq_stack,
-			   K_THREAD_STACK_SIZEOF(lr20xx_dio1_wq_stack),
+	k_work_queue_start(&data->dio1_wq, cfg->dio1_wq_stack,
+			   LR20XX_DIO1_WQ_STACK_SIZE,
 			   K_PRIO_COOP(7),
 			   &(const struct k_work_queue_config){ .name = "lr20xx_dio1" });
 
@@ -3500,6 +3500,8 @@ static DEVICE_API(lora, lr20xx_lora_api) = {
 };
 
 #define LR20XX_INIT(n)                                                       \
+	K_THREAD_STACK_DEFINE(lr20xx_dio1_wq_stack_##n,                      \
+			      LR20XX_DIO1_WQ_STACK_SIZE);                    \
 	static const struct lr20xx_config lr20xx_config_##n = {              \
 		.bus = SPI_DT_SPEC_INST_GET(n,                               \
 			SPI_WORD_SET(8) | SPI_OP_MODE_CONTROLLER |           \
@@ -3528,6 +3530,7 @@ static DEVICE_API(lora, lr20xx_lora_api) = {
 				    DT_INST_PROP_OR(n, rfsw_rx, 0)),    \
 		.rfswitch_tx      = DT_INST_PROP_OR(n, rfsw_tx, 0),     \
 		.rfswitch_tx_hp   = DT_INST_PROP_OR(n, rfsw_tx_hp, 0),  \
+		.dio1_wq_stack    = lr20xx_dio1_wq_stack_##n,                \
 	};                                                                   \
 	static struct lr20xx_data lr20xx_data_##n;                           \
 	DEVICE_DT_INST_DEFINE(n, lr20xx_lora_init, NULL,                     \

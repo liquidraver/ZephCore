@@ -78,6 +78,9 @@ public:
 	int getNoiseFloor() const override;
 	void triggerNoiseFloorCalibrate(int threshold) override;
 	bool isReceiving() override;
+	/* A preamble or header is in progress (the driver's signal only, no
+	 * channel-energy test): what another radio on the node holds for. */
+	bool isReceivingPacket();
 	void recoverRxState() override;
 
 	/* Extended API */
