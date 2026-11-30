@@ -5,6 +5,7 @@ The text CLI of every ZephCore role. Commands are sent over USB serial (CDC-ACM)
 | Role | Which commands apply |
 |------|----------------------|
 | **Repeater** | Every section except Room Server, the two Companion sections and Observer |
+| **Forwarder** | The repeater's CLI, with per-radio suffixes and `fwd` — see [Forwarder](#forwarder-zephcore-only-config_zephcore_role_forwarder) |
 | **Room server** | Shares the repeater's CLI — the common commands (radio, region, password, advert, gps, etc.) plus `setperm` / `get acl` — and adds `room.post` |
 | **Companion** | The common commands (`helpers/CommonCLI.cpp`) from USB or the app's CLI, plus Companion BLE, Companion WiFi and Companion Extras. The repeater's and room server's own commands (`setperm`, `get acl`, `discover.neighbors`, `uplink.*`, `room.post`) are not there. Over the mesh, a contact with remote CLI permission reaches only the commands upstream's companion has |
 | **Observer** | Its own small CLI, USB only — see [Observer](#observer-zephcore-only). No other section applies |
@@ -15,6 +16,7 @@ The text CLI of every ZephCore role. Commands are sent over USB serial (CDC-ACM)
 - `helpers/CommonCLI.cpp` `handleRegionCmd()` — the `region` sub-CLI (as upstream); the `region load` line reader stays in each role
 - `app/RepeaterUplink.cpp` — `get`/`set uplink.*` (ESP32 uplink builds only)
 - `app/RoomServerMesh.cpp` — room-server-specific commands (`room.post`)
+- `app/ForwarderMesh.cpp`, `helpers/ForwarderPolicy.cpp`, `helpers/ForwarderRules.cpp` — the forwarder's side routing and `fwd`
 - `src/main_companion.cpp`, `app/PowerPolicy.cpp`, `app/CompanionWifi.cpp` — companion-only commands (`v.*`, `autoshutdown`, `help`, `wifi.*`)
 - `app/ObserverMesh.cpp` `handleCLI()`, `app/main_observer.cpp` — the observer's CLI and its `help` banner
 
@@ -244,6 +246,75 @@ As upstream, the one setting is `gps` (`0`/`1`), listed only on a board with a G
 
 ---
 
+## Forwarder (ZephCore only; `CONFIG_ZEPHCORE_ROLE_FORWARDER`)
+
+The forwarder is one node on two radios: side `a` is the `lora0` radio, side `b` the `lora1` radio (fixed to the
+hardware; renaming a side does not change it). It takes the repeater's whole CLI. Each radio has its own copy of the
+keys below; everything else is the node's and is the same on both sides (ADR 0015). How it works, setup and
+rule examples: [FORWARDER.md](FORWARDER.md).
+
+**Per-radio keys** (`get`/`set`): `name`, `radio`, `freq`, `tx`, `af`, `dutycycle`, `rxdelay`, `txdelay`,
+`direct.txdelay`, `int.thresh`, `agc.reset.interval`, `cad.auto`, `cad.busycap`, `cad.ceiling`, `cad.offset`,
+`cad.reset`, `cad.stats`, `probe.interval`, `lbt.cadsym`, `lbt.stats`, `freqerr`, `dc.restarts`, `extra.sf`, `radio.rxgain`,
+`radio.fem.rxgain`, `rxduty`, `advert.interval`, `flood.advert.interval`, `path.hash.mode`.
+**Per-radio commands**: `tempradio`, `advert`, `advert.zerohop`, `stats-radio`, `stats-packets`,
+`discover.neighbors`.
+
+| Where the line comes from | Per-radio key without suffix | `.peer` suffix | `.a` / `.b` suffix |
+|---|---|---|---|
+| Remote admin over LoRa | the side you are logged in through | the other side | that side |
+| USB serial | refused: `Err - <key> is per radio, use <key>.a or <key>.b` | refused | that side |
+
+The suffix goes on the key or command word: `set freq.b 869.432`, `get name.peer`, `set radio.a 869.618,62.5,8,5`,
+`tempradio.b 869.4,62.5,7,5,10`, `advert.zerohop.b`, `stats-radio.a`. A shared key with a suffix is refused
+(`Err - <key> is shared by both radios, no suffix`). Over serial, `advert` and `advert.zerohop` without a suffix
+send from both radios, and `clear stats` always clears both; the reply then has an `a:` and a `b:` line.
+`neighbors` lists both radios' neighbours, each line ending in `:a` or `:b`. `get role` answers `forwarder`.
+
+### `fwd` — what crosses between the radios
+
+Rules are checked after the repeater's own forwarding checks (hop limits, regions, `loop.detect`, `filter`), only
+for packets that would cross. First match wins; with no match the default applies. A new forwarder has no rules and
+`default deny`: nothing crosses until rules are added. Rules persist in `/lfs/repeater/fwd`.
+
+| Command | Description |
+|---------|-------------|
+| `fwd` / `fwd list [n]` | The rules, numbered, from rule `n` on (for replies too long for one radio packet), and the default |
+| `fwd add <dir> <allow\|deny> [field ...]` | Append a rule. `<dir>` is `a>b`, `b>a` or `both` |
+| `fwd ins <n> <dir> <allow\|deny> [field ...]` | Insert a rule at position `n` |
+| `fwd del <n>` | Delete rule `n` |
+| `fwd default allow\|deny` | What a packet no rule matches gets |
+| `fwd clear` | Delete every rule; the default stays |
+| `fwd stats [n]` | Packets carried each way (`a>b:`, `b>a:`, counted when queued on the far radio), then how often each rule and the default decided, since boot |
+| `fwd help` | Syntax summary |
+
+Fields (all given must match):
+
+| Field | Matches |
+|---|---|
+| `route=` | `flood` (both kinds), `uflood` (un-scoped), `tflood` (region-scoped transport flood), `direct`; a comma list |
+| `type=` | payload type: `req`, `resp`, `txt`, `ack`, `advert`, `grp_txt`, `grp_data`, `anon_req`, `path`, `trace`, `multipart`, `control`, `raw`; a comma list |
+| `region=` | the packet's transport code is the region's. `#name`, or a bare name, is the public hashtag region; `$name` is a private region from the region map |
+| `channel=` | a `grp_txt`/`grp_data` packet that verifies with the channel: `#name` (hashtag channel) or the 32-hex-char key. The hash byte and the MAC must both match |
+| `hops<=` | the hop count as received, 0–63 |
+
+A direct packet only reaches the rules when the forwarder is its next hop, and not when the hop after the forwarder is
+a neighbour heard only on the radio it arrived on, so `fwd add both allow route=direct` carries replies and paths without
+carrying another node's direct traffic. A region-scoped flood reaches the rules only if its region is in the region
+map with floods allowed (`region put`), as on a repeater. The filter of a meshcore-forwarder that carries all direct
+traffic and floods of region `#cs` or channels `#cs`/`#hamradio`:
+
+```
+region put #cs
+region save
+fwd add both allow route=direct
+fwd add both allow region=#cs
+fwd add both allow type=grp_txt channel=#cs
+fwd add both allow type=grp_txt channel=#hamradio
+```
+
+---
+
 ## Repeater Uplink (ZephCore only; ESP32 + `CONFIG_ZEPHCORE_REPEATER_UPLINK`)
 
 These commands configure observer-style WiFi+MQTT packet reporting from repeater role.
@@ -395,7 +466,7 @@ The observer role (ESP32, `boards/common/observer.conf`) has its own CLI and, ap
 | `get multi.acks` | Extra ACK transmit count (`0` or `1`) |
 | `get path.hash.mode` | Path hashing algorithm: `0`, `1`, or `2` |
 | `get loop.detect` | Loop detection level: `off`, `minimal`, `moderate`, or `strict` |
-| `get twin.guard` | *(ZephCore only, repeater)* Twin guard state and the damaged flood copies it has not forwarded since boot or `clear stats`: `> on, 123 refused`. Room servers and companions answer `unknown config` |
+| `get twin.guard` | *(ZephCore only, repeater and forwarder)* Twin guard state and the damaged flood copies it has not forwarded since boot or `clear stats`: `> on, 123 refused`. Room servers and companions answer `unknown config` |
 | `get radio.rxgain` | RX gain boost: `on` or `off` |
 | `get radio.fem.rxgain` | External FEM's LNA in the RX path: `on` (through the LNA) or `off` (bypassed). Default `on` |
 | `get rxduty` | *(ZephCore only)* RX duty cycle mode: `0` or `1` |
@@ -482,7 +553,7 @@ four radio parameters together, since they are one interop-critical set.
 | `set multi.acks <0\|1>` | | Enable extra ACK transmits |
 | `set path.hash.mode <mode>` | 0, 1, or 2 | Path hashing algorithm |
 | `set loop.detect <mode>` | `off`, `minimal`, `moderate`, `strict` | Loop detection sensitivity |
-| `set twin.guard <on\|off\|default>` | default **on** | *(ZephCore only, repeater)* Do not forward a damaged copy of a flood this repeater already forwarded: same type and length as a payload forwarded in the last 60 s, 1-24 bits different, and that payload heard at least twice from other repeaters. The LoRa CRC lets some errors in a packet's last two bytes through, and each such copy would otherwise flood the whole mesh as a new packet. Encrypted packet types only (messages, channel messages, requests, responses, logins, path returns). Applies at once; saved in `prefs.json` |
+| `set twin.guard <on\|off\|default>` | default **on** | *(ZephCore only, repeater and forwarder)* Do not forward a damaged copy of a flood this repeater already forwarded: same type and length as a payload forwarded in the last 60 s, 1-24 bits different, and that payload heard at least twice from other repeaters. The LoRa CRC lets some errors in a packet's last two bytes through, and each such copy would otherwise flood the whole mesh as a new packet. Encrypted packet types only (messages, channel messages, requests, responses, logins, path returns). Applies at once; saved in `prefs.json` |
 | `set radio.rxgain <0\|1\|on\|off>` | | RX gain boost, applied live. Replies `Error: unsupported` on radios without RX boost (SX127x); the pref is still saved. |
 | `set radio.fem.rxgain <0\|1\|on\|off>` | default **1** | Routes receive through the external FEM's LNA (`1`) or around it via the FEM's bypass path (`0`), applied live. Sensitivity for battery life — `0` costs roughly 17 dB and saves the LNA's supply current. Transmit, and the driver's idle/sleep gating of the FEM, are unaffected either way. Supported only where the FEM's receive path is software-selectable and that select line is wired to the radio node as `lna-bypass-gpios` — today the KCT8103L boards, `heltec_t096`, `heltec_wireless_tracker_v2`, `heltec_wifi_lora32_v43` and `heltec_wifi_lora32_v4_r8`. Every other board reports `Error: unsupported`: `heltec_wifi_lora32_v4`'s GC1109 has no receive-path select (its CPS is don't-care in RX, same as MeshCore); `station_g2`, `gat562_30s`, `ikoka_nano_30dbm` and `promicro_sx1262` have only the DIO2/TXEN/RXEN transmit-receive switch; `rak3401_1watt`'s SKY66122 is enabled by a standalone always-on regulator outside the radio node; and non-SX126x radios (LR1110, LR2021, SX127x) never implement it. The pref is still saved when unsupported. **Do not expect the FEM's chip-enable to be the knob** — deasserting `antenna-enable-gpios` in RX shuts the part down and takes the through path with it (~69 dB measured on a V4.3), which is what 1.17.2 did before this moved to `lna-bypass-gpios`. |
 | `set rxduty <0\|1\|on\|off>` | | *(ZephCore only)* RX duty cycle mode *(reboot required)*. Window timing auto-sized per SF/BW/preamble from the SX126x datasheet constraints (boot log line `rxduty:` shows the result). Zero-loss guarantee assumes senders on preamble-32 firmware (current MeshCore at SF≤8); legacy preamble-16 senders are only caught ~50% worst-phase — keep off until the local mesh has converted. Presets with 16-symbol preambles (SF≥9) fall back to continuous RX automatically. |

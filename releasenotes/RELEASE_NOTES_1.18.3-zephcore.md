@@ -74,6 +74,17 @@ adverts and logins look like replays to the nodes that had heard it. A time befo
 still refused, and `clkreboot` still resets the clock at once. The app may keep showing its clock hint until the
 clock has caught up.
 
+## New role: forwarder (two radios, one node)
+
+A board with two LoRa radios can join two MeshCore networks on different radio settings, such as two neighbouring
+countries, replacing a Linux host running meshcore-forwarder with two radio boards. It **forwards, never repeats**:
+a packet heard on one radio may go out on the other, never back on its own. Both sides share the identity, logins,
+regions and neighbour list; each radio has its own settings (`set freq.a`, `set freq.b`, or `freq.peer` over remote
+admin). `fwd` rules choose what crosses by route, type, region, channel and hops; a new forwarder carries nothing
+until you add them. A repeater reflashed as a forwarder keeps its identity, logins and regions. Build with
+`boards/common/forwarder.conf` plus the second radio's conf (RAK4631 + RAK13300:
+`boards/nrf52840/rak4631/rak13300.conf`); not in the release downloads yet. See [FORWARDER.md](../docs/FORWARDER.md).
+
 ## Fixes
 
 - **A node no longer falls silent after 25 days.** If every transmit had gone out at the first try for 25 days,
