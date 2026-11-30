@@ -94,3 +94,15 @@ TEST(pool_sequence, "UNIT-POOL-004", "Seeded pool ownership conservation") {
     while (auto p = pool.getNextOutbound(0)) pool.free(p);
     CHECK(pool.getFreeCount() == 32);
 }
+TEST(pool_two_managers, "UNIT-POOL-007", "Managers share one pool but keep their own send queues") {
+    StaticPoolPacketManager a, b;
+    auto pa = a.allocNew(), pb = b.allocNew();
+    CHECK(pa != nullptr && pb != nullptr && pa != pb);
+    CHECK(a.getFreeCount() == 30 && b.getFreeCount() == 30);
+    a.queueOutbound(pa, 1, 0); b.queueOutbound(pb, 1, 0);
+    CHECK(a.getOutboundTotal() == 1 && b.getOutboundTotal() == 1);
+    CHECK(a.getNextOutbound(0) == pa && a.getNextOutbound(0) == nullptr);
+    CHECK(b.getNextOutbound(0) == pb);
+    b.free(pa); a.free(pb);  // freed by the other manager: back in the one pool
+    CHECK(a.getFreeCount() == 32 && b.getFreeCount() == 32);
+}

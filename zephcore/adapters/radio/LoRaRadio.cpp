@@ -224,16 +224,22 @@ void LoRaRadio::txWaitThreadFn(void *p1, void *p2, void *p3)
 	}
 }
 
-/* One radio per build, so one stack. */
-K_THREAD_STACK_DEFINE(lora_tx_wait_stack, TX_WAIT_THREAD_STACK_SIZE);
+/* One stack per radio: lora0, and lora1 on a two-radio node. */
+#define LORA_RADIO_COUNT (1 + DT_HAS_ALIAS(lora1))
+K_THREAD_STACK_ARRAY_DEFINE(lora_tx_wait_stacks, LORA_RADIO_COUNT, TX_WAIT_THREAD_STACK_SIZE);
+static atomic_t lora_tx_wait_next;
 
 void LoRaRadio::startTxThread()
 {
 	if (_tx_thread_running) {
 		return;
 	}
-	k_thread_create(&_tx_wait_thread, lora_tx_wait_stack,
-			K_THREAD_STACK_SIZEOF(lora_tx_wait_stack),
+	/* Started once per radio, so the n-th radio started takes stack n. */
+	atomic_val_t idx = atomic_inc(&lora_tx_wait_next);
+
+	__ASSERT(idx < LORA_RADIO_COUNT, "more LoRaRadios than lora* aliases");
+	k_thread_create(&_tx_wait_thread, lora_tx_wait_stacks[idx],
+			K_THREAD_STACK_SIZEOF(lora_tx_wait_stacks[idx]),
 			txWaitThreadFn, this, NULL, NULL,
 			TX_WAIT_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(&_tx_wait_thread, "lora_tx_wait");
@@ -1220,6 +1226,14 @@ bool LoRaRadio::isReceiving()
 		return true;
 	}
 	return isChannelActive();
+}
+
+bool LoRaRadio::isReceivingPacket()
+{
+	if (!atomic_get(&_in_recv_mode) || atomic_get(&_tx_active)) {
+		return false;
+	}
+	return hwIsReceiving();
 }
 
 /* ── Receiver hygiene ─────────────────────────────────────────────────

@@ -192,7 +192,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
         if (self_id.isHashMatch(&dest_hash)) {
           // scan contacts DB, for all matching hashes of 'src_hash' (max 4 matches supported ATM)
           // ZEPHCORE: a source hash over its failure budget is not decrypted (LLD 02 §31).
-          int num = _mac_fails.blocked(src_hash, (uint32_t)_ms->getMillis()) ? 0 : searchPeersByHash(&src_hash);
+          int num = macFails().blocked(src_hash, (uint32_t)_ms->getMillis()) ? 0 : searchPeersByHash(&src_hash);
           // for each matching contact, try to decrypt data
           bool found = false;
           for (int j = 0; j < num; j++) {
@@ -244,7 +244,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
             pkt->markDoNotRetransmit();  // packet was for this node, so don't retransmit
           } else {
             MESH_DEBUG_PRINTLN("%s recv matches no peers, src_hash=%02X", getLogDateTime(), (uint32_t)src_hash);
-            if (num > 0) _mac_fails.fail(src_hash, (uint32_t)_ms->getMillis());  // ZEPHCORE: LLD 02 §31
+            if (num > 0) macFails().fail(src_hash, (uint32_t)_ms->getMillis());  // ZEPHCORE: LLD 02 §31
           }
         }
         action = routeRecvPacket(pkt);

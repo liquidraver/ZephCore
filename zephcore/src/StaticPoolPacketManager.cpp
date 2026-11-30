@@ -6,118 +6,15 @@
 LOG_MODULE_REGISTER(zephcore_pktpool, CONFIG_ZEPHCORE_LORA_LOG_LEVEL);
 
 // ZEPHCORE: static storage — no heap in the packet path. Upstream sizes the pool
-// at runtime (new[]); here pool and queues are compile-time and file-local.
-#define POOL_SIZE   32
-#define QUEUE_SIZE  32
+// at runtime (new[]); here the pool is compile-time and file-local, shared by
+// every manager (a packet may be freed by another manager than the one that
+// allocated it), and each manager has its own send queue.
+#define POOL_SIZE   ZC_PACKET_QUEUE_SIZE
 
 namespace {
 
-struct PacketQueue {
-  mesh::Packet* _table[QUEUE_SIZE];
-  uint8_t _pri_table[QUEUE_SIZE];
-  uint32_t _schedule_table[QUEUE_SIZE];
-  int _num;
-
-  PacketQueue() : _num(0) {
-    memset(_table, 0, sizeof(_table));
-  }
-
-  int count() const { return _num; }
-  mesh::Packet* itemAt(int i) const {
-    if (i < 0 || i >= _num) return NULL;
-    return _table[i];
-  }
-
-  int countBefore(uint32_t now) const {
-    if (now == 0xFFFFFFFF) return _num;  // sentinel: count all entries regardless of schedule
-
-    int n = 0;
-    for (int j = 0; j < _num; j++) {
-      if ((int32_t)(_schedule_table[j] - now) > 0) continue;   // scheduled for future... ignore for now
-      n++;
-    }
-    return n;
-  }
-
-  mesh::Packet* get(uint32_t now) {
-    uint8_t min_pri = 0xFF;
-    int best_idx = -1;
-    for (int j = 0; j < _num; j++) {
-      if ((int32_t)(_schedule_table[j] - now) > 0) continue;   // scheduled for future... ignore for now
-      if (_pri_table[j] < min_pri) {  // select most important priority amongst non-future entries
-        min_pri = _pri_table[j];
-        best_idx = j;
-      }
-    }
-    if (best_idx < 0) return NULL;   // empty, or all items are still in the future
-
-    return removeByIdx(best_idx);
-  }
-
-  mesh::Packet* removeByIdx(int i) {
-    if (i < 0 || i >= _num) return NULL;  // invalid index
-
-    mesh::Packet* item = _table[i];
-    _num--;
-    while (i < _num) {
-      _table[i] = _table[i+1];
-      _pri_table[i] = _pri_table[i+1];
-      _schedule_table[i] = _schedule_table[i+1];
-      i++;
-    }
-    return item;
-  }
-
-  bool add(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) {
-    if (_num == QUEUE_SIZE) {
-      return false;
-    }
-    _table[_num] = packet;
-    _pri_table[_num] = priority;
-    _schedule_table[_num] = scheduled_for;
-    _num++;
-    return true;
-  }
-
-  // ZEPHCORE: eviction and schedule access (re-queue priority).
-  int findLowestPriority() const {   // least important entry, -1 when empty
-    if (_num == 0) return -1;
-    uint8_t worst = 0;
-    int idx = 0;
-    for (int j = 0; j < _num; j++) {
-      if (_pri_table[j] >= worst) {
-        worst = _pri_table[j];
-        idx = j;
-      }
-    }
-    return idx;
-  }
-  uint32_t scheduleAt(int i) const { return (i < _num) ? _schedule_table[i] : 0; }
-  uint8_t peekPriority(uint32_t now) const {   // what get(now) would return; 0xFF if none due
-    uint8_t best = 0xFF;
-    for (int j = 0; j < _num; j++) {
-      if ((int32_t)(_schedule_table[j] - now) > 0) continue;
-      if (_pri_table[j] < best) best = _pri_table[j];
-    }
-    return best;
-  }
-  bool addFront(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) {   // index 0: first among equals
-    if (_num == QUEUE_SIZE) return false;
-    for (int j = _num; j > 0; j--) {
-      _table[j] = _table[j-1];
-      _pri_table[j] = _pri_table[j-1];
-      _schedule_table[j] = _schedule_table[j-1];
-    }
-    _table[0] = packet;
-    _pri_table[0] = priority;
-    _schedule_table[0] = scheduled_for;
-    _num++;
-    return true;
-  }
-};
-
 mesh::Packet packet_pool[POOL_SIZE];
-PacketQueue unused, send_queue;
+StaticPoolPacketManager::PacketQueue unused;  // ZEPHCORE: one pool, shared
 bool initialized = false;
 uint32_t alloc_fails = 0;  // ZEPHCORE: getAllocFails()
 

@@ -334,10 +334,15 @@ void Dispatcher::processRecvPacket(Packet* pkt) {
     uint8_t priority = (action >> 24) - 1;
     uint32_t _delay = action & 0xFFFFFF;
 
-    stampQueued(pkt, _delay);  // ZEPHCORE: LBT logging, per-hop delay
-    _mgr->queueOutbound(pkt, priority, futureMillis(_delay));
-    if (_delay > 0) notifyTxQueued(_delay);  // ZEPHCORE: wake for the deferred TX
+    queueRetransmit(pkt, priority, _delay);  // ZEPHCORE: overridable (forwarder role)
   }
+}
+
+// ZEPHCORE: upstream's inline queueOutbound() from processRecvPacket().
+void Dispatcher::queueRetransmit(Packet* pkt, uint8_t priority, uint32_t delay_millis) {
+  stampQueued(pkt, delay_millis);  // ZEPHCORE: LBT logging, per-hop delay
+  _mgr->queueOutbound(pkt, priority, futureMillis(delay_millis));
+  if (delay_millis > 0) notifyTxQueued(delay_millis);  // ZEPHCORE: wake for the deferred TX
 }
 
 // ZEPHCORE: duty-cycle budget gate. Defers while the remaining budget is under
@@ -526,6 +531,15 @@ void Dispatcher::checkSend() {
     return;
   }
   tx_hold = false;
+
+  // ZEPHCORE: another radio on this node is mid-reception (forwarder role).
+  if (holdTxForOtherRadio(now)) {
+    uint32_t retry = getCADFailRetryDelay();
+    holdTxUntil(futureMillis(retry));
+    noteTxAttempt(NULL, "hold-peer", retry);
+    notifyTxQueued(retry + 1);
+    return;
+  }
 
   // ZEPHCORE: also defer while the radio is not command-ready.
   bool is_receiving = _radio->isReceiving();
