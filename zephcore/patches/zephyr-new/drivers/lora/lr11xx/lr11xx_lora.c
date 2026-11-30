@@ -32,13 +32,11 @@ LOG_MODULE_REGISTER(lr11xx_lora, CONFIG_LORA_LOG_LEVEL);
 /* Dedicated DIO1 work queue — keeps LoRa interrupt processing off the
  * system work queue so USB/BLE/timer work items cannot delay packet RX. */
 #define LR11XX_DIO1_WQ_STACK_SIZE 2560
-K_THREAD_STACK_DEFINE(lr11xx_dio1_wq_stack, LR11XX_DIO1_WQ_STACK_SIZE);
 
 /* Wedge-recovery watchdog — its own low-priority queue so the confirm poll
  * (a BUSY-high dwell of up to LR11XX_WEDGE_CONFIRM_MS) never blocks DIO1 RX
  * processing. */
 #define LR11XX_WEDGE_WQ_STACK_SIZE 1024
-K_THREAD_STACK_DEFINE(lr11xx_wedge_wq_stack, LR11XX_WEDGE_WQ_STACK_SIZE);
 
 #define LR11XX_WEDGE_CHECK_MS   3000  /* base cadence between health checks     */
 #define LR11XX_WEDGE_IDLE_MS   12000  /* only probe after this much DIO1 silence */
@@ -77,6 +75,9 @@ struct lr11xx_config {
 	/* PA config */
 	uint8_t pa_hp_sel;
 	uint8_t pa_duty_cycle;
+	/* Work-queue stacks, one per instance: a node can carry two radios. */
+	k_thread_stack_t *dio1_wq_stack;
+	k_thread_stack_t *wedge_wq_stack;
 };
 
 struct lr11xx_data {
@@ -2206,16 +2207,16 @@ static int lr11xx_lora_init(const struct device *dev)
 	k_work_init(&data->dio1_work, lr11xx_dio1_work_handler);
 
 	/* Start dedicated DIO1 work queue at high priority */
-	k_work_queue_start(&data->dio1_wq, lr11xx_dio1_wq_stack,
-			   K_THREAD_STACK_SIZEOF(lr11xx_dio1_wq_stack),
+	k_work_queue_start(&data->dio1_wq, cfg->dio1_wq_stack,
+			   LR11XX_DIO1_WQ_STACK_SIZE,
 			   K_PRIO_COOP(7),
 			   &(const struct k_work_queue_config){ .name = "lr11xx_dio1" });
 
 	/* Wedge-recovery watchdog on its own queue (see handler).  Same priority
 	 * as DIO1 so it never preempts RX; its confirm poll yields every 2 ms. */
 	k_work_init_delayable(&data->wedge_work, lr11xx_wedge_watchdog_handler);
-	k_work_queue_start(&data->wedge_wq, lr11xx_wedge_wq_stack,
-			   K_THREAD_STACK_SIZEOF(lr11xx_wedge_wq_stack),
+	k_work_queue_start(&data->wedge_wq, cfg->wedge_wq_stack,
+			   LR11XX_WEDGE_WQ_STACK_SIZE,
 			   K_PRIO_COOP(7),
 			   &(const struct k_work_queue_config){ .name = "lr11xx_wedge" });
 	data->last_dio1_ms = k_uptime_get_32();
@@ -2281,6 +2282,10 @@ static DEVICE_API(lora, lr11xx_lora_api) = {
 };
 
 #define LR11XX_INIT(n)                                                     \
+	K_THREAD_STACK_DEFINE(lr11xx_dio1_wq_stack_##n,                    \
+			      LR11XX_DIO1_WQ_STACK_SIZE);                  \
+	K_THREAD_STACK_DEFINE(lr11xx_wedge_wq_stack_##n,                   \
+			      LR11XX_WEDGE_WQ_STACK_SIZE);                 \
 	static const struct lr11xx_config lr11xx_config_##n = {            \
 		.bus = SPI_DT_SPEC_INST_GET(n,                             \
 			SPI_WORD_SET(8) | SPI_OP_MODE_CONTROLLER |         \
@@ -2301,6 +2306,8 @@ static DEVICE_API(lora, lr11xx_lora_api) = {
 		.rfswitch_gnss    = DT_INST_PROP_OR(n, rfsw_gnss, 0), \
 		.pa_hp_sel        = DT_INST_PROP_OR(n, pa_hp_sel, 7),     \
 		.pa_duty_cycle    = DT_INST_PROP_OR(n, pa_duty_cycle, 4), \
+		.dio1_wq_stack    = lr11xx_dio1_wq_stack_##n,              \
+		.wedge_wq_stack   = lr11xx_wedge_wq_stack_##n,             \
 	};                                                                 \
 	static struct lr11xx_data lr11xx_data_##n;                         \
 	DEVICE_DT_INST_DEFINE(n, lr11xx_lora_init, NULL,                   \
