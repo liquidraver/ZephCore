@@ -32,6 +32,8 @@ someone in range keeps password logins closed this way.
   before transmitting, which was slow and could miss a packet at SF9 and above.
 - **Adaptive CAD and the noise floor are steadier.** Packets the node hears but cannot decode no longer count as
   false alarms, and brief false dips no longer pull the noise floor down by 3 dB.
+- **SX126x nodes with `rxduty` on receive and forward more on a busy channel.** A transmit no longer waits for the
+  radio to wake from its listening sleep, which made it start just as the radio began catching the next packet.
 - **A long burst of traffic no longer restarts the radio.** The stuck-radio restart now waits for 10 s without
   a completed packet.
 - **A packet held back by a busy channel keeps its place in line.** It used to go behind packets queued after it,

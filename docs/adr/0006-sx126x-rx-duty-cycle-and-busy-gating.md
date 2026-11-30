@@ -1,6 +1,6 @@
 # ADR 0006 — SX126x: RX duty cycle from datasheet limits; four-layer RX-busy gating
 
-Status: accepted (recorded 2026-09-25; code in `patches/zephyr/0003-lora-sx126x-native.patch`); amended 2026-11-19 (`cad.ceiling`)
+Status: accepted (recorded 2026-09-25; code in `patches/zephyr/0003-lora-sx126x-native.patch`); amended 2026-11-19 (`cad.ceiling`), 2026-11-30 (duty-cycle BUSY)
 
 ## Context
 
@@ -69,3 +69,17 @@ holds of 15 s or more were 5.7 and 7.2 a day on the two hilltop repeaters and no
 forces after 4 s of unbroken busy; ZephCore keeps LBT much longer because those long holds were mesh-wide bursts,
 when a forced send lands in a busy channel. A forced send does not end the LBT refusal streak, so the 60 s
 starvation relax still fires when the detector refuses everything. Detail: LLD 02 §27, LLD 03.
+
+## Amendment (2026-11-30): the duty-cycle sleep phase answers the RX-busy query from BUSY
+
+In RX duty cycle BUSY is high through the sleep phase, and layer 2's IRQ status read waited in
+`sx126x_hal_wait_busy()` for the next RX window: ~18 ms on average, 25 ms worst, per `isReceiving()` (XIAO S3,
+SF7/BW62.5). That released every transmit attempt at the start of an RX window, where the pre-TX CAD lands on the
+packets the chip is about to catch. `sx126x_is_receiving()` now returns "not receiving" without an SPI access when
+`rx_duty_cycle_enabled`, state is RX and BUSY is high, under the driver lock (the test the parked-RX watchdog and
+`get_rssi_inst` already use); `checkSend()` then defers on `isRadioReady()` (`hold-ready`, one slot draw). After a preamble the chip stays in RX with BUSY low (`StopTimerOnPreamble`), so
+layers 1 and 2 are unchanged; outside duty cycle BUSY high still takes the read and the HAL's wake recovery. STM32WL
+reads BUSY from `RFBUSYS`, as the watchdog does. Bench, 100 flood adverts 0.7 s apart into a duty-cycled repeater
+(run order old, new, old): 85-86 received and 31-39% CAD busy, against ~66% and 67-71%. Pinned by UNIT-SX126X-GATE-001..003.
+Rejected: routing `PREAMBLE_DETECTED` to DIO1 so the query never touches SPI; on the roof it held TX 25% more often
+for no reception gain. Detail: LLD 03.

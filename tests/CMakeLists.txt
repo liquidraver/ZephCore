@@ -10,6 +10,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_sx126x_helpers.py"
   "${SX126X_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/sx126x_helpers.inc"
+  "${CMAKE_CURRENT_BINARY_DIR}/sx126x_rx_gate.inc"
   COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
@@ -29,6 +30,7 @@ add_executable(zephcore_unit
   unit/helper_tests.cpp
   unit/radio_tests.cpp
   unit/sx126x_heltec_tests.cpp
+  unit/sx126x_rx_gate_tests.cpp
   unit/lora_timing_tests.cpp
   unit/prefs_codec_tests.cpp
   unit/prefs_json_tests.cpp

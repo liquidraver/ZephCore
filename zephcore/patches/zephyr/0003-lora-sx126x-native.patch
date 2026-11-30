@@ -178,6 +178,23 @@ via SX126X_MS_TO_TIMEOUT (64 steps/ms) and sys_put_be24(), which truncates
 silently above that. The ceiling is 262 s against a worst reachable airtime of
 ~229 s (SF12/BW7.81 at 255 B), so it never binds on a real packet.
 
+== Answer the RX-busy query from BUSY in the duty-cycle sleep phase ==
+
+In RX duty cycle BUSY is high through the sleep phase, and the IRQ status read
+in sx126x_is_receiving() waited in sx126x_hal_wait_busy() for the next RX window:
+~18 ms on average, 25 ms worst, per query (XIAO S3, SF7/BW62.5). Every transmit
+attempt was therefore released at the start of an RX window, where the pre-TX
+CAD lands on the packets the chip is about to catch.
+
+With rx_duty_cycle_enabled, state RX and BUSY high, the query now returns "not
+receiving" without touching SPI, under the driver lock (the same test the
+parked-RX watchdog and get_rssi_inst use). After a preamble the chip stays in RX
+with BUSY low (StopTimerOnPreamble), so the latch and the preamble grace are
+unchanged; outside duty cycle BUSY high still takes the read and its recovery.
+Bench, 100 flood adverts 0.7 s apart into a duty-cycled repeater: 85-86 received
+and 31-39% CAD busy, against ~66% and 67-71% before. See ZephCore ADR 0006 and
+devdocs/lld/03-radio-contract.md.
+
 == Stop recalibrating the SX126x on every duty-cycle re-arm ==
 
 sx126x_restart_rx() ran Calibrate(ALL) on every duty-cycle re-entry -- which is
@@ -783,7 +800,7 @@ Regenerate with:
 appended to this preamble.
 
 diff --git a/drivers/lora/native/sx126x/sx126x.c b/drivers/lora/native/sx126x/sx126x.c
-index 289d19ec4ee..997b619cb89 100644
+index 289d19ec4ee..fa6edefe386 100644
 --- a/drivers/lora/native/sx126x/sx126x.c
 +++ b/drivers/lora/native/sx126x/sx126x.c
 @@ -6,15 +6,54 @@
@@ -2602,7 +2619,7 @@ index 289d19ec4ee..997b619cb89 100644
  	if (ret < 0) {
  		goto out_sleep;
  	}
-@@ -1648,53 +2597,1150 @@ out_unlock:
+@@ -1648,53 +2597,1159 @@ out_unlock:
  	return ret;
  }
  
@@ -2726,6 +2743,15 @@ index 289d19ec4ee..997b619cb89 100644
 +		 * holding the mutex).  Avoids racing TX into a packet that's
 +		 * being decoded right now. */
 +		return atomic_get(&data->state) == SX126X_STATE_RX;
++	}
++
++	/* Duty-cycle sleep phase: nothing is being received, and a status read
++	 * would wait for the next RX window. */
++	if (data->rx_duty_cycle_enabled &&
++	    atomic_get(&data->state) == SX126X_STATE_RX &&
++	    sx126x_hal_is_busy(dev)) {
++		k_mutex_unlock(&data->lock);
++		return false;
 +	}
 +
 +	sx126x_get_irq_status(dev, &irq_status);
@@ -3792,7 +3818,7 @@ index 289d19ec4ee..997b619cb89 100644
  
  	/* Initialize HAL */
  	ret = sx126x_hal_init(dev);
-@@ -1751,6 +3797,7 @@ static int sx126x_init(const struct device *dev)
+@@ -1751,6 +3806,7 @@ static int sx126x_init(const struct device *dev)
  		.antenna_enable = GPIO_DT_SPEC_GET_OR(node_id, antenna_enable_gpios, {0}),	\
  		.tx_enable = GPIO_DT_SPEC_GET_OR(node_id, tx_enable_gpios, {0}),		\
  		.rx_enable = GPIO_DT_SPEC_GET_OR(node_id, rx_enable_gpios, {0}),		\
@@ -3800,7 +3826,7 @@ index 289d19ec4ee..997b619cb89 100644
  		.dio2_tx_enable = DT_PROP(node_id, dio2_tx_enable),				\
  		.dio3_tcxo_enable = DT_NODE_HAS_PROP(node_id, dio3_tcxo_voltage),		\
  		.dio3_tcxo_voltage = DT_PROP_OR(node_id, dio3_tcxo_voltage, 0),			\
-@@ -1800,6 +3847,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
+@@ -1800,6 +3856,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
  						      {0}),			\
  		.rx_enable = GPIO_DT_SPEC_INST_GET_OR(inst, rx_enable_gpios,	\
  						      {0}),			\

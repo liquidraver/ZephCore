@@ -34,9 +34,8 @@ int16_t sx126x_get_rssi_inst(const struct device *dev);
  *
  * The header latch, or else the IRQ status read for preamble/header
  * detection.  The driver mutex is tried without waiting: when it is held
- * the answer is "receiving" if the driver is in RX.  The status read itself
- * waits on BUSY, so during a duty-cycle sleep phase the call returns at the
- * chip's next RX window.
+ * the answer is "receiving" if the driver is in RX.  In a duty-cycle sleep
+ * phase (BUSY high) the answer is "not receiving", without a status read.
  *
  * @param dev LoRa device
  * @return true if preamble or header detected
