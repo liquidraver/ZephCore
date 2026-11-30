@@ -36,6 +36,10 @@ public:
 	/* Prefs management */
 	bool loadPrefs(NodePrefs& prefs);
 	bool savePrefs(const NodePrefs& prefs);
+	/* The forwarder role's second radio: the same prefs.json format, in
+	 * prefs_b.json. load returns false (prefs untouched) when there is none. */
+	bool loadSidePrefs(NodePrefs& prefs);
+	bool saveSidePrefs(const NodePrefs& prefs);
 
 	/* The /lfs/repeater directory as a FILESYSTEM, for the storage code ported
 	 * from upstream (ClientACL, RegionMap), which names files from its root. */

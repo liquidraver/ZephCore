@@ -173,6 +173,20 @@ config ZEPHCORE_ROLE_OBSERVER
 	  IATA location code) are configured at runtime via serial CLI
 	  and stored in LittleFS. No BLE, no advertising, no routing.
 
+config ZEPHCORE_ROLE_FORWARDER
+	bool "Forwarder (two radios, forwards between them, never repeats)"
+	depends on $(dt_alias_enabled,lora1)
+	help
+	  Connects two MeshCore networks that run different radio settings,
+	  one radio each (devicetree aliases lora0 = side a, lora1 = side b).
+	  A packet heard on one radio may go out on the other, by the `fwd`
+	  rules; nothing is retransmitted on the radio it arrived on, so a
+	  forwarder is not a repeater for either network. Both sides are one
+	  node identity with one ACL, region map and neighbour table, and
+	  answer as a repeater; each has its own name and radio settings.
+	  Configured over the USB serial CLI and remote admin, like a
+	  repeater (docs/adr/0015-forwarder-role.md).
+
 config ZEPHCORE_ROLE_ROOM_SERVER
 	bool "Room Server (shared BBS, USB serial CLI)"
 	help
@@ -240,7 +254,7 @@ config ZEPHCORE_COMPANION_SERIAL
 	  On by default for a board without Bluetooth that names the chosen node
 	  (the LoRa-E5 mini): the UART is then its only companion link.
 
-if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER
+if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
 
 config ZEPHCORE_REPEATER_UPLINK
 	bool "Enable repeater WiFi+MQTT uplink"
@@ -308,7 +322,17 @@ config ZEPHCORE_MAX_UNSYNCED_POSTS
 	  Size of the room server's circular post buffer.  When full, the
 	  oldest unsynced post is overwritten.  Matches upstream MeshCore (32).
 
-endif # ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER
+config ZEPHCORE_PACKET_POOL_SIZE
+	int "Packets in the shared pool"
+	default 48 if ZEPHCORE_ROLE_FORWARDER
+	default 32
+	range 16 64
+	help
+	  Packets every Dispatcher allocates from, and the size of each send
+	  queue. A forwarder's two radios share the one pool and hold forwards
+	  for the other side's slot draw, so it gets more.
+
+endif # ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
 
 config ZEPHCORE_TIMESYNC_QUORUM
 	int "Mesh time sync: consensus quorum"
@@ -531,7 +555,7 @@ config ZEPHCORE_HOUSEKEEPING_INTERVAL_MS
 
 config ZEPHCORE_MAINTENANCE_BACKSTOP_MS
 	int "Repeater / room server maintenance backstop (ms)"
-	depends on ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER
+	depends on ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
 	default 60000
 	range 15000 600000
 	help
@@ -1056,7 +1080,7 @@ config ZEPHCORE_GPS_NMEA_DUMP
 config ZEPHCORE_GPS_NAV_MODE
 	int "GNSS navigation dynamic model (CASIC $PCAS11)"
 	range -1 7
-	default 1 if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER
+	default 1 if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
 	default 3
 	help
 	  Dynamic model sent to CASIC-family GNSS modules (Quectel L76K/L76KB,
@@ -1082,7 +1106,7 @@ config ZEPHCORE_GPS_SAT_DIAG
 	# this on for every GNSS-less repeater target.
 	depends on GNSS
 	select GNSS_SATELLITES
-	default y if ZEPHCORE_ROLE_REPEATER
+	default y if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_FORWARDER
 	help
 	  Tally tracked satellites per constellation from GSV sentences and
 	  report them in "get gps" as sys=G<n>/R<n>/E<n>/B<n>/?<n>

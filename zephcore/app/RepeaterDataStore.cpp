@@ -168,6 +168,28 @@ bool RepeaterDataStore::savePrefs(const NodePrefs& prefs) {
 	return true;
 }
 
+bool RepeaterDataStore::loadSidePrefs(NodePrefs& prefs) {
+	char path[48];
+	snprintf(path, sizeof(path), "%s/prefs_b.json", BASE_PATH);
+	if (!zephcore_prefs_json_load(path, prefs, serverPrefsFromJson)) {
+		return false;
+	}
+	LOG_INF("Loaded prefs from %s", path);
+	return true;
+}
+
+bool RepeaterDataStore::saveSidePrefs(const NodePrefs& prefs) {
+	if (!_initialized) begin();
+
+	char path[48];
+	snprintf(path, sizeof(path), "%s/prefs_b.json", BASE_PATH);
+	if (!zephcore_prefs_json_save(path, prefs, serverPrefsToJson)) {
+		return false;
+	}
+	LOG_INF("Saved prefs to %s", path);
+	return true;
+}
+
 bool RepeaterDataStore::formatFileSystem() {
 	LOG_WRN("Factory reset: erasing all storage");
 

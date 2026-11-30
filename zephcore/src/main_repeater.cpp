@@ -10,8 +10,10 @@
 #include <app/RepeaterMesh.h>
 
 #ifdef ZEPHCORE_LORA
-/* RepeaterMesh requires: board, radio, ms_clock, rng, rtc, tables */
-static RepeaterMesh repeater_mesh(zephyr_board, lora_radio, ms_clock, zephyr_rng, rtc_clock, mesh_tables);
+static RepeaterShared repeater_shared;
+static StaticPoolPacketManager repeater_packets;
+static RepeaterMesh repeater_mesh(zephyr_board, lora_radio, ms_clock, zephyr_rng, rtc_clock, mesh_tables,
+				  repeater_shared, repeater_packets);
 #endif
 
 static const ServerRole repeater_role = {

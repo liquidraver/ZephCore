@@ -54,6 +54,9 @@ extern "C" void bt_ctlr_assert_handle(char *file, uint32_t line)
 #include <adapters/clock/ZephyrRTCDiscover.h>
 #include <ZephyrSensorManager.h>
 #include <zephyr_poweroff.h>
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+#include <helpers/ForwarderPolicy.h>
+#endif
 
 /* UI subsystem (display, buttons, buzzer) */
 #include "ui_task.h"
@@ -131,6 +134,11 @@ static void maintenance_timer_fn(struct k_timer *timer);
 static void tx_drain_work_fn(struct k_work *work);
 static void initial_advert_work_fn(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(tx_drain_work, tx_drain_work_fn);
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+/* The forwarder's second radio has its own send queue, so its own drain wake:
+ * one shared delayable would let one side's reschedule push back the other's. */
+K_WORK_DELAYABLE_DEFINE(tx_drain_work_b, tx_drain_work_fn);
+#endif
 K_WORK_DELAYABLE_DEFINE(initial_advert_work, initial_advert_work_fn);
 
 /* One-shot maintenance wake, re-armed after every loop pass (see
@@ -326,6 +334,9 @@ static void arm_maintenance_wake(void)
 #ifdef ZEPHCORE_LORA
 	if (server_role) {
 		next = server_role->mesh->msUntilNextMaintenance();
+		if (server_role->mesh_b) {
+			next = mesh::maintenanceSooner(next, server_role->mesh_b->msUntilNextMaintenance());
+		}
 
 		if (next < delay) {
 			delay = next;
@@ -382,10 +393,10 @@ static void initial_advert_work_fn(struct k_work *work)
 	k_event_post(&mesh_events, MESH_EVENT_INIT_ADVERT);
 }
 
+/* user_data is the side's drain work (tx_drain_work, tx_drain_work_b). */
 static void tx_queued_callback(uint32_t delay_ms, void *user_data)
 {
-	ARG_UNUSED(user_data);
-	k_work_reschedule(&tx_drain_work, K_MSEC(delay_ms));
+	k_work_reschedule((struct k_work_delayable *)user_data, K_MSEC(delay_ms));
 }
 
 /* Off-main code (MQTT CONNACK, SNTP) set state that loop() must drain.  Post
@@ -461,6 +472,10 @@ static uint16_t get_battery_mv(void)
 
 static const struct device *const lora_dev = DEVICE_DT_GET(DT_ALIAS(lora0));
 mesh::LoRaRadio lora_radio(lora_dev, zephyr_board);
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+static const struct device *const lora_dev_b = DEVICE_DT_GET(DT_ALIAS(lora1));
+mesh::LoRaRadio lora_radio_b(lora_dev_b, zephyr_board);
+#endif
 
 mesh::ZephyrMillisecondClock ms_clock;
 mesh::ZephyrRNG zephyr_rng;
@@ -484,6 +499,42 @@ static void refresh_ui_radio_state(void)
 	}
 
 	ui_push_radio_state(lora_radio);
+}
+#endif
+
+#ifdef ZEPHCORE_LORA
+/* RX gain, duty cycle, CAD and side detectors from one radio's prefs. */
+static void apply_radio_prefs(mesh::LoRaRadio &radio, NodePrefs *prefs, CommonCLICallbacks *callbacks)
+{
+	/* Apply RX boost and duty cycle from prefs */
+	radio.setRxBoost(prefs->rx_boost != 0);
+	radio.setFemRxEnable(prefs->fem_rxgain != 0);
+	radio.enableRxDutyCycle(prefs->rx_duty_cycle != 0);
+	radio.setCadParams(prefs->cad_auto != 0, prefs->cad_offset,
+				prefs->probe_interval, prefs->cad_busycap,
+				prefs->cad_base);
+	/* Write back the (offset, base) actually in force.  setCadParams() may
+	 * have re-anchored the offset across a base-table change, and the pair
+	 * has to be persisted for the NEXT upgrade to have an anchor of its own.
+	 * Guarded so a node whose base has not moved never writes flash at boot. */
+	if (prefs->cad_base != radio.cadBasePeak() ||
+	    prefs->cad_offset != radio.getCadOffset()) {
+		prefs->cad_offset = radio.getCadOffset();
+		prefs->cad_base = radio.cadBasePeak();
+		callbacks->savePrefs();
+	}
+
+	/* LR2021 side detectors (multi-SF RX) from prefs.  extra_sf is a
+	 * zero-terminated list; a rejected set (SF/BW changed since it was
+	 * saved) just leaves the feature off, and non-LR2021 radios report it
+	 * unsupported. */
+	{
+		uint8_t n = 0;
+		while (n < EXTRA_SF_MAX && prefs->extra_sf[n] != 0) n++;
+		if (n > 0 && !radio.configSideDetectors(prefs->extra_sf, n)) {
+			LOG_WRN("extra.sf %u SFs rejected for current SF/BW — side detectors off", n);
+		}
+	}
 }
 #endif
 
@@ -535,6 +586,9 @@ static void server_event_loop(void)
 		if (server_role && (events & MESH_EVENT_INIT_ADVERT)) {
 			LOG_INF("Sending deferred initial advertisement");
 			server_role->callbacks->sendSelfAdvertisement(500, false);
+			if (server_role->callbacks_b) {
+				server_role->callbacks_b->sendSelfAdvertisement(500, false);
+			}
 		}
 
 		/* Packet processing — only on radio/CLI/TX events */
@@ -552,6 +606,9 @@ static void server_event_loop(void)
 		 * packet processing, so an inbound frame is handled first. */
 		if (server_role) {
 			server_role->mesh->maintenanceLoop();
+			if (server_role->mesh_b) {
+				server_role->mesh_b->maintenanceLoop();
+			}
 		}
 #endif
 
@@ -699,8 +756,14 @@ int server_main(const ServerRole &role)
 	/* Set LoRa callbacks for event-driven packet processing */
 	lora_radio.setRxCallback(lora_rx_callback, nullptr);
 	lora_radio.setTxDoneCallback(lora_tx_done_callback, nullptr);
-	role.mesh->setTxQueuedCallback(tx_queued_callback, nullptr);
+	role.mesh->setTxQueuedCallback(tx_queued_callback, &tx_drain_work);
 	role.mesh->setWakeCallback(wake_callback, nullptr);
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+	lora_radio_b.setRxCallback(lora_rx_callback, nullptr);
+	lora_radio_b.setTxDoneCallback(lora_tx_done_callback, nullptr);
+	role.mesh_b->setTxQueuedCallback(tx_queued_callback, &tx_drain_work_b);
+	role.mesh_b->setWakeCallback(wake_callback, nullptr);
+#endif
 
 	/* Load or generate identity BEFORE begin(). First-boot keygen runs
 	 * the layered entropy mixer + Ed25519 derive + reserved-prefix
@@ -713,6 +776,9 @@ int server_main(const ServerRole &role)
 		LOG_INF("New identity saved");
 	}
 	role.mesh->self_id = self_identity;
+	if (role.mesh_b) {
+		role.mesh_b->self_id = self_identity;  /* one node, one identity */
+	}
 
 	/* Log the node ID (first 8 bytes of public key) */
 	LOG_INF("%s ID: %02x%02x%02x%02x%02x%02x%02x%02x...", role.name,
@@ -729,6 +795,16 @@ int server_main(const ServerRole &role)
 	 * Every role binds this way; begin() refuses to start without it. */
 	data_store.loadPrefs(*role.prefs);
 	lora_radio.setPrefs(role.prefs);
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+	/* Side b: prefs_b.json over a copy of side a, so a missing file (first
+	 * boot, or a repeater reflashed as a forwarder) starts from side a's
+	 * settings; its name is set below.  Side a's file is authoritative for
+	 * the shared fields: the two files are written one after the other. */
+	*role.prefs_b = *role.prefs;
+	bool prefs_b_loaded = data_store.loadSidePrefs(*role.prefs_b);
+	forwarder::copySharedPrefs(*role.prefs_b, *role.prefs);
+	lora_radio_b.setPrefs(role.prefs_b);
+#endif
 
 	/* LED gate and GPS duty from prefs.  After loadPrefs() and ui_init(),
 	 * before begin() -- see boot_prefs.h. */
@@ -759,35 +835,16 @@ int server_main(const ServerRole &role)
 	/* ESP32 light sleep: `powersaving off` holds a sleep lock. No-op elsewhere. */
 	zc_pm_set_powersaving(prefs->powersaving_enabled != 0);
 
-	/* Apply RX boost and duty cycle from prefs */
-	lora_radio.setRxBoost(prefs->rx_boost != 0);
-	lora_radio.setFemRxEnable(prefs->fem_rxgain != 0);
-	lora_radio.enableRxDutyCycle(prefs->rx_duty_cycle != 0);
-	lora_radio.setCadParams(prefs->cad_auto != 0, prefs->cad_offset,
-				prefs->probe_interval, prefs->cad_busycap,
-				prefs->cad_base);
-	/* Write back the (offset, base) actually in force.  setCadParams() may
-	 * have re-anchored the offset across a base-table change, and the pair
-	 * has to be persisted for the NEXT upgrade to have an anchor of its own.
-	 * Guarded so a node whose base has not moved never writes flash at boot. */
-	if (prefs->cad_base != lora_radio.cadBasePeak() ||
-	    prefs->cad_offset != lora_radio.getCadOffset()) {
-		prefs->cad_offset = lora_radio.getCadOffset();
-		prefs->cad_base = lora_radio.cadBasePeak();
-		role.callbacks->savePrefs();
+	apply_radio_prefs(lora_radio, prefs, role.callbacks);
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+	/* Side b's name: side a's with "-B" until one is set. */
+	if (!prefs_b_loaded) {
+		snprintf(role.prefs_b->node_name, sizeof(role.prefs_b->node_name), "%.29s-B",
+			 prefs->node_name);
+		role.callbacks_b->savePrefs();
 	}
-
-	/* LR2021 side detectors (multi-SF RX) from prefs.  extra_sf is a
-	 * zero-terminated list; a rejected set (SF/BW changed since it was
-	 * saved) just leaves the feature off, and non-LR2021 radios report it
-	 * unsupported. */
-	{
-		uint8_t n = 0;
-		while (n < EXTRA_SF_MAX && prefs->extra_sf[n] != 0) n++;
-		if (n > 0 && !lora_radio.configSideDetectors(prefs->extra_sf, n)) {
-			LOG_WRN("extra.sf %u SFs rejected for current SF/BW — side detectors off", n);
-		}
-	}
+	apply_radio_prefs(lora_radio_b, role.prefs_b, role.callbacks_b);
+#endif
 
 	/* Physical mounting orientation, from prefs.  Both are immediate and
 	 * cheap: the panel rotation is a two-byte SEGMENT_MAP/COM_SCAN remap and
