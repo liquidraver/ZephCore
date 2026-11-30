@@ -25,12 +25,10 @@
 #define NRF52_GPREGRET 1
 #endif
 
-/* ESP32 boards whose console is the native USB-Serial-JTAG: sys_reboot() does
- * a digital soft reset but does not detach the USB PHY, so the D+ pull-up stays
- * asserted and the host never sees a disconnect.  On macOS the serial port then
- * wedges after a settings reboot (GH #43).  Drop the pad before rebooting so the
- * host gets a clean disconnect/re-enumerate.  Gated to exactly the boards that
- * both exhibit the defect and expose the PHY knob to fix it. */
+/* ESP32 boards whose console is the native USB-Serial-JTAG.  reboot() leaves
+ * the pad alone: a software reset keeps the USB-Serial-JTAG link, as ESP-IDF's
+ * esp_restart() does.  rebootToBootloader() drops it so the host sees the app
+ * leave before the ROM download mode enumerates. */
 #if defined(CONFIG_SOC_FAMILY_ESPRESSIF_ESP32) && \
 	DT_NODE_HAS_COMPAT(DT_CHOSEN(zephyr_console), espressif_esp32_usb_serial)
 #include <hal/usb_serial_jtag_ll.h>
@@ -460,12 +458,6 @@ void ZephyrBoard::reboot()
 	zephcore_usbd_detach();
 	k_msleep(100);  /* Hold SE0 long enough for host disconnect debounce */
 #endif
-#ifdef ESP32_USB_SERIAL_DETACH
-	/* Drop the D+ pull-up so the host sees a clean USB disconnect before the
-	 * soft reset (GH #43 — wedged serial port on macOS). */
-	usb_serial_jtag_ll_phy_enable_pad(false);
-	k_msleep(100);  /* Hold SE0 long enough for host disconnect debounce */
-#endif
 	sys_reboot(SYS_REBOOT_COLD);
 }
 
@@ -500,7 +492,7 @@ void ZephyrBoard::rebootToBootloader()
 	k_msleep(100);
 #endif
 #ifdef ESP32_USB_SERIAL_DETACH
-	/* Clean USB disconnect before the soft reset — same reason as reboot(). */
+	/* Clean USB disconnect before resetting into the ROM. */
 	usb_serial_jtag_ll_phy_enable_pad(false);
 	k_msleep(100);
 #ifdef ESP32_FORCE_DOWNLOAD_BOOT

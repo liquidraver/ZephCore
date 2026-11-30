@@ -125,6 +125,8 @@ until you add them. A repeater reflashed as a forwarder keeps its identity, logi
 - **Room server:** a login no longer lowers a member's or admin's role. A mistyped password on a room with
   `allow.read.only` on used to turn an admin into a read-only guest; lowering a role is `setperm`'s.
 - **KISS modem:** an `EncryptData` plaintext over 184 bytes is refused instead of overwriting memory.
+- **ESP32-C6 repeaters and room servers keep their USB console after `reboot`.** It stopped answering until the
+  board was unplugged (LilyGo T-Lora C6, XIAO ESP32-C6).
 - **Wi-Fi (observer, MQTT uplink, Wi-Fi companion):** after the access point goes away, the node reconnects on its
   own with short, then growing pauses, instead of every 5 s.
 - **Observer:** reports its real noise floor and receive airtime to MQTT; it sent 0 for both. It also runs the
