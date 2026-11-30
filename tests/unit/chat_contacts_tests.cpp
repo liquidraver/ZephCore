@@ -4,6 +4,8 @@
 #include <cstring>
 #include <AdvertDataHelpers.h>
 
+extern int (*test_mac_then_decrypt)(const uint8_t*, uint8_t*, const uint8_t*, int);
+
 namespace {
 struct Rng : mesh::RNG {
     void random(uint8_t *dest, size_t len) override { memset(dest, 0x42, len); }
@@ -168,4 +170,45 @@ TEST(ack_flood_path_retry, "UNIT-CHAT-006", "A flood ACK for us from a contact w
     CHECK(ackOnRoute(ROUTE_TYPE_TRANSPORT_FLOOD, 2) == 1);
     CHECK(ackOnRoute(ROUTE_TYPE_FLOOD, OUT_PATH_UNKNOWN) == 0);     // no path of ours to re-send
     CHECK(ackOnRoute(ROUTE_TYPE_DIRECT, 0) == 0);                   // the peer already routes directly
+}
+TEST(mac_fail_throttle_budget, "UNIT-CHAT-007", "A source hash that spent its failed-datagram budget is blocked until its window ends; other hashes are not") {
+    mesh::MacFailThrottle t;
+    const uint32_t t0 = 0xFFFFF000u;                                // the window spans the millis wrap
+    for (int n = 0; n < mesh::MacFailThrottle::BUDGET; ++n) {
+        CHECK(!t.blocked(0x11, t0 + n));
+        t.fail(0x11, t0 + n);
+    }
+    CHECK(t.blocked(0x11, t0 + 10));
+    CHECK(!t.blocked(0x12, t0 + 10));
+    CHECK(t.blocked(0x11, t0 + mesh::MacFailThrottle::WINDOW_MS - 1));
+    CHECK(!t.blocked(0x11, t0 + mesh::MacFailThrottle::WINDOW_MS));
+}
+TEST(mac_fail_throttle_mesh, "UNIT-CHAT-008", "Datagrams for us that no contact accepts stop being decrypted for that source hash once its budget is spent, until the window ends") {
+    static int calls;
+    calls = 0;
+    struct ResetHook { ~ResetHook() { test_mac_then_decrypt = nullptr; } } reset;
+    test_mac_then_decrypt = [](const uint8_t*, uint8_t*, const uint8_t*, int) { ++calls; return 0; };
+    ChatFixture f;
+    uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+    f.mesh.self_id.fromSeed(seed);
+    mesh::LocalIdentity peer; uint8_t peer_seed[SEED_SIZE]; memset(peer_seed, 9, sizeof(peer_seed));
+    peer.fromSeed(peer_seed);
+    ContactInfo c = makeContact(0, ADV_TYPE_CHAT, "bob");
+    memcpy(c.id.pub_key, peer.pub_key, PUB_KEY_SIZE);
+    CHECK(f.mesh.addContact(c));
+    f.mesh.begin();
+    auto send = [&f, &peer](uint8_t fill) {
+        std::vector<uint8_t> raw = {uint8_t((PAYLOAD_TYPE_TXT_MSG << 2) | ROUTE_TYPE_FLOOD), 0, f.mesh.self_id.pub_key[0], peer.pub_key[0]};
+        raw.insert(raw.end(), 2 + 16, fill);                       // MAC + one cipher block, distinct per try
+        f.radio.incoming.push_back(raw);
+        f.mesh.loop();
+    };
+    const int budget = mesh::MacFailThrottle::BUDGET;
+    for (int n = 0; n < budget; ++n) send(uint8_t(n));
+    CHECK(calls == budget);
+    send(100);
+    CHECK(calls == budget);                                         // budget spent: not decrypted
+    f.clock.now += mesh::MacFailThrottle::WINDOW_MS;
+    send(101);
+    CHECK(calls == budget + 1);                                     // the next window decrypts again
 }

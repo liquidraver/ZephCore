@@ -20,6 +20,10 @@ four wrong passwords in three minutes, no password is checked** (admin or guest,
 minutes are over. Clients already on the access list still log in, as does the USB console; use either if
 someone in range keeps password logins closed this way.
 
+Guessing a message's check code is limited the same way, on every node: **after four packets that claim to come
+from one of your contacts or clients but fail their check within five minutes**, packets from contacts or clients
+whose ID starts with the same byte are not read until the five minutes are over.
+
 ## Busy channels: fewer collisions, shorter waits
 
 - **Retries spread wider.** A node that finds the channel busy now waits one of 10 short steps (about 12 ms each

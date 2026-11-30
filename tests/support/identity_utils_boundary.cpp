@@ -47,7 +47,10 @@ void mesh::Utils::sha256(uint8_t*, size_t, const uint8_t*, int, const uint8_t*, 
 int mesh::Utils::encryptThenMAC(const uint8_t*, uint8_t*, const uint8_t*, int) {
     throw std::runtime_error("KISS encrypt command requires real Utils integration");
 }
-int mesh::Utils::MACThenDecrypt(const uint8_t*, uint8_t*, const uint8_t*, int) {
+// A test that needs MAC checks to pass or fail sets this; otherwise reaching one throws.
+int (*test_mac_then_decrypt)(const uint8_t*, uint8_t*, const uint8_t*, int) = nullptr;
+int mesh::Utils::MACThenDecrypt(const uint8_t* secret, uint8_t* dest, const uint8_t* src, int src_len) {
+    if (test_mac_then_decrypt) return test_mac_then_decrypt(secret, dest, src, src_len);
     throw std::runtime_error("KISS decrypt command requires real Utils integration");
 }
 // Pure; copied from src/Utils.cpp for the BaseChatMesh contact tests (Mesh.cpp

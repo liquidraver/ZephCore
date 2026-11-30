@@ -2,6 +2,7 @@
 
 #include <mesh/Dispatcher.h>
 #include <mesh/ContentionTracker.h>  // ZEPHCORE: contention estimate, LBT window
+#include <mesh/MacFailThrottle.h>    // ZEPHCORE: failed peer datagrams per source hash
 
 namespace mesh {
 
@@ -30,6 +31,7 @@ class Mesh : public Dispatcher {
   RNG* _rng;         // ZEPHCORE: declared in constructor-init order (-Wreorder);
   RTCClock* _rtc;    // upstream declares _rtc first
   MeshTables* _tables;
+  MacFailThrottle _mac_fails;   // ZEPHCORE: no decryption for a source hash over its failure budget (LLD 02 §31)
 
   void removeSelfFromPath(Packet* packet);
   void routeDirectRecvAcks(Packet* packet, uint32_t delay_millis);
