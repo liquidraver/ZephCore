@@ -1,8 +1,8 @@
 /*
  * SPDX-License-Identifier: MIT
  * LR20xx Zephyr LoRa driver — extension API used by the ZephCore adapter
- * (radio_ops_lr2021.cpp). Everything here takes the driver's SPI mutex; calls
- * that touch the chip bracket a running duty cycle (see lr20xx_lora.c).
+ * (radio_ops_lr2021.cpp). Everything here takes the radio lock (lora_radio.c);
+ * calls that touch the chip bracket a running duty cycle (see lr20xx_lora.c).
  */
 
 #ifndef LR20XX_LORA_H
@@ -51,7 +51,7 @@ void lr20xx_reset_dc_timeout_restarts(const struct device *dev);
 uint32_t lr20xx_get_wakeup_time_us(const struct device *dev);
 
 /* RX-busy gate: the DIO1-stamped header latch (bounded by the payload deadline)
- * and, without a duty cycle, the preamble grace. Never waits for the mutex. */
+ * and, without a duty cycle, the preamble grace. Never waits for the lock. */
 bool lr20xx_is_receiving(const struct device *dev);
 
 /* RX boosted gain. */
@@ -64,8 +64,8 @@ void lr20xx_set_rx_boost(const struct device *dev, bool enable);
 int lr20xx_configure_side_detectors(const struct device *dev,
 				    const uint8_t *sfs, uint8_t num);
 
-/* Redo the frequency-dependent calibrations after temperature drift. Leaves the
- * driver out of RX: the caller must restart it. */
+/* Redo the frequency-dependent calibrations after temperature drift. Ends the
+ * reception: the caller must restart it. */
 void lr20xx_recalibrate(const struct device *dev);
 
 /* Adaptive CAD. The offset is added to the base detPeak (DS Table 6-19) on

@@ -34,11 +34,11 @@ back to continuous RX. `get dc.restarts` counts false-preamble re-arms.
    Foreign sync words release after the grace; real packets always promote the latch inside it. The poll path
    clears sticky reception bits only to *release* an expired preamble grace or a blown payload deadline (all
    three drivers); otherwise it is read-only.
-3. **CAD-busy in-driver RX restore** — `sx126x_lora_send_async` accepts entry CAS from both `REST_STATE → TX` and
-   `RX → TX`, so the LBT branch tracks `was_rx` and has `sx126x_restart_rx` put the chip back in RX before
-   `-EBUSY` propagates to the C++ caller. LR11xx and LR20xx mirror this in their own `send_async` LBT branches.
-   `sx126x_lora_recv_async` has an idempotent fast-path so the C++ failure-path `startReceive()` is a no-op when
-   the driver already restored RX.
+3. **CAD-busy in-driver RX restore** — the SX126x `send_async` takes the radio from rest or from the running
+   reception, and on a busy CAD hands it back to that reception before `-EBUSY` propagates to the C++ caller
+   (`lora_radio_zc.c`: `zc_claim()` / `zc_release()`, since ADR 0016, shared with the LR11xx). LR20xx mirrors this in its own
+   `send_async` LBT branch. `recv_async` on a running reception only takes the callback, so the C++ failure-path
+   `startReceive()` is a no-op when the driver already restored RX.
 4. **CAD-timeout recovery** — `mesh::Radio::recoverRxState()` (default no-op, overridden in `LoRaRadio` as
    `hwCancelReceive → _in_recv_mode=0 → _config_cached=false → startReceive`). `Dispatcher::checkSend()`'s CAD-timeout
    block (10 s, or 3 max-length packets, of RX-busy with no reception ending; 4 s from the first hold before
@@ -76,7 +76,8 @@ In RX duty cycle BUSY is high through the sleep phase, and layer 2's IRQ status 
 `sx126x_hal_wait_busy()` for the next RX window: ~18 ms on average, 25 ms worst, per `isReceiving()` (XIAO S3,
 SF7/BW62.5). That released every transmit attempt at the start of an RX window, where the pre-TX CAD lands on the
 packets the chip is about to catch. `sx126x_is_receiving()` now returns "not receiving" without an SPI access when
-`rx_duty_cycle_enabled`, state is RX and BUSY is high, under the driver lock (the test the parked-RX watchdog and
+the reception is duty-cycled (`rx_duty_cycle_enabled` and state RX; `LORA_RADIO_OP_RX_DUTY_CYCLE` since ADR 0016)
+and BUSY is high, under the driver lock (the test the parked-RX watchdog and
 `get_rssi_inst` already use); `checkSend()` then defers on `isRadioReady()` (`hold-ready`, one slot draw). After a preamble the chip stays in RX with BUSY low (`StopTimerOnPreamble`), so
 layers 1 and 2 are unchanged; outside duty cycle BUSY high still takes the read and the HAL's wake recovery. STM32WL
 reads BUSY from `RFBUSYS`, as the watchdog does. Bench, 100 flood adverts 0.7 s apart into a duty-cycled repeater

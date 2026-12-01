@@ -494,7 +494,7 @@ operation fails (CAD `-ETIMEDOUT`, no RX, no TX-done).
 > ```bash
 > west build … -- … -DCONFIG_LORA_LOG_LEVEL_DBG=y
 > ```
-> A healthy boot shows `sx126x_irq_work_handler: IRQ status: …` lines on RX/CAD/TX.
+> A healthy boot shows `sx126x_get_and_clear_irq: IRQ status: …` lines on RX/CAD/TX.
 
 Things that previously broke this exact path (all fixed; listed so you recognize
 the symptoms if a regression appears):

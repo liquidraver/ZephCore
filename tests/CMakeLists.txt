@@ -5,12 +5,16 @@ option(ZEPHCORE_TEST_SANITIZERS "Enable host address/undefined behavior sanitize
 set(PRODUCTION "${CMAKE_CURRENT_LIST_DIR}/../zephcore")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(SX126X_PATCH "${PRODUCTION}/patches/zephyr/0003-lora-sx126x-native.patch")
+set(LORA_RADIO_ZC "${PRODUCTION}/patches/zephyr-new/drivers/lora/native/common/lora_radio_zc.c")
+set(SX126X_ZC "${PRODUCTION}/patches/zephyr-new/drivers/lora/native/sx126x/sx126x_zc.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${SX126X_PATCH}" "${CMAKE_CURRENT_LIST_DIR}/support/extract_sx126x_helpers.py")
+  "${SX126X_PATCH}" "${LORA_RADIO_ZC}" "${SX126X_ZC}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_sx126x_helpers.py")
 execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_sx126x_helpers.py"
   "${SX126X_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/sx126x_helpers.inc"
-  "${CMAKE_CURRENT_BINARY_DIR}/sx126x_rx_gate.inc"
+  "${LORA_RADIO_ZC}" "${CMAKE_CURRENT_BINARY_DIR}/lora_radio_zc.inc"
+  "${SX126X_ZC}" "${CMAKE_CURRENT_BINARY_DIR}/sx126x_zc.inc"
   COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
@@ -35,6 +39,7 @@ add_executable(zephcore_unit
   unit/radio_tests.cpp
   unit/sx126x_heltec_tests.cpp
   unit/sx126x_rx_gate_tests.cpp
+  unit/sx126x_zc_tests.cpp
   unit/lora_timing_tests.cpp
   unit/prefs_codec_tests.cpp
   unit/prefs_json_tests.cpp

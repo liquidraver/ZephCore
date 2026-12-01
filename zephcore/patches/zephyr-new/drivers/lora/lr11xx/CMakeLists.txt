@@ -26,5 +26,8 @@ zephyr_library_sources(
 )
 zephyr_library_include_directories(${LR11XX_SDK_DIR})
 
+# The shared operation handling (lora_radio.c) and the ZephCore operations
+zephyr_library_include_directories(${ZEPHYR_BASE}/drivers/lora/native/common)
+
 # Ensure offsets.h is generated before we compile (needed for SPI headers)
 zephyr_library_add_dependencies(offsets_h)

@@ -178,7 +178,7 @@ zephcore/
 │    └── Maintenance (noise floor, image cal)     │
 ├─────────────────────────────────────────────────┤
 │  LoRaRadio + kLoRaRadioOps (one per build)      │  Radio HAL
-│    ├── sx126x ──► Zephyr SX126x driver (0003)   │
+│    ├── sx126x ──► Zephyr SX126x (0003, 0021)    │
 │    ├── sx127x ──► loramac-node backend          │
 │    ├── lr1110 ──► our LR11xx driver + LBM SDK   │
 │    └── lr2021 ──► our LR20xx driver + SDK       │
@@ -371,13 +371,31 @@ mesh::Radio (abstract interface)
   └── LoRaRadio (final: state machine, ring buffer, noise floor, CAD, hygiene)
         uses kLoRaRadioOps, the family's const table of driver extension
         functions (LoRaRadioOps.h), one linked per build:
-          radio_ops_sx126x.cpp → Zephyr native SX126x driver + sx126x_ext.h
+          radio_ops_sx126x.cpp → Zephyr native SX126x driver on lora_radio.c
+                                 + lora_radio_zc.c + sx126x_zc.c + sx126x_ext.h
           radio_ops_sx127x.cpp → Zephyr loramac-node backend (all entries NULL)
-          radio_ops_lr1110.cpp → our lr11xx_lora.c driver + lr11xx_lora.h
-          radio_ops_lr2021.cpp → our lr20xx_lora.c driver + lr20xx_lora.h
+          radio_ops_lr1110.cpp → our lr11xx_lora.c driver on lora_radio.c
+                                 + lora_radio_zc.c + lr11xx_lora.h
+          radio_ops_lr2021.cpp → our lr20xx_lora.c driver on lora_radio.c
+                                 + lora_radio_zc.c + lr20xx_lora.h
 ```
 
 Compile-time selection via the `CONFIG_ZEPHCORE_RADIO_NATIVE` / `_LR1110` / `_LR2021` / `_SX127X` Kconfig options, resolved in `RadioIncludes.h`. The native SX126x path is the default and covers SX1261/62/68, LLCC68, and the STM32WL integrated sub-GHz radio.
+
+The three native radios run on upstream's shared operation handling, `drivers/lora/native/common/lora_radio.c` (ADR 0016): one
+mutex and one operation in flight (`LORA_RADIO_OP_*`), interrupt work dispatched by the operation, the radio woken
+when an operation claims it and put to rest when it ends. Patch `0021` adds the hooks ZephCore needs (its own
+interrupt work queue per radio, exported op primitives, a CAD op slot, microsecond duty-cycle periods, RX re-armed
+before the callback, failed receptions delivered). The ZephCore operations live beside it in
+`common/lora_radio_zc.c` (`patches/zephyr-new`, built by `0021`): a transmit or CAD takes the radio from a running
+reception and can hand it back (`rx_resume`); `recv_async` / `recv_duty_cycle_async` on a running reception only
+take the callback or re-arm in place; cancel ends any reception; the RX-busy gate and the CAD probe. Each radio
+supplies a `struct lora_radio_zc_ops` (interrupt bits, IRQ peek/clear, CAD start/stop/arm, timing) and two policy
+flags: `dc_no_poll` (no bus access in a duty cycle, LR11xx and LR20xx) and `busy_when_contended` (SX126x); a chip that
+can CAD and then transmit by itself adds `cad_tx_start` (LR20xx CAD_LBT, §5.5.1). The driver data
+starts with `struct lora_radio_data` then `struct lora_radio_zc` (`BUILD_ASSERT` in each driver). The SX126x
+(`0003` chip code, `sx126x_zc.c` for its ops and parked-RX watchdog) and since 2026-11-30 the LR11xx
+(`lr11xx_lora.c`) and the LR20xx (`lr20xx_lora.c`) run on it.
 
 The three native drivers share `zc_lora_timing.h`: the true LoRa bandwidths (`zc_lora_bw_hz()`), the LDRO rule (`zc_lora_ldro()`, symbol time over 16.38 ms; both ends of a link must agree on it), and the RX-busy bounds. Packet SNR reaches `LoRaRadio` in quarter dB from all three native drivers (`last_snr_x4` in the ops table); the SX127x backend reports whole dB. A radio bandwidth is accepted only when `zcRadioBwValid()` (`NodePrefs.h`) knows it as a LoRa bandwidth of the build's radio; every setter and prefs loader uses that one test.
 
@@ -385,7 +403,7 @@ The three native drivers share `zc_lora_timing.h`: the true LoRa bandwidths (`zc
 
 **TX Flow** (LBT — current default; `cad.mode == LORA_CAD_MODE_LBT` is set unconditionally in `buildModemConfig`):
 1. `startSendRaw()` → `isReceiving()` final gate → `_tx_active = 1` → **skip** `hwCancelReceive()` and leave `_in_recv_mode = 1` so the driver sees state == RX → `configureTx()` → async send.
-2. SX126x `send_async` entry CAS accepts both `REST_STATE → TX` and `RX → TX`, recording `was_rx`. LBT branch issues `set_standby(RC)` then SetCAD. On CAD-busy: in-driver `sx126x_restart_rx` puts the chip back in RX before `-EBUSY` returns. C++ failure path calls `startReceive()`, which the driver's `lora_recv_async` short-circuits when state is already RX.
+2. SX126x `send_async` (`sx126x_zc.c`) claims the radio from rest or from the running reception, which it remembers in `rx_resume`. The LBT branch stops the reception (standby), runs the CAD as `LORA_RADIO_OP_CAD` and waits for the verdict. On CAD-busy or a failed CAD the radio goes back to that reception (`lora_radio_rx_restart()`) before `-EBUSY` returns; from rest it goes back to sleep. C++ failure path calls `startReceive()`, which the driver's `recv_async` short-circuits when a reception is already running.
 3. On TX success: `_in_recv_mode = 0`, TX wait thread blocks on semaphore (5 s timeout).
 4. On DIO1 `TX_DONE` interrupt → signal raised → restart RX → update stats.
 5. Every attempt is counted for `get lbt.stats`: CAD clear (TX started), CAD busy, other driver error, or refused before
@@ -412,7 +430,7 @@ The three native drivers share `zc_lora_timing.h`: the true LoRa bandwidths (`zc
    `get lbt.stats` (LLD 02 §27, LLD 03 §29, ADR 0006 amendment).
 
 **RX Flow**:
-1. `lora_recv_async()` with callback. SX126x `recv_async` clears `IRQ_ALL` and resets the RX-busy signals on every fresh entry.
+1. `lora_recv_async()` with callback. SX126x RX (re)starts (`rx_start` / `rx_duty_cycle_start` ops) clear `IRQ_ALL` and reset the RX-busy signals; after a packet the reception is re-armed before the callback runs.
 2. ISR writes to 8-slot SPSC ring buffer (drops NEW packet on overflow).
 3. Main thread drains via `recvRaw()`.
 
@@ -430,11 +448,11 @@ isReceiving()
 ```
 
 For SX126x, `hwIsReceiving()` → `sx126x_is_receiving()` reads in this order:
-1. **`data->rx_packet_active`** latch (no SPI). Set by the work handler on `HEADER_VALID`; cleared on every terminal event and RX (re)start. Covers the full payload phase. Bounded by a payload deadline: `header_seen_at_ms` is stamped when the latch is promoted, and once `sx126x_max_payload_ms()` (255-byte airtime at the current SF/BW, CR 4/8, LDRO on, +25% +100 ms) has elapsed the latch is released and the sticky PREAMBLE/SYNC/HEADER bits cleared. Continuous RX has no symbol timer, so without this a `HEADER_VALID` whose packet never completes would hold the TX gate closed until reboot; the DC parked-RX watchdog does not cover it (DC-only, and it treats the latch as a legitimate in-flight packet).
-2. **Mutex-busy conservative** — if the SPI mutex is contended and `state == RX`, return true (the work handler is likely mid-`RxDone`).
-3. **Duty-cycle sleep phase** — with RX duty cycle on, `state == RX` and BUSY high, return false without SPI: the chip is asleep, and a status read would wait for the next RX window. `checkSend()` then defers on `isRadioReady()` (`hold-ready`, one slot draw) instead of transmitting at the start of that window (ADR 0006 amendment 2026-11-30). After a preamble the chip stays in RX with BUSY low, so steps 4-5 still run.
+1. **`zc.rx_packet_active`** latch (no SPI). Set on `HEADER_VALID` when the interrupt work reads the status (`sx126x_zc_irq_note()`); cleared on every terminal event and RX (re)start. Covers the full payload phase. Bounded by a payload deadline: `header_seen_at_ms` is stamped when the latch is promoted, and once `sx126x_max_payload_ms()` (255-byte airtime at the current SF/BW, CR 4/8, LDRO on, +25% +100 ms) has elapsed the latch is released and the sticky PREAMBLE/SYNC/HEADER bits cleared. Continuous RX has no symbol timer, so without this a `HEADER_VALID` whose packet never completes would hold the TX gate closed until reboot; the DC parked-RX watchdog does not cover it (DC-only, and it treats the latch as a legitimate in-flight packet).
+2. **Mutex-busy conservative** — if the radio mutex is taken and the operation is a reception, return true (the interrupt work is likely mid-`RxDone`).
+3. **Duty-cycle sleep phase** — with `LORA_RADIO_OP_RX_DUTY_CYCLE` and BUSY high, return false without SPI: the chip is asleep, and a status read would wait for the next RX window. `checkSend()` then defers on `isRadioReady()` (`hold-ready`, one slot draw) instead of transmitting at the start of that window (ADR 0006 amendment 2026-11-30). After a preamble the chip stays in RX with BUSY low, so steps 4-5 still run.
 4. **`HEADER_VALID` raw bit** — covers the microseconds between DIO1 firing and the work handler running.
-5. **`PREAMBLE_DETECTED` raw bit with SF-aware grace** — `PREAMBLE_DETECTED` is masked off DIO1 (fires on noise), but visible in the IRQ register. On first observation, `is_receiving` records `data->preamble_seen_at_ms`; subsequent calls return true until either `HEADER_VALID` promotes the latch (timestamp reset) or `(preamble_len + 8) × 2^SF / BW` ms elapses — at which point the bit is explicitly cleared and TX is allowed. Grace scales with SF: ~82 ms at SF8, ~786 ms at SF12.
+5. **`PREAMBLE_DETECTED` raw bit with SF-aware grace** — `PREAMBLE_DETECTED` is masked off DIO1 (fires on noise), but visible in the IRQ register. On first observation, `is_receiving` records `zc.preamble_seen_at_ms`; subsequent calls return true until either `HEADER_VALID` promotes the latch (timestamp reset) or `(preamble_len + 8) × 2^SF / BW` ms elapses — at which point the bit is explicitly cleared and TX is allowed. Grace scales with SF: ~82 ms at SF8, ~786 ms at SF12.
 
 The poll path is otherwise non-destructive — IRQ bits are cleared only by the work-handler bulk clear (on any DIO1 event), explicit `clear_irq_status(IRQ_ALL)` at every RX (re)start, the grace-expiry one-bit clear for foreign preambles, and the payload-deadline clear in step 1.
 
@@ -443,13 +461,13 @@ The poll path is otherwise non-destructive — IRQ bits are cleared only by the 
 `Dispatcher::checkSend()` tracks `cad_busy_start` while `isReceiving()` keeps the TX gate closed; every reception that ends resets it. If `getRxStuckDuration()` elapses (max(10 s, 3 x max-packet airtime); upstream uses `getCADFailMaxDuration()`, 4 s from the first hold), the dispatcher calls `_radio->recoverRxState()` and then tries the pending transmit. That attempt still passes the final `isReceiving()` gate and the driver's LBT CAD, so a fresh busy reading re-queues it; nothing is transmitted over a CAD busy, except a packet past `cad.ceiling` (§5.2). `LoRaRadio::recoverRxState()` does:
 
 ```cpp
-hwCancelReceive();              // RX → IDLE → STANDBY → SLEEP (REST_STATE)
+hwCancelReceive();              // ends the reception: standby, then sleep
 atomic_set(&_in_recv_mode, 0);  // resync C++ side
 _config_cached = false;         // force full lora_config on the way back
-startReceive();                 // CAS(REST → RX) clears latch + IRQ
+startReceive();                 // fresh entry clears latch + IRQ
 ```
 
-This walks the chip through REST so the driver's `lora_recv_async` entry CAS (`REST_STATE → RX`) actually succeeds — a bare `startReceive()` from `state == RX` would fail with `-EBUSY` and set `_in_recv_mode = 0` while the driver still thinks it's in RX.
+This walks the chip through rest so the next reception is a fresh entry. A bare `startReceive()` on a running reception only takes the new callback (the in-place path), which would leave the stuck IRQ bits and latch as they were.
 
 ### 5.2.3 Received Header Without Payload CRC
 
@@ -545,9 +563,9 @@ The custom `lr11xx_lora.c` driver handles several LR1110 firmware bugs:
 - **BUSY-high wedge**: a command racing the autonomous `SetRxDutyCycle` sleep phase can leave the chip BUSY-high with DIO1 low. No IRQ ever fires, so the event-driven driver never re-arms and the node goes permanently deaf. A wedge-recovery watchdog on its own work queue (`lr11xx_wedge`, `K_PRIO_COOP(7)`) checks every 3 s: after 12 s of DIO1 silence it polls the BUSY GPIO continuously for 250 ms, and a dwell with no low edge means a genuine wedge → hardware reset + RX restart. False-positive free by construction — a healthy chip, continuous or duty-cycled, always drops BUSY low within one cycle. Reads the GPIO only (no SPI), so it cannot itself disturb the chip or race the autonomous DC state machine.
 - **Duty-cycle ownership (BUSY is not a mode flag)**: UM §7.2.6 ends the RxDutyCycle loop on exactly three events — a packet (chip returns to the configured fallback, `STDBY_RC`), a host `SetStandby`, or **an NSS falling edge waking the chip from the sleep phase**, for which the manual adds "the user should send the `SetStandby(...)` command". Every host command is an NSS edge, so a command landing in the sleep phase silently ends the cycle: no IRQ, no flag, and every re-arm site hangs off RX_DONE or an error, which cannot fire on a receiver that is no longer listening. The node goes deaf until something independently calls `startReceive()` — which is precisely what the periodic housekeeping tick removed in `fe6e585` (2026-07-28, three days after the 1.16.7 tag) had been doing, and why the duty cycle "worked" in 1.16.7. Measured on a T1000-E 2026-08-24: **10 packets against an SX1262's 94** over 85 minutes with the cycle armed; parity with it off.
 
-  The guard this replaces was a BUSY read before each command, and it cannot be made correct here. BUSY is high in the sleep phase (command fatal) **and** through ordinary Rx (command harmless), so the pin does not distinguish them — 406 of 407 sampler bursts refused with the cycle armed, 76 of 76 with it off — and it is check-then-act regardless, since the chip can enter sleep between the read and the NSS assert. The driver takes ownership instead: `lr11xx_dc_suspend()` / `lr11xx_dc_resume()` bracket any work that must touch the chip, ending the cycle with the `SetStandby` the manual asks for and re-arming explicitly. `is_receiving()` is deliberately *not* bracketed — it runs on the TX gate, where standing the cycle down would end the reception being asked about — and answers from the DIO1-stamped latch with no bus access. Restored parity to 10/10, the sampler to zero refusals, and adaptive CAD from 2 probes in 9 h to ~20 per 5 min. Identical treatment in the LR2021 driver, whose DS §6.3.8 states the same three rules word for word (**untested on hardware** — no X1 available).
+  The guard this replaces was a BUSY read before each command, and it cannot be made correct here. BUSY is high in the sleep phase (command fatal) **and** through ordinary Rx (command harmless), so the pin does not distinguish them — 406 of 407 sampler bursts refused with the cycle armed, 76 of 76 with it off — and it is check-then-act regardless, since the chip can enter sleep between the read and the NSS assert. The driver takes ownership instead: every command that must reach the chip in a duty cycle ends the cycle first with the `SetStandby` the manual asks for and re-arms it explicitly: the RSSI bracket (`lr11xx_rssi_begin()` / `_end()`), RX boost, and the claim of the radio by a transmit, CAD or recalibration (`lora_radio`, LLD 04 §21). `is_receiving()` is deliberately *not* bracketed — it runs on the TX gate, where standing the cycle down would end the reception being asked about — and answers from the DIO1-stamped latch with no bus access. Restored parity to 10/10, the sampler to zero refusals, and adaptive CAD from 2 probes in 9 h to ~20 per 5 min. Identical treatment in the LR2021 driver, whose DS §6.3.8 states the same three rules word for word (**untested on hardware** — no X1 available).
 
-  Two consequences worth keeping straight: the per-packet re-arm skips the standby after RX_DONE (`restart_rx(data, in_standby=true)`) because the chip has already performed it to spec, and the Rx-boost re-apply was dropped from the duty-cycle paths — §7.2.6 saves and restores the device configuration across each wake, so it was a redundant write inherited by analogy from the SX126x, which genuinely does need one (DS §9.6 retention list).
+  Two consequences worth keeping straight: the per-packet re-arm skips the standby after RX_DONE (the driver's `in_standby` flag) because the chip has already performed it to spec, and the Rx-boost re-apply was dropped from the duty-cycle paths — §7.2.6 saves and restores the device configuration across each wake, so it was a redundant write inherited by analogy from the SX126x, which genuinely does need one (DS §9.6 retention list).
 
 - **Stale SPI reply read as data**: a read is two NSS windows (command, then answer) with a BUSY wait between them. `wait_on_busy()` returns immediately on a BUSY that reads low and cannot distinguish "command finished" from "BUSY has not risen yet", so the answer window can clock out the chip's default status / IRQ stream instead of the payload — silently, since the caller parses IRQ bits as a plausible short integer. `lr11xx_hal_read()` therefore checks the stat1 command-status byte it used to discard and re-issues the command (3 attempts) unless it reports `CMD_DATA`. Same guard in the LR2021 HAL; upstream MeshCore hit this as [PR #3261](https://github.com/meshcore-dev/MeshCore/pull/3261).
 - **Boot-time HF_XOSC_START_ERR**: after a POR the chip calibrates before it knows a TCXO is fitted, so a TCXO board latches the bit before the driver sends anything. `lr11xx_hw_init()` logs and clears it before SetTcxoMode, so the error read after Calibrate reports only real failures. It used to warn `System errors at init: 0x0020` on every T1000-E boot (LLD 04 §20).
@@ -595,7 +613,7 @@ sweep data it delivers about 16.4 dBm for a +22 dBm request (LLD 05 §20).
 every sleep this driver issues (all with retention), so it does **not** belong on
 the Tx/Rx path — Semtech's `ral_lr20xx_init()` calibrates once at init and never
 during operation. It runs only at `lora_config()`, after `lr20xx_hardware_reset()`
-(a chip reset discards it) and in `reset_agc()`. `CalibFE` takes up to three
+(a chip reset discards it) and in `lr20xx_recalibrate()`. `CalibFE` takes up to three
 **point** frequencies in 4 MHz steps, unlike the SX126x/LR11xx `CalibrateImage`
 band pair with datasheet-prescribed edges, so the operating frequency can be used
 directly. The argument is quantised and the SDK rounds **up** where the chip's
@@ -603,7 +621,7 @@ own no-argument default truncates **down**, so both 4 MHz neighbours are
 calibrated, nearest first — sidestepping an undocumented reuse rule. (The
 "±20 MHz" tolerance comes from a BSP comment, not the datasheet.)
 
-**LBT and CAD_LBT.** `lr20xx_do_cad()` uses **LoRa CAD** (`SetLoraCadParams` /
+**LBT and CAD_LBT.** `lr20xx_cad_arm()` uses **LoRa CAD** (`SetLoraCadParams` /
 `SetLoraCAD`) with the per-SF `det_peak` of DS Table 6-19 — not the generic
 RSSI-threshold CAD, which cannot see a LoRa signal below the noise floor. The two
 commands have **different exit-mode encodings**; always use
@@ -612,16 +630,18 @@ CAD→Tx itself, removing ~3.9 ms of host round-trip (measured). Its `cad_timeou
 doubles as the Tx timeout and is 24 bits of 32 MHz periods = **524 ms maximum**,
 so transmits whose airtime exceeds that take the classic host path instead — at
 SF7/BW62.5 the crossover is roughly a 96-byte payload. Without that guard the
-timeout wraps and truncates the packet on air.
+timeout wraps and truncates the packet on air. The driver offers it to the shared
+layer as `cad_tx_start` (`lr20xx_cad_tx_start()` answers `-ENOTSUP` above the
+ceiling); a clear verdict makes the operation the transmit in the interrupt work.
 The packet is written to the TX FIFO *before* the CAD, so a busy verdict leaves it
 there; both send paths therefore clear the FIFO before every write. Without that,
 each busy verdict added one packet of lag to every later transmit until a reset
 (fixed 2026-11-17, LLD 05 §19).
 
 **RX duty cycle.** An NSS falling edge terminates the cycle (DS §6.3.8), so
-incidental pollers must not issue SPI into a sleep window, and TX stands the
-cycle down deliberately via `lr20xx_dc_takeover()`. `restart_rx()` issues
-`SetStandby` before re-arming, because a header or CRC error does **not**
+incidental pollers must not issue SPI into a sleep window, and every claim of
+the radio (transmit, CAD, RSSI, RX boost) stands the cycle down with `SetStandby`
+first. `lr20xx_rx_duty_cycle_start()` issues `SetStandby` before re-arming, because a header or CRC error does **not**
 terminate the loop (§6.3.8 ends it on packet *reception*) and re-arming a live
 cycle is refused — a refusal that latches CMD_ERROR, holds DIO1 high and used to
 drive the safety path into a five-strike hardware reset.
@@ -1206,7 +1226,7 @@ Applied automatically at CMake configure time; a failed patch aborts the configu
 | Patch | Risk | Purpose |
 |-------|------|---------|
 | 0001-lora-lr11xx-lr20xx-build | LOW | Registers the LR11xx and LR20xx drivers in the Zephyr LoRa build |
-| 0003-lora-sx126x-native | **HIGH** | DIO1 work queue, duty cycle, CAD (symbol count encoded as `cadSymbolNum`), RX-busy gating, band RSSI/AGC calibration, PA/OCP tuning, extension API |
+| 0003-lora-sx126x-native | **HIGH** | SX126x chip code on the shared operation handling: `lora_radio_ops` (DIO1 work queue, duty cycle, RX re-entry), CAD tables (symbol count encoded as `cadSymbolNum`), band RSSI/AGC calibration, PA/OCP tuning, errata, FEM, chip-level extension API; the ZephCore operations are in `patches/zephyr-new/.../sx126x_zc.c` |
 | 0004-lora-sx127x-62k5-bandwidth | LOW | Adds 62.5 kHz bandwidth to the loramac-node backend |
 | 0005-gnss-config-and-version-query | MEDIUM | Air530Z nav-rate config + `$PCAS06` version query; NMEA generic dump |
 | 0006-blobs-py | LOW | Fix `west blobs fetch` KeyError |
@@ -1215,6 +1235,8 @@ Applied automatically at CMake configure time; a failed patch aborts the configu
 | 0009-display-ssd16xx-fill-ram-white | LOW | E-paper helpers: `ssd16xx_fill_ram_white()` (full-refresh-to-white anti-ghosting) and `ssd16xx_deep_sleep()` (deep sleep mode 1 when the screen goes off; the next display call wakes it with a hardware reset and reloads the profile, RAM kept) |
 | 0010-uarte-pm-suspend-bounded-rxto-wait | MEDIUM | Bounds the nRF UARTE STOPRX/RXTO spin on PM suspend; unbounded upstream, wedges the mesh thread |
 | 0019-usb-cdc-acm-poll-out-flush | MEDIUM | USB CDC ACM: a full TX buffer is handed to the stack from `poll_out()` and `fifo_fill()`, and only the current buffer counts as free space while the bus is suspended. Without it console bursts are cut at 64 bytes and a companion can hang on its first reply after boot |
+| 0020-sensor-ina219-suspend-power-down | LOW | INA219 PM suspend writes power-down mode (6 uA typ) instead of ADC-off (0.7 mA typ) |
+| 0021-lora-radio-hooks | **HIGH** | Hooks in upstream's shared LoRa operation handling (`lora_radio.c`) for the SX126x, LR11xx and LR20xx, and the build of `lora_radio_zc.c`: interrupt work queue per radio, exported op primitives, CAD op slot, microsecond duty-cycle periods, RX re-armed before the callback, failed receptions delivered (ADR 0016) |
 
 **One patch per file.** No upstream file is touched by more than one patch, so
 apply order is irrelevant and no patch can be anchored inside another's added
@@ -1224,7 +1246,7 @@ in that patch's preamble. `0002` is a deliberate numbering gap. Add a new
 sx126x fix by regenerating `0003`, never by stacking an `0016` on it — see
 `WEST_UPDATE.md`.
 
-New drivers in `patches/zephyr-new/` (LR11xx, LR20xx, native-Linux SPI/GPIO, DTS bindings) are copied — not patched — into the Zephyr tree at configure time.
+New drivers in `patches/zephyr-new/` (LR11xx, LR20xx, the ZephCore operation layer `common/lora_radio_zc.c` and the SX126x part `sx126x_zc.c`, native-Linux SPI/GPIO, DTS bindings) are copied — not patched — into the Zephyr tree at configure time.
 
 ### 9.5 Flash Partition Layouts
 
@@ -1508,7 +1530,7 @@ deliberately diagnostic-only and recover nothing.
 
 | Watchdog | Location | Period | Trigger → action |
 |----------|----------|--------|------------------|
-| SX126x parked-RX | `patches/zephyr/0003-lora-sx126x-native.patch` (`sx126x_dc_watchdog_handler`) | `2×(preamble+8)` symbols, floor 250 ms | Duty-cycle only. Two consecutive samples showing the chip parked in full RX after a false preamble detect → re-arm the DC cycle. Two-strike so a sighting can never fall inside one real packet's preamble→header gap and abort a live reception. Counted by `get dc.restarts`. |
+| SX126x parked-RX | `patches/zephyr-new/drivers/lora/native/sx126x/sx126x_zc.c` (`zc_dc_watchdog_handler`) | `2×(preamble+8)` symbols, floor 250 ms | Duty-cycle only. Two consecutive samples showing the chip parked in full RX after a false preamble detect → re-arm the DC cycle. Two-strike so a sighting can never fall inside one real packet's preamble→header gap and abort a live reception. Counted by `get dc.restarts`. |
 | LR11xx wedge-recovery | `lr11xx_lora.c` (`lr11xx_wedge_watchdog_handler`, own `lr11xx_wedge` queue) | 3 s | DIO1 silent >12 s **and** BUSY continuously high for a 250 ms confirm poll → hardware reset + RX restart. See [5.4](#54-lr1110-driver-errata-workarounds). |
 | Radio stall | `Dispatcher::maintenanceLoop()` | `RADIO_STALL_THRESHOLD_MS` (8 s) | Radio neither in RX nor mid-TX for the whole window → latch `ERR_EVENT_STARTRX_TIMEOUT`. **Diagnostic only.** The bit is surfaced everywhere: repeater/room-server `stats`, binary telemetry, MQTT uplink, and the companion's BLE device-status response. |
 | Contact-dump stall | `main_companion.cpp` housekeeping | housekeeping tick | Dump active and the iterator cursor unmoved across a whole tick → re-post `MESH_EVENT_CONTACT_ITER`. The dump is pumped solely by the BLE/USB tx-idle callback, so one lost kick would strand it silently. |
@@ -1523,7 +1545,7 @@ Timeouts and deadlines that are watchdogs in everything but name:
 
 | Mechanism | Location | Bounds |
 |-----------|----------|--------|
-| RX-latch payload deadline | all three custom radio paths: SX126x `patch 0003` ("Bound the lifetime of the RX-busy latch"), `lr11xx_lora.c`, `lr20xx_lora.c` (`header_seen_at_ms` + `*_max_payload_ms()`) | A `HEADER_VALID` whose packet never completes would pin the TX gate closed and silently mute the node — continuous RX has no symbol timer. Released at 255-byte airtime +25% +100 ms. See [5.2.1](#521-rx-busy-gate-tx-during-rx-prevention). |
+| RX-latch payload deadline | all three custom radio paths: `lora_radio_zc.c` (`lora_radio_zc_is_receiving()`, `*_max_payload_ms()` from each driver) | A `HEADER_VALID` whose packet never completes would pin the TX gate closed and silently mute the node — continuous RX has no symbol timer. Released at 255-byte airtime +25% +100 ms. See [5.2.1](#521-rx-busy-gate-tx-during-rx-prevention). |
 | Stuck-DIO1 counter | `lr11xx_lora.c` and `lr20xx_lora.c` | 5 empty DIO1 cycles → hardware reset. Counting rather than timing; on the LR11xx it complements the wedge watchdog rather than replacing it. |
 | CAD timeout | `Dispatcher::checkSend()` | 10 s (or 3 max-length packets) of `isReceiving()` busy with no reception ending → `ERR_EVENT_CAD_TIMEOUT` + `recoverRxState()`, then the transmit is tried through the final gate and the driver's LBT CAD (never over a CAD busy). See [5.2.2](#522-cad-timeout-recovery). |
 | Chip-side TX timeout | SX126x `SetTx` deadline (`patch 0003`, "Scale the chip-side Tx timeout from airtime instead of a fixed 10 s"; airtime +25% +500 ms, floored at 10 s, clamped 262143 ms); LR2021 `TIMEOUT` IRQ handler | The chip stops the transmission when this fires, so a fixed value is a truncation, not a safeguard — at SF12/BW62.5 the old flat 10 s cut every packet from 76 bytes up. |

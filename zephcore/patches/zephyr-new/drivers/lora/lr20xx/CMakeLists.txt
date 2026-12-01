@@ -28,4 +28,7 @@ zephyr_library_sources(
 )
 zephyr_library_include_directories(${LR20XX_SDK_DIR})
 
+# The shared operation handling (lora_radio.c) and the ZephCore operations
+zephyr_library_include_directories(${ZEPHYR_BASE}/drivers/lora/native/common)
+
 zephyr_library_add_dependencies(offsets_h)
