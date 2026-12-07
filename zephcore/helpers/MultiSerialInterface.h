@@ -26,8 +26,13 @@ private:
 
   bool _enabled = false;
   RegisteredInterface _interfaces[MAX_INTERFACES] = {};
+  BaseSerialInterface* _last_rx = nullptr;  // ZEPHCORE: the interface the last frame was read from
 
 public:
+  // ZEPHCORE: for CompanionSerial, which sends a reply to the client that asked (LLD 08)
+  BaseSerialInterface* lastSource() const { return _last_rx; }
+  BaseSerialInterface* interfaceAt(int i) const { return (i >= 0 && i < MAX_INTERFACES) ? _interfaces[i].instance : nullptr; }
+
   bool addInterface(InterfaceType type, BaseSerialInterface* iface) {
     // make sure an interface was provided
     if(iface == nullptr){
@@ -193,7 +198,8 @@ public:
       if(iface.instance && iface.instance->isEnabled()){
         size_t frameSize = iface.instance->checkRecvFrame(dest);
         if(frameSize > 0){
-          return frameSize; 
+          _last_rx = iface.instance;  // ZEPHCORE
+          return frameSize;
         }
       }
     }

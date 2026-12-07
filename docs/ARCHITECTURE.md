@@ -690,7 +690,7 @@ Handles the binary BLE protocol with ~50 command opcodes. Key features:
 - **Offline queue**: circular buffer with peek/confirm pattern (survives BLE drops); `CONFIG_ZEPHCORE_OFFLINE_QUEUE_SIZE`, default 256 frames (lowered on RAM-bound boards)
 - **ACK tracking**: 8-slot table, computes expected ACK = SHA256(secret + hash)[0:4]
 - **Contact iteration**: Streaming protocol with `lastmod` filtering for incremental sync. The dump advances only
-  while a client is connected and every connected transport has room; it is cancelled when the last client leaves
+  while a client is connected and the client that asked for it has room; it is cancelled when the last client leaves
 - **Lazy write batching**: dirty contacts and channels are written 5 s after the last change, so a burst (a contacts import) is written once; a contact change that only refreshes liveness waits up to an hour (`LAZY_WRITE_LIVENESS_MS`)
 - **Protocol versioning**: V2/V3 frame format negotiation with phone app
 - **Ed25519 signing**: 3-phase flow (start→data→finish) for signing up to 8KB
@@ -1081,8 +1081,10 @@ starts at `CONFIG_ZEPHCORE_LED_DEFAULT_BRIGHTNESS` (100; `sensecap_solar` 10).
 
 Companion transports, as upstream's `companion_radio`: each is a `BaseSerialInterface`
 (`adapters/transport/CompanionInterfaces.h`) registered in one `MultiSerialInterface`, so
-BLE, USB/UART and TCP can all be connected at once; every connected client gets every
-frame (a reply to one app also reaches the other).
+BLE, USB/UART and TCP can all be connected at once. `app/CompanionSerial.h` sends a reply to the client whose
+command it answers: that client gets it in order and never loses it (held while its transport is full, and no
+command is read meanwhile); every other connected client gets a copy only if it has room, so a client that stops
+reading holds up nobody. Pushes go to every client, lossy.
 
 - **`adapters/ble/ZephyrBLE.cpp`** (+ `ble_gatt_layout.cpp`, `ble_dfu.cpp`): BLE NUS. Blocks ESP32 light sleep from
   connect until the link is encrypted (pairing does not survive sleep); an encrypted link and advertising do not
