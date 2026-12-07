@@ -64,6 +64,17 @@ uint32_t Mesh::getCADFailRetryDelay() const {
   return lbtBackoffDelayMs(slot * lbtWindowSlots(), slot, _rng->nextInt(0, 0xFFFFFFFFu));
 }
 
+// ZEPHCORE: a TRACE whose hash list names this node more than TRACE_MAX_VISITS times
+// is not forwarded (LLD 02).
+#define TRACE_MAX_VISITS  4
+static bool traceVisitsOk(const LocalIdentity& self, const uint8_t* list, uint8_t len, uint8_t sz) {
+  int visits = 0;
+  for (int k = 0; k + sz <= len; k += sz) {
+    if (self.isHashMatch(&list[k], sz) && ++visits > TRACE_MAX_VISITS) return false;
+  }
+  return true;
+}
+
 int Mesh::searchPeersByHash(const uint8_t* hash) {
   return 0;  // not found
 }
@@ -91,7 +102,9 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
         onTraceRecv(pkt, trace_tag, auth_code, flags, pkt->path, &pkt->payload[i], len);
       } else if (offset + (1 << path_sz) > len) {
         // ZEPHCORE: the next hash entry must be whole
-      } else if (self_id.isHashMatch(&pkt->payload[i + offset], 1 << path_sz) && allowPacketForward(pkt) && !_tables->wasSeen(pkt)) {
+      } else if (self_id.isHashMatch(&pkt->payload[i + offset], 1 << path_sz) && allowPacketForward(pkt)
+                 && traceVisitsOk(self_id, &pkt->payload[i], len, 1 << path_sz)  // ZEPHCORE
+                 && !_tables->wasSeen(pkt)) {
         _tables->markSeen(pkt);
         // append SNR (Not hash!)
         pkt->path[pkt->path_len++] = (int8_t) (pkt->getSNR()*4);

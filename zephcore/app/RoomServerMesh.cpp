@@ -653,7 +653,7 @@ void RoomServerMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int send
     memcpy(&sender_timestamp, data, 4);
     // ZEPHCORE: requests keep their own mark, so a request cannot lock out login
     // or posting (LLD 07 section 28).
-    if (sender_timestamp < client->last_req_timestamp) {
+    if (sender_timestamp <= client->last_req_timestamp) {  // ZEPHCORE: was <, a repeated request was taken twice
       LOG_DBG("onPeerDataRecv: possible replay attack");
     } else if (data[4] == REQ_TYPE_KEEP_ALIVE && len > 9 && !StrHelper::isZeroPadding(&data[9], len - 9)) {
       // ZEPHCORE: a keep-alive is 9 bytes, then zero padding; anything else is

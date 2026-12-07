@@ -246,3 +246,20 @@ TEST(mac_fail_throttle_shared, "UNIT-CHAT-009", "Two Meshes of one node (forward
     send(b, 101);
     CHECK(calls == budget);                                         // spent on both
 }
+TEST(trace_visit_cap, "UNIT-CHAT-010", "A TRACE whose hash list names this node 4 times is forwarded, 5 times is not") {
+    for (int visits : {4, 5}) {
+        ChatFixture f; f.mesh.forward = true;
+        uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+        f.mesh.self_id.fromSeed(seed);
+        f.mesh.begin();
+        // 1-byte hashes (flags 0), no hop done yet: the first entry is this node's, then other nodes between visits.
+        std::vector<uint8_t> raw = {uint8_t((PAYLOAD_TYPE_TRACE << 2) | ROUTE_TYPE_DIRECT), 0, 1, 2, 3, 4, 5, 6, 7, 8, 0x00};
+        for (int v = 0; v < visits; ++v) {
+            raw.push_back(f.mesh.self_id.pub_key[0]);
+            raw.push_back(uint8_t(f.mesh.self_id.pub_key[0] ^ 0x5A));
+        }
+        f.radio.incoming.push_back(raw);
+        f.mesh.loop();
+        CHECK(f.radio.attempts == (visits == 4 ? 1 : 0));
+    }
+}
