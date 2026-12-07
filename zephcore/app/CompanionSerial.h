@@ -23,6 +23,7 @@
 class CompanionSerial : public BaseSerialInterface {
 	MultiSerialInterface &_inner;
 	BaseSerialInterface *_held_for = nullptr;  /* the client a held reply belongs to */
+	BaseSerialInterface *_answering = nullptr;  /* overrides the last command's client */
 	uint16_t _held_len = 0;  /* 0 = nothing held */
 	uint8_t _held[MAX_FRAME_SIZE];
 
@@ -31,16 +32,22 @@ class CompanionSerial : public BaseSerialInterface {
 		return t != nullptr && t->isEnabled() && t->isConnected();
 	}
 
-	/* The client the last command came from, while it is connected. */
+	/* The client replies belong to, while it is connected. */
 	BaseSerialInterface *asker() const
 	{
-		BaseSerialInterface *t = _inner.lastSource();
+		BaseSerialInterface *t = _answering != nullptr ? _answering : _inner.lastSource();
 
 		return listening(t) ? t : nullptr;
 	}
 
 public:
 	explicit CompanionSerial(MultiSerialInterface &inner) : _inner(inner) {}
+
+	/* The client the last command came from: the owner of a multi-frame reply. */
+	BaseSerialInterface *source() const { return _inner.lastSource(); }
+	/* Until answerSource(), write and pace for `client`, whoever asked last. */
+	void answer(BaseSerialInterface *client) { _answering = client; }
+	void answerSource() { _answering = nullptr; }
 
 	void enable() override { _inner.enable(); }
 	void disable() override { _inner.disable(); }
