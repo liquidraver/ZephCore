@@ -688,7 +688,9 @@ mesh::Mesh
 
 Handles the binary BLE protocol with ~50 command opcodes. Key features:
 - **Offline queue**: circular buffer with peek/confirm pattern (survives BLE drops); `CONFIG_ZEPHCORE_OFFLINE_QUEUE_SIZE`, default 256 frames (lowered on RAM-bound boards)
-- **ACK tracking**: 8-slot table, computes expected ACK = SHA256(secret + hash)[0:4]
+- **ACK tracking**: 16-slot table (`CONFIG_ZEPHCORE_ACK_TABLE_SIZE`), computes expected ACK = SHA256(secret + hash)[0:4]; a late ACK is still pushed to the app
+- **Routes that delivered** (`helpers/RouteHold.h`, RAM only, 8 contacts): a route over which a direct text was ACKed is kept when a path return brings another; the path return's ACK or response is still taken. The hold ends after two direct texts in a row get no ACK within the time given to the app, when the app resets the path, or when the contact repeats a text we ACKed
+- **Lost ACK**: the first repeat of a text already received (same sender and timestamp, `TextRepeats`, 8 texts) is ACKed by flood instead of over the route; a flooded text is answered with a flooded path return as before
 - **Contact iteration**: Streaming protocol with `lastmod` filtering for incremental sync. The dump advances only
   while a client is connected and the client that asked for it has room; it is cancelled when the last client leaves
 - **Lazy write batching**: dirty contacts and channels are written 5 s after the last change, so a burst (a contacts import) is written once; a contact change that only refreshes liveness waits up to an hour (`LAZY_WRITE_LIVENESS_MS`)

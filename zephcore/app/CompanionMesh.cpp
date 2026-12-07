@@ -237,6 +237,21 @@ bool CompanionMesh::onContactPathRecv(ContactInfo &from, uint8_t *in_path, uint8
 			return false;  // don't send reciprocal path
 		}
 	}
+	/* A route that delivered stays; the path return's extra is still taken (LLD 06) */
+	if (from.out_path_len != OUT_PATH_UNKNOWN) {
+		uint32_t held = routeFingerprint(from.out_path, from.out_path_len, MAX_PATH_SIZE);
+
+		if (_route_hold.holds(from.id.pub_key, held) &&
+		    routeFingerprint(out_path, out_path_len, MAX_PATH_SIZE) != held) {
+			LOG_DBG("onContactPathRecv: keeping a route that delivered");
+			if (extra_type == PAYLOAD_TYPE_ACK && extra_len >= 4) {
+				processAck(extra);
+			} else if (extra_type == PAYLOAD_TYPE_RESPONSE && extra_len > 0) {
+				onContactResponse(from, extra, extra_len);
+			}
+			return true;
+		}
+	}
 	// let base class handle non-discovery path responses
 	return BaseChatMesh::onContactPathRecv(from, in_path, in_path_len,
 		out_path, out_path_len, extra_type, extra, extra_len);
@@ -246,6 +261,7 @@ void CompanionMesh::loop()
 {
 	BaseChatMesh::loop();
 	drainPendingChannelInfos();
+	countMissedAcks();
 
 	/* Check for pending lazy contact/channel writes */
 	int64_t now = _ms->getMillis();
@@ -605,15 +621,24 @@ bool CompanionMesh::continueContactIteration()
 	}
 }
 
-void CompanionMesh::addPendingAck(uint32_t expected, int contact_idx)
+void CompanionMesh::addPendingAck(uint32_t expected, int contact_idx, const ContactInfo *direct_to,
+				 uint32_t wait_ms)
 {
 	uint32_t now_ms = (uint32_t)_ms->getMillis();
+	AckEntry e = {};
+
+	e.expected_ack = expected;
+	e.contact_idx = contact_idx;
+	e.sent_time = now_ms;
+	e.active = true;
+	if (direct_to != nullptr) {
+		e.direct = true;
+		e.route_fp = routeFingerprint(direct_to->out_path, direct_to->out_path_len, MAX_PATH_SIZE);
+		e.wait_ms = wait_ms;
+	}
 	for (int i = 0; i < ACK_TABLE_SIZE; i++) {
 		if (!_ack_table[i].active) {
-			_ack_table[i].expected_ack = expected;
-			_ack_table[i].contact_idx = contact_idx;
-			_ack_table[i].sent_time = now_ms;
-			_ack_table[i].active = true;
+			_ack_table[i] = e;
 			return;
 		}
 	}
@@ -629,24 +654,41 @@ void CompanionMesh::addPendingAck(uint32_t expected, int contact_idx)
 			idx = i;
 		}
 	}
-	_ack_table[idx].expected_ack = expected;
-	_ack_table[idx].contact_idx = contact_idx;
-	_ack_table[idx].sent_time = now_ms;
-	_ack_table[idx].active = true;
+	_ack_table[idx] = e;
 }
 
-int CompanionMesh::findAndRemoveAck(uint32_t ack, uint32_t *out_sent_time)
+int CompanionMesh::findAndRemoveAck(uint32_t ack, AckEntry *out)
 {
 	for (int i = 0; i < ACK_TABLE_SIZE; i++) {
 		if (_ack_table[i].active && _ack_table[i].expected_ack == ack) {
-			if (out_sent_time) {
-				*out_sent_time = _ack_table[i].sent_time;
+			if (out) {
+				*out = _ack_table[i];
 			}
 			_ack_table[i].active = false;
 			return _ack_table[i].contact_idx;
 		}
 	}
 	return -1;
+}
+
+/* A direct text whose wait ran out without an ACK counts once against the route
+ * it was sent over (LLD 06). The entry stays: a late ACK is still reported. */
+void CompanionMesh::countMissedAcks()
+{
+	uint32_t now = (uint32_t)_ms->getMillis();
+
+	for (int i = 0; i < ACK_TABLE_SIZE; i++) {
+		AckEntry &e = _ack_table[i];
+		ContactInfo ci;
+
+		if (!e.active || !e.direct || e.missed || (uint32_t)(now - e.sent_time) < e.wait_ms) {
+			continue;
+		}
+		e.missed = true;
+		if (getContactByIdx(e.contact_idx, ci)) {
+			_route_hold.missed(ci.id.pub_key, e.route_fp);
+		}
+	}
 }
 
 /* DataStoreHost interface */
@@ -764,15 +806,20 @@ ContactInfo *CompanionMesh::processAck(const uint8_t *data)
 	uint32_t ack_crc;
 	memcpy(&ack_crc, data, 4);
 
-	uint32_t sent_time = 0;
-	int contact_idx = findAndRemoveAck(ack_crc, &sent_time);
+	AckEntry e = {};
+	int contact_idx = findAndRemoveAck(ack_crc, &e);
 	if (contact_idx >= 0) {
 		ContactInfo ci;
 		if (getContactByIdx(contact_idx, ci)) {
 			uint8_t ack_push[8];
 			memcpy(ack_push, data, 4);
 			uint32_t now = (uint32_t)_ms->getMillis();
-			uint32_t trip_time = now - sent_time;
+			uint32_t trip_time = now - e.sent_time;
+			/* A direct text acknowledged over the route still stored: it delivered */
+			if (e.direct &&
+			    routeFingerprint(ci.out_path, ci.out_path_len, MAX_PATH_SIZE) == e.route_fp) {
+				_route_hold.delivered(ci.id.pub_key, e.route_fp, now);
+			}
 			put_le32(&ack_push[4], trip_time);
 			sendPush(PUSH_CODE_SEND_CONFIRMED, ack_push, 8);
 			return lookupContactByPubKey(ci.id.pub_key, PUB_KEY_SIZE);
@@ -785,6 +832,15 @@ ContactInfo *CompanionMesh::processAck(const uint8_t *data)
 		}
 	}
 	return checkConnectionsAck(data);
+}
+
+bool CompanionMesh::isRepeatedText(const ContactInfo &from, uint32_t sender_timestamp)
+{
+	if (!_text_repeats.repeat(from.id.pub_key, sender_timestamp)) {
+		return false;
+	}
+	_route_hold.release(from.id.pub_key);  /* our ACK over that route was lost */
+	return true;
 }
 
 void CompanionMesh::onContactPathUpdated(const ContactInfo &contact)
@@ -1967,7 +2023,9 @@ bool CompanionMesh::handleCmdSendTxtMsg(const uint8_t *data, size_t len)
 							break;
 						}
 					}
-					addPendingAck(expected_ack, idx);
+					addPendingAck(expected_ack, idx,
+						      result == MSG_SEND_SENT_DIRECT ? contact : nullptr,
+						      est_timeout);
 				}
 
 				// Response: RESP_CODE_SENT + is_flood(1) + expected_ack(4) + est_timeout(4)
@@ -2223,6 +2281,7 @@ bool CompanionMesh::handleCmdResetPath(const uint8_t *data, size_t len)
 		ContactInfo *c = lookupContactByPubKey(&data[1], PUB_KEY_SIZE);
 		if (c) {
 			resetPathTo(*c);
+			_route_hold.release(c->id.pub_key);
 			markContactsDirty();
 			writeOKFrame();
 		} else {

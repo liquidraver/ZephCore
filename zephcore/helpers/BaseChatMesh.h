@@ -138,6 +138,11 @@ protected:
   virtual uint8_t onContactRequest(const ContactInfo& contact, uint32_t sender_timestamp, const uint8_t* data, uint8_t len, uint8_t* reply) = 0;
   virtual void onContactResponse(const ContactInfo& contact, const uint8_t* data, uint8_t len) = 0;
   virtual void handleReturnPathRetry(const ContactInfo& contact, const uint8_t* path, uint8_t path_len);
+  // ZEPHCORE: true for the first repeat of a text already received from this contact (same
+  // timestamp): our ACK of it was lost, so this one is flooded (LLD 06).
+  virtual bool isRepeatedText(const ContactInfo& from, uint32_t sender_timestamp) {
+    (void)from; (void)sender_timestamp; return false;
+  }
 
   virtual void sendFloodScoped(const ContactInfo& recipient, mesh::Packet* pkt, uint32_t delay_millis=0);
   virtual void sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t delay_millis=0);

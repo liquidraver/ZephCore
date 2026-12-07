@@ -41,7 +41,10 @@ bool mesh::Utils::constantTimeEqual(const void*, const void*, size_t) {
 }
 // KissModem's hash and encrypt/decrypt commands (not exercised by its tests;
 // the one-fragment sha256 is hash_capture.cpp's).
-void mesh::Utils::sha256(uint8_t*, size_t, const uint8_t*, int, const uint8_t*, int) {
+// A test that needs a text's ACK hash computed sets test_sha256_zeros: the hash is then all zeros.
+bool test_sha256_zeros = false;
+void mesh::Utils::sha256(uint8_t* hash, size_t hash_len, const uint8_t*, int, const uint8_t*, int) {
+    if (test_sha256_zeros) { memset(hash, 0, hash_len); return; }
     throw std::runtime_error("KISS hash command requires real Utils integration");
 }
 int mesh::Utils::encryptThenMAC(const uint8_t*, uint8_t*, const uint8_t*, int) {

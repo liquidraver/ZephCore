@@ -276,12 +276,16 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
       // NEW: append (potential) extended attempt byte (to make packethash unique)
       ack_hash[4] = data[5 + text_len + 1];
       getRNG()->random(&ack_hash[5], 1);  // make 6th byte random
+      bool repeated = isRepeatedText(from, sender_timestamp);  // ZEPHCORE
 
       if (packet->isRouteFlood()) {
         // let this sender know path TO here, so they can use sendDirect(), and ALSO encode the ACK
         mesh::Packet* path = createPathReturn(from.id, secret, packet->path, packet->path_len,
                                                 PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 6);
         if (path) sendFloodScoped(from, path, TXT_ACK_DELAY);
+      } else if (repeated) {  // ZEPHCORE: our ACK of the first copy was lost; this one floods (LLD 06)
+        mesh::Packet* ack = createAck(ack_hash, 6);
+        if (ack) sendFloodScoped(from, ack, TXT_ACK_DELAY);
       } else {
         sendAckTo(from, ack_hash, 6);
       }
@@ -326,12 +330,16 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
 
       uint32_t ack_hash;    // calc truncated hash of the message timestamp + text + OUR pub_key, to prove to sender that we got it
       mesh::Utils::sha256((uint8_t *) &ack_hash, 4, data, 9 + strlen((char *)&data[9]), self_id.pub_key, PUB_KEY_SIZE);
+      bool repeated = isRepeatedText(from, sender_timestamp);  // ZEPHCORE
 
       if (packet->isRouteFlood()) {
         // let this sender know path TO here, so they can use sendDirect(), and ALSO encode the ACK
         mesh::Packet* path = createPathReturn(from.id, secret, packet->path, packet->path_len,
                                                 PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 4);
         if (path) sendFloodScoped(from, path, TXT_ACK_DELAY);
+      } else if (repeated) {  // ZEPHCORE: as for a plain text
+        mesh::Packet* ack = createAck((uint8_t *) &ack_hash, 4);
+        if (ack) sendFloodScoped(from, ack, TXT_ACK_DELAY);
       } else {
         sendAckTo(from, (uint8_t *) &ack_hash);
       }

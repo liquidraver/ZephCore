@@ -5,6 +5,7 @@
 #include <AdvertDataHelpers.h>
 
 extern int (*test_mac_then_decrypt)(const uint8_t*, uint8_t*, const uint8_t*, int);
+extern bool test_sha256_zeros;
 
 namespace {
 struct Rng : mesh::RNG {
@@ -43,6 +44,8 @@ struct ChatMesh : BaseChatMesh {
     using BaseChatMesh::searchPeersByHash;
     bool forward = false;
     bool allowPacketForward(const mesh::Packet*) override { return forward; }
+    bool repeated = false;
+    bool isRepeatedText(const ContactInfo&, uint32_t) override { return repeated; }
     mesh::MacFailThrottle* shared_fails = nullptr;  // another Mesh's budget, as a forwarder side uses
     mesh::MacFailThrottle& macFails() override { return shared_fails ? *shared_fails : ownFails(); }
     mesh::MacFailThrottle& ownFails() { return mesh::Mesh::macFails(); }
@@ -262,4 +265,46 @@ TEST(trace_visit_cap, "UNIT-CHAT-010", "A TRACE whose hash list names this node 
         f.mesh.loop();
         CHECK(f.radio.attempts == (visits == 4 ? 1 : 0));
     }
+}
+
+TEST(repeated_text_ack_floods, "UNIT-CHAT-011",
+     "A direct text is ACKed direct over the known route; the first repeat of one already received gets its ACK flooded") {
+    static std::vector<uint8_t> plain;
+    struct ResetHooks { ~ResetHooks() { test_mac_then_decrypt = nullptr; test_sha256_zeros = false; } } reset;
+    test_mac_then_decrypt = [](const uint8_t*, uint8_t* dest, const uint8_t*, int) {
+        memcpy(dest, plain.data(), plain.size()); return int(plain.size()); };
+    test_sha256_zeros = true;
+    const uint32_t ts = 1700000100;
+    plain.assign((const uint8_t*)&ts, (const uint8_t*)&ts + 4);
+    plain.push_back(0x00);                                           // TXT_TYPE_PLAIN, attempt 0
+    plain.push_back('h'); plain.push_back('i');
+    plain.resize(16, 0);
+    // The header of the ACK sent for a direct text, the hook saying whether it is a repeat.
+    auto ackHeader = [](bool repeated) {
+        ChatFixture f; f.mesh.repeated = repeated;
+        uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+        f.mesh.self_id.fromSeed(seed);
+        mesh::LocalIdentity peer; uint8_t peer_seed[SEED_SIZE]; memset(peer_seed, 9, sizeof(peer_seed));
+        peer.fromSeed(peer_seed);
+        ContactInfo c = makeContact(0, ADV_TYPE_CHAT, "bob");
+        memcpy(c.id.pub_key, peer.pub_key, PUB_KEY_SIZE);
+        c.out_path_len = 1;                                          // a route is known
+        c.out_path[0] = 0x42;
+        CHECK(f.mesh.addContact(c));
+        f.mesh.begin();
+        std::vector<uint8_t> raw = {uint8_t((PAYLOAD_TYPE_TXT_MSG << 2) | ROUTE_TYPE_DIRECT), 0,
+                                    f.mesh.self_id.pub_key[0], peer.pub_key[0]};
+        raw.insert(raw.end(), 2 + 16, 0x33);
+        f.radio.incoming.push_back(raw);
+        f.mesh.loop();
+        for (int n = 0; n < 4 && f.radio.sent.empty(); ++n) { f.clock.now += 5000; f.radio.completion = true; f.mesh.loop(); }
+        CHECK(f.radio.sent.size() == 1);
+        return f.radio.sent.empty() ? uint8_t(0) : f.radio.sent[0][0];
+    };
+    const uint8_t first = ackHeader(false);
+    CHECK(((first >> PH_TYPE_SHIFT) & PH_TYPE_MASK) == PAYLOAD_TYPE_ACK);
+    CHECK((first & PH_ROUTE_MASK) == ROUTE_TYPE_DIRECT);
+    const uint8_t again = ackHeader(true);
+    CHECK(((again >> PH_TYPE_SHIFT) & PH_TYPE_MASK) == PAYLOAD_TYPE_ACK);
+    CHECK((again & PH_ROUTE_MASK) == ROUTE_TYPE_FLOOD);
 }
