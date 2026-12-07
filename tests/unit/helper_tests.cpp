@@ -3,6 +3,7 @@
 #include <ReplyEchoGuard.h>
 #include <battery_curve.h>
 #include <MeshcoreJson.h>
+#include <UTF8Helpers.h>
 #include <mesh/MeshCore.h>
 #include <algorithm>
 #include <cstring>
@@ -234,4 +235,13 @@ TEST(mqtt_status_json, "UNIT-MQTT-001", "Status JSON carries the counters CoreSc
                               "\"recv_errors\":33,", "\"packets_recv\":44,", "\"packets_sent\":55}",
                               "\"repeat\":\"on\""})
         CHECK(json.find(field) != std::string::npos);
+}
+TEST(utf8_cut_passes_text_check, "UNIT-STRING-007", "A text cut by validUtf8PrefixLength is still accepted by isTextThenPadding") {
+    const std::string text = "ab\xC3\xA9\xF0\x9F\x98\x80";   // a, b, two-byte and four-byte characters
+    for (size_t max = 0; max <= text.size(); ++max) {
+        const size_t n = mesh::validUtf8PrefixLength(text.c_str(), max);
+        CHECK(n <= max);
+        CHECK(StrHelper::isTextThenPadding(reinterpret_cast<const uint8_t *>(text.data()), n));
+    }
+    CHECK(mesh::validUtf8PrefixLength(text.c_str(), 3) == 2);
 }

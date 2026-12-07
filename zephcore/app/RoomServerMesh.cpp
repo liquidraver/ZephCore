@@ -19,6 +19,7 @@
 #include <string.h>
 #include <time.h>
 #include <helpers/PacketLog.h>
+#include <helpers/UTF8Helpers.h>  // ZEPHCORE
 
 /* Helper to get radio driver for stats — uses LoRaRadio (works for SX126x and LR1110) */
 static inline mesh::LoRaRadio& getRadioDriver(mesh::Radio* radio) {
@@ -100,8 +101,10 @@ void RoomServerMesh::addSystemPost(const char *postData) {
 // ZEPHCORE: ours. Keeps the full MAX_POST_TEXT_LEN characters (upstream's StrHelper copy keeps one fewer).
 void RoomServerMesh::storePost(const mesh::Identity& author, const char* postData) {
   posts[next_post_idx].author = author;
-  strncpy(posts[next_post_idx].text, postData, MAX_POST_TEXT_LEN);
-  posts[next_post_idx].text[MAX_POST_TEXT_LEN] = '\0';
+  // ZEPHCORE: cut between characters, a receiver drops a text that is not UTF-8
+  size_t text_len = mesh::validUtf8PrefixLength(postData, MAX_POST_TEXT_LEN);
+  memcpy(posts[next_post_idx].text, postData, text_len);
+  posts[next_post_idx].text[text_len] = '\0';
   posts[next_post_idx].post_timestamp = getRTCClock()->getCurrentTimeUnique();
   next_post_idx = (next_post_idx + 1) % MAX_UNSYNCED_POSTS;
 
