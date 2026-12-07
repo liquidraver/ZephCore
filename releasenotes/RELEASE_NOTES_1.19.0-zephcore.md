@@ -36,12 +36,26 @@ Messages and other notices still go to every app.
 ## Fixes
 
 - **Room server:** a request that arrives twice is answered once, as on a repeater.
+- **Repeater and room server:** when every slot of the access list holds an admin, a login from a new key is
+  refused; before, it silently replaced the last admin.
+- **Repeater:** `setperm` with an empty or one-character key removed the first entry of the access list. It now
+  changes nothing.
+- **Repeater:** a login with the guest password no longer lowers a client that `setperm` gave a higher role.
+- **SX1262 boards:** the receiver fix for strong signals on nearby frequencies (register 0x8B5), which only some
+  Heltec and RAK 1 W boards had, is now on for every SX1262 board, as in MeshCore 1.19.
+- **GPS guard:** a position off the globe (latitude beyond 90 degrees, longitude beyond 180), which a garbled
+  sentence can carry, is rejected.
+- **Messages and commands that are not valid UTF-8 text are dropped**, as MeshCore 1.19 does. A repeater or room
+  server shows them as error flag 0x100 in its stats.
 
 ## New
 
 - **nRF52 over-the-air update with the [GDFU bootloader](https://github.com/jbrazio/gdfu-bootloader):** on a node
   running it, `start ota` reboots into its radio update mode and replies with the ID the bootloader announces.
   Thanks to **João Brázio** ([@jbrazio](https://github.com/jbrazio)).
+
+- **Read-only password for repeaters** (`set ro.password`), from MeshCore 1.19: a login with it gets the read-only
+  role. Like a guest login it is kept in memory only, and it never pushes a saved client out of the access list.
 
 ## Command changes
 
@@ -50,3 +64,6 @@ Details in [CLI_commands.md](../docs/CLI_commands.md).
 | Command | Change |
 |---|---|
 | `start ota` | nRF52 with the GDFU bootloader: replies `OK: 0x<target id>` and reboots into its radio update mode |
+| `set ro.password [<pwd>]`, `get ro.password` | New: the repeater's read-only password; no value turns it off |
+| `password`, `set guest.password` | The admin, guest and read-only passwords must differ: `Error, must differ from ...` |
+| `gps guard` | New rejection reason `rej coord` |

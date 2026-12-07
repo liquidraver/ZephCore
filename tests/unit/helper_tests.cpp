@@ -47,6 +47,13 @@ TEST(text_then_padding, "UNIT-STRING-003", "A received text is printable charact
     CHECK(!ok(text("get name\x01"), 2));                   // control character inside the text
     CHECK(!ok(text("get name\x1B[0m"), 2));
     CHECK(!ok(text("get name\xFF"), 2));
+    // Not UTF-8 (upstream e4f89eb9): a stray continuation byte, an overlong or
+    // out-of-range lead byte, a sequence cut short by the terminator or the block end.
+    CHECK(!ok(text("caf\x80"), 2));
+    CHECK(!ok(text("caf\xC0\xA9"), 2) && !ok(text("caf\xC1\xA9"), 2) && !ok(text("caf\xF5\x80\x80\x80"), 2));
+    CHECK(!ok(text("caf\xC3"), 2) && !ok(text("caf\xC3")));
+    CHECK(!ok(text("\xF0\x9F\x93"), 2) && !ok(text("\xE2\x82X"), 2));
+    CHECK(ok(text("\xF4\x8F\xBF\xBF \xE2\x82\xAC \xC3\xA9 \x7F"), 1));   // the last lead byte, 3- and 2-byte, DEL
     std::vector<uint8_t> tail = text("get name");          // bytes after the terminator
     tail.insert(tail.end(), {0, 0x01, 0x11, 0x22});
     CHECK(!ok(tail, 4));

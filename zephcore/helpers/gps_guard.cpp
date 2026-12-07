@@ -71,7 +71,9 @@ GpsGuard::Verdict GpsGuard::checkFix(double lat, double lon, uint32_t sats, uint
 	const char *why = NULL;
 	double dist = 0;
 
-	if (sats < GPS_GUARD_MIN_SATS) {
+	if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+		why = "coord";	/* not on Earth: a garbled sentence that still passes its checksum */
+	} else if (sats < GPS_GUARD_MIN_SATS) {
 		why = "sats";
 	} else if (hdop10 == GPS_GUARD_HDOP_UNKNOWN || hdop10 > GPS_GUARD_MAX_HDOP10) {
 		why = "hdop";

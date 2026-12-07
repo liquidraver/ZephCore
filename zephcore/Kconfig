@@ -730,17 +730,16 @@ config ZEPHCORE_MAX_TX_POWER_DBM
 	  Example: Station G2 caps at 19 dBm to stay below PA P1dB (35 dBm).
 
 config ZEPHCORE_SX126X_HELTEC_REG_PATCH
-	bool "Apply undocumented SX126x register 0x8B5 RX improvement (external PA/FEM)"
+	bool "SX1262 AGC lockup fix (undocumented register 0x8B5 bit 0)"
 	depends on ZEPHCORE_RADIO_NATIVE
-	default n
+	default y if DT_HAS_SEMTECH_SX1262_ENABLED
 	help
-	  Sets the LSB of undocumented register 0x8B5 while awake during radio
+	  Sets bit 0 of undocumented register 0x8B5 while awake during radio
 	  configuration and retains it across warm sleep and AGC recalibration.
-	  Described by Heltec engineer @Quency-D in MeshCore PR#1398 — consistently
-	  improves RX reception on boards with GC1109 or KCT8103L PA (Heltec V4/V4.3/V4-R8).
-	  Upstream MeshCore also enables it for the RAK3401's SKY66122 FEM, so it is
-	  not Heltec-specific despite the symbol name. Enable in board.conf for boards
-	  with an external PA/FEM in the RX path.
+	  It prevents an AGC lockup under strong off-channel interference. On by
+	  default on every SX1262, as upstream MeshCore (SX126X_REGISTER_PATCH,
+	  first described by Heltec in MeshCore PR#1398); a board may set it to n.
+	  The symbol keeps its first, Heltec-only name.
 
 endmenu # Radio Configuration
 

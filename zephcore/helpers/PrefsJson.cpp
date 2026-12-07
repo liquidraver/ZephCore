@@ -273,6 +273,7 @@ protected:
 		def("name", _p->node_name, sizeof(_p->node_name));
 		def("pass", _p->password, sizeof(_p->password));
 		def("guest", _p->guest_password, sizeof(_p->guest_password));
+		def("ro_pass", _p->ro_password, sizeof(_p->ro_password));
 		def("owner", _p->owner_info, sizeof(_p->owner_info));
 		def("adv_int", _p->advert_interval);
 		def("f_adv_int", _p->flood_advert_interval);

@@ -21,6 +21,7 @@ struct ClientInfo {
   uint32_t last_timestamp;   // by THEIR clock  (transient)
   uint32_t last_activity;    // by OUR clock    (transient)
   uint32_t last_req_timestamp;  // ZEPHCORE: by THEIR clock (transient), REQ only; a login resets it
+  bool shared_login;         // logged in with a guest or read-only password, never saved (transient)
   union  {
     struct {
       uint32_t sync_since;  // sync messages SINCE this timestamp (by OUR clock)
@@ -55,6 +56,7 @@ struct ClientInfo {
     last_timestamp = 0;
     last_activity = 0;
     last_req_timestamp = 0;
+    shared_login = false;
     memset(&extra, 0, sizeof(extra));
   }
 };
@@ -83,7 +85,7 @@ public:
   bool clear();
 
   ClientInfo* getClient(const uint8_t* pubkey, int key_len);
-  ClientInfo* putClient(const mesh::Identity& id, uint8_t init_perms);
+  ClientInfo* putClient(const mesh::Identity& id, uint8_t init_perms, bool shared_login=false);  // returns NULL if table is full and all entries are admins (or saved, if shared_login)
   bool applyPermissions(const mesh::LocalIdentity& self_id, const uint8_t* pubkey, int key_len, uint8_t perms);
 
   int getNumClients() const { return num_clients; }

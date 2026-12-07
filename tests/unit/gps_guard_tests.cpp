@@ -51,9 +51,13 @@ TEST(gpsguard_settle, "UNIT-GPSGUARD-001", "Five consistent fixes make a trusted
     CHECK(status(h, now) == "settle 1/5 time -");
 }
 
-TEST(gpsguard_reject, "UNIT-GPSGUARD-002", "Satellites, HDOP, region, fence and jump reject a fix and restart the count") {
+TEST(gpsguard_reject, "UNIT-GPSGUARD-002", "Coordinates, satellites, HDOP, region, fence and jump reject a fix and restart the count") {
     GpsGuard g(BUILD, 1000);
     uint32_t now = 1000, t = T0;
+    CHECK(g.checkFix(100.67, LON, 8, 12, t, now) == GpsGuard::REJECT);   // upstream 2995b190's example
+    CHECK(status(g, now) == "rej coord time -");
+    CHECK(g.checkFix(LAT, 181.65, 8, 12, t, now) == GpsGuard::REJECT);
+    CHECK(g.checkFix(-90.0, -180.0, 8, 12, t, now) == GpsGuard::SETTLE);   // the edges are on Earth
     CHECK(g.checkFix(LAT, LON, 3, 12, t, now) == GpsGuard::REJECT);
     CHECK(status(g, now) == "rej sats time -");
     CHECK(g.checkFix(LAT, LON, 8, 41, t, now) == GpsGuard::REJECT);

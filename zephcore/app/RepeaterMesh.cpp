@@ -198,10 +198,12 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
     uint8_t received[sizeof(_prefs.password)] = {0};
     uint8_t admin_pw[sizeof(_prefs.password)] = {0};
     uint8_t guest_pw[sizeof(_prefs.guest_password)] = {0};
+    uint8_t ro_pw[sizeof(_prefs.ro_password)] = {0};
     size_t r_len = strnlen((const char *)data, sizeof(received) - 1);
     memcpy(received, data, r_len);
     memcpy(admin_pw, _prefs.password, strnlen(_prefs.password, sizeof(admin_pw) - 1));
     memcpy(guest_pw, _prefs.guest_password, strnlen(_prefs.guest_password, sizeof(guest_pw) - 1));
+    memcpy(ro_pw, _prefs.ro_password, strnlen(_prefs.ro_password, sizeof(ro_pw) - 1));
 
     bool admin_match = mesh::Utils::constantTimeEqual(received,
                   admin_pw,
@@ -209,6 +211,9 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
     bool guest_match = mesh::Utils::constantTimeEqual(received,
                   guest_pw,
                   sizeof(received));
+    /* An empty read-only password disables read-only logins. */
+    bool ro_match = mesh::Utils::constantTimeEqual(received, ro_pw, sizeof(received)) &&
+                    _prefs.ro_password[0] != 0;
 
     /* An empty stored admin password matches nothing: an empty login is a guest
      * login, and admin is then reached only through the ACL. */
@@ -220,6 +225,8 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
 
     if (admin_match) {
       perms = PERM_ACL_ADMIN;
+    } else if (ro_match) {
+      perms = PERM_ACL_READ_ONLY;
     } else if (guest_match) {
       perms = PERM_ACL_GUEST;
     } else {
@@ -234,7 +241,9 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
       return 0;
     }
 
-    client = acl.putClient(sender, 0);
+    bool shared_pw = perms != PERM_ACL_ADMIN;
+    client = acl.putClient(sender, 0, shared_pw);
+    if (client == NULL) return 0;  // table full of admins (or of saved entries, for a shared password)
     if (client->last_timestamp < _replay_floor) client->last_timestamp = _replay_floor;  // a new entry too
     if (sender_timestamp <= client->last_timestamp) {
       LOG_WRN("Possible login replay attack!");
@@ -251,15 +260,13 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
     client->last_timestamp = sender_timestamp;
     client->last_req_timestamp = sender_timestamp;  // a login clears a forged request mark
     client->last_activity = getRTCClock()->getCurrentTime();
-    /* Role assignment only ever escalates. putClient() hands back the
-     * existing entry for a known pubkey, so writing the role bits
-     * unconditionally lets a later guest login on a key that already holds
-     * admin silently strip those rights — the operator is then locked out
-     * of their own repeater with no way back in over the air. Revoking
-     * admin is a deliberate act and belongs to the CLI. */
-    if (!client->isAdmin()) {
-      client->permissions &= ~0x03;
+    /* A guest or read-only (shared) password never changes a saved entry:
+     * an admin or a `setperm` role keeps its rights, and only the CLI revokes
+     * them. The admin password sets admin. */
+    if (!shared_pw || client->permissions == 0 || client->shared_login) {
+      client->permissions &= ~PERM_ACL_ROLE_MASK;
       client->permissions |= perms;
+      client->shared_login = shared_pw;
     }
     memcpy(client->shared_secret, secret, PUB_KEY_SIZE);
 
@@ -955,6 +962,7 @@ void RepeaterMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender
       // attempt number and padding hint); anything else is dropped before it can move the client's
       // timestamp (LLD 07 section 28).
       MESH_DEBUG_PRINTLN("onPeerDataRecv: text is not text plus padding");
+      _err_flags |= ERR_EVENT_DIAG1;   // report in next Get Stats
     } else if (_reply_echo.matches(data, 5 + strnlen((const char *)&data[5], len - 5))) {
       // ZEPHCORE: one of our own CLI replies coming back with the hash bytes swapped.
       MESH_DEBUG_PRINTLN("onPeerDataRecv: text is our own reply");

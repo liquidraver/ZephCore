@@ -41,11 +41,14 @@ TEST(pjson_companion_roundtrip, "UNIT-PJSON-001", "Companion prefs survive prefs
 
 TEST(pjson_server_roundtrip, "UNIT-PJSON-002", "Server prefs survive prefs.json field for field") {
     NodePrefs p = sample();
+    strcpy(p.ro_password, "ropw");
     MemStream s;
     CHECK(serverPrefsToJson(p, s));
+    CHECK(s.data.find("ro_pass:\"ropw\"") != std::string::npos);   // upstream's key
     NodePrefs q = defaults();
     CHECK(serverPrefsFromJson(q, s));
     checkServer(q, p);
+    CHECK(std::strcmp(q.ro_password, "ropw") == 0);
     CHECK(q.led_brightness == 42);
     CHECK(q.gps_first_fix == 1800);
     CHECK(q.cad_ceiling == 42);

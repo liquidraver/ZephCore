@@ -121,6 +121,7 @@ struct NodePrefs {
 	float rx_delay_base;
 	float tx_delay_factor;
 	char guest_password[16];
+	char ro_password[16];           // repeater: read-only role at login, "" = off
 	float direct_tx_delay_factor;
 	float backoff_multiplier;       // retired 2026-11-10 (ADR 0007); kept so the stored layout holds
 	uint32_t guard;
@@ -338,6 +339,7 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 	p->node_name[sizeof(p->node_name) - 1] = '\0';
 	p->password[sizeof(p->password) - 1] = '\0';
 	p->guest_password[sizeof(p->guest_password) - 1] = '\0';
+	p->ro_password[sizeof(p->ro_password) - 1] = '\0';
 	p->owner_info[sizeof(p->owner_info) - 1] = '\0';
 	p->default_scope_name[sizeof(p->default_scope_name) - 1] = '\0';
 	p->wifi_ssid[sizeof(p->wifi_ssid) - 1] = '\0';

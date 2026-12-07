@@ -200,6 +200,7 @@ typedef uint32_t  DispatcherAction;
 #define ERR_EVENT_FULL              (1 << 0)
 #define ERR_EVENT_CAD_TIMEOUT       (1 << 1)
 #define ERR_EVENT_STARTRX_TIMEOUT   (1 << 2)
+#define ERR_EVENT_DIAG1             (1 << 8)    // role-specific error flag
 
 // ZEPHCORE: radio considered stalled after this long neither receiving nor sending.
 #define RADIO_STALL_THRESHOLD_MS    8000

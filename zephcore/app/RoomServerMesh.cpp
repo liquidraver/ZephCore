@@ -441,6 +441,7 @@ void RoomServerMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret,
     }
 
     client = acl.putClient(sender, 0);
+    if (client == NULL) return;  // table full of admins
     if (client->last_timestamp < _replay_floor) client->last_timestamp = _replay_floor;  // a new entry too
     if (sender_timestamp <= client->last_timestamp) {
       LOG_WRN("Possible login replay attack!");
@@ -567,6 +568,7 @@ void RoomServerMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int send
        * attempt number and padding hint); anything else is dropped before it can move the
        * client's timestamp (LLD 07 section 28). */
       LOG_DBG("onPeerDataRecv: text is not text plus padding");
+      _err_flags |= ERR_EVENT_DIAG1;   // report in next Get Stats
     } else if (_reply_echo.matches(data, 5 + strnlen((const char*)&data[5], len - 5))) {
       /* One of our own CLI replies coming back with the hash bytes swapped. */
       LOG_DBG("onPeerDataRecv: text is our own reply");
