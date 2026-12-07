@@ -237,7 +237,7 @@ Path_len byte:
 
 ### 4.4 Routing
 
-**Flood routing**: Packet has no destination path. Each relay node appends its identity hash to `path[]` and retransmits. Priority decreases with hop count. `allowPacketForward()` is the gatekeeper.
+**Flood routing**: Packet has no destination path. Each relay node appends its identity hash to `path[]` and retransmits. Priority decreases with hop count, except for a flooded ACK or path return, which is queued at priority 0 like direct traffic, so a backlog after a busy channel sends it first. `allowPacketForward()` is the gatekeeper.
 
 **Direct routing**: Packet carries a source-routed `path[]`. Each relay node checks if the first path hash matches its own identity, removes itself, and forwards. Path is built from previous flood packets' accumulated hashes. Every forwarded direct packet, ACKs included (upstream 1.18.0), waits `getDirectRetransmitDelay()`; extra multi-ACKs and the final ACK are 300 ms apart.
 
@@ -691,6 +691,7 @@ Handles the binary BLE protocol with ~50 command opcodes. Key features:
 - **Offline queue**: circular buffer with peek/confirm pattern (survives BLE drops); `CONFIG_ZEPHCORE_OFFLINE_QUEUE_SIZE`, default 256 frames (lowered on RAM-bound boards)
 - **ACK tracking**: 16-slot table (`CONFIG_ZEPHCORE_ACK_TABLE_SIZE`), computes expected ACK = SHA256(secret + hash)[0:4]; a late ACK is still pushed to the app
 - **Routes that delivered** (`helpers/RouteHold.h`, RAM only, 8 contacts): a route over which a direct text was ACKed is kept when a path return brings another; the path return's ACK or response is still taken. The hold ends after two direct texts in a row get no ACK within the time given to the app, when the app resets the path, or when the contact repeats a text we ACKed
+- **Flood wait**: the `est_timeout` given to the app for a flooded text, request or login is `500 + 24 x airtime` ms (upstream 16), so the app does not send its next flood before the first can be answered; direct waits are upstream's
 - **Lost ACK**: the first repeat of a text already received (same sender and timestamp, `TextRepeats`, 8 texts) is ACKed by flood instead of over the route; a flooded text is answered with a flooded path return as before
 - **Contact iteration**: Streaming protocol with `lastmod` filtering for incremental sync. The dump advances only
   while a client is connected and the client that asked for it has room; it is cancelled when the last client leaves
@@ -1483,7 +1484,7 @@ Dispatcher::checkRecv() → Mesh::onRecvPacket()
     → routeRecvPacket() → allowPacketForward()
       → RepeaterMesh checks: disable_fwd? flood_max? region filter? loop? list filter? twin guard? request limit?
         → if allowed: append self hash to path, ACTION_RETRANSMIT_DELAYED
-          → re-queued outbound with priority = hop count
+          → re-queued outbound with priority = hop count (a flooded ACK or path return: 0)
 ```
 
 ### 14.4 Noise Floor Calibration Cycle

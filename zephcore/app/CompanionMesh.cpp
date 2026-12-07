@@ -1115,9 +1115,10 @@ void CompanionMesh::onSignedMessageRecv(const ContactInfo &contact, mesh::Packet
 #endif
 }
 
+/* The app's wait for the answer to a flood: 24 airtimes of the packet (upstream: 16), LLD 06 section 28. */
 uint32_t CompanionMesh::calcFloodTimeoutMillisFor(uint32_t pkt_airtime_millis) const
 {
-	return 500 + (uint32_t)(16.0f * pkt_airtime_millis);
+	return 500 + (uint32_t)(24.0f * pkt_airtime_millis);
 }
 
 uint32_t CompanionMesh::calcDirectTimeoutMillisFor(uint32_t pkt_airtime_millis, uint8_t path_len) const

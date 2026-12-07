@@ -308,3 +308,38 @@ TEST(repeated_text_ack_floods, "UNIT-CHAT-011",
     CHECK(((again >> PH_TYPE_SHIFT) & PH_TYPE_MASK) == PAYLOAD_TYPE_ACK);
     CHECK((again & PH_ROUTE_MASK) == ROUTE_TYPE_FLOOD);
 }
+
+TEST(flood_ack_path_priority, "UNIT-CHAT-012",
+     "A forwarded flooded ACK or path return is queued at priority 0; any other forwarded flood at its hop count") {
+    struct RecordingPool : StaticPoolPacketManager {
+        std::vector<std::pair<uint8_t, uint8_t>> queued;   // payload type, priority
+        void queueOutbound(mesh::Packet* p, uint8_t pri, uint32_t at) override {
+            queued.push_back({p->getPayloadType(), pri});
+            StaticPoolPacketManager::queueOutbound(p, pri, at);
+        }
+    };
+    test_support::Clock clock; test_support::Radio radio; RecordingPool pool;
+    Rng rng; Rtc rtc; Tables tables;
+    ChatMesh mesh{radio, clock, rng, rtc, pool, tables};
+    mesh.forward = true;
+    uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+    mesh.self_id.fromSeed(seed);
+    mesh.begin();
+    const uint8_t other = uint8_t(mesh.self_id.pub_key[0] ^ 0x5A);       // addressed to someone else
+    auto flood = [&](uint8_t type, std::vector<uint8_t> payload) {
+        std::vector<uint8_t> raw = {uint8_t((type << 2) | ROUTE_TYPE_FLOOD), 3, 0x11, 0x22, 0x33};   // 3 hops so far
+        raw.insert(raw.end(), payload.begin(), payload.end());
+        radio.incoming.push_back(raw);
+        mesh.loop();
+    };
+    flood(PAYLOAD_TYPE_TXT_MSG, {other, 0x01, 0xAA, 0xBB, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+                                 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10});
+    flood(PAYLOAD_TYPE_ACK, {0xDE, 0xAD, 0xBE, 0xEF});
+    flood(PAYLOAD_TYPE_PATH, {other, 0x02, 0xAA, 0xBB, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+                              0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20});
+    CHECK(pool.queued.size() == 3);
+    for (auto& q : pool.queued) {
+        if (q.first == PAYLOAD_TYPE_TXT_MSG) CHECK(q.second == 4);         // hop count after our hash is added
+        else CHECK(q.second == 0);
+    }
+}

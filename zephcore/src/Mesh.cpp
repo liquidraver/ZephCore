@@ -425,6 +425,10 @@ DispatcherAction Mesh::routeRecvPacket(Packet* packet) {
     _contention.trackRetransmit(ContentionTracker::computePacketHash32(packet), (uint32_t)_ms->getMillis());
 
     uint32_t d = getRetransmitDelay(packet);
+    // ZEPHCORE: a flooded ACK or path return goes before other floods already due, as direct traffic does (LLD 02)
+    if (packet->getPayloadType() == PAYLOAD_TYPE_ACK || packet->getPayloadType() == PAYLOAD_TYPE_PATH) {
+      return ACTION_RETRANSMIT_DELAYED(0, d);
+    }
     // as this propagates outwards, give it lower and lower priority
     return ACTION_RETRANSMIT_DELAYED(packet->getPathHashCount(), d);   // give priority to closer sources, than ones further away
   }

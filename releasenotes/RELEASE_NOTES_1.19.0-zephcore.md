@@ -23,8 +23,14 @@ messages that had been getting through started to fail.
   because it never saw our acknowledgement, the companion now floods the acknowledgement for that repeat instead
   of sending it back over the route that lost it, once per message. A MeshCore node that receives it answers with
   its route, so the companion learns a fresh route back at the same time.
+- **Repeaters send acknowledgements and route replies first.** After the channel has been busy for a while, a
+  repeater has a queue of packets to send; a flooded acknowledgement or route reply now goes before channel
+  messages and adverts waiting with it, so it is less likely to arrive after the sender has given up.
+- **The app waits a little longer for the answer to a flooded message** (24 instead of 16 times the message's
+  airtime, about 8 instead of 5 seconds on SF7 / 62.5 kHz), so fewer floods go out before the first can be
+  answered, and fewer messages show as failed when their acknowledgement was still on its way.
 
-Both work with any MeshCore node on the other side; nothing changes on the air or in the app.
+All of this works with any MeshCore node on the other side; nothing changes on the air or in the app.
 
 ## Two apps at once
 
