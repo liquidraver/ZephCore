@@ -1435,9 +1435,6 @@ static void lr20xx_irq_rearm(const struct device *dev)
 	}
 }
 
-/* Never shorten the Tx safeguard below what shipped before it was scaled. */
-#define LR20XX_TX_TIMEOUT_FLOOR_MS          5000U
-
 /* From standby into the TX config: modem with the PA, this packet's length,
  * and the payload in an empty TX FIFO. The FIFO appends and Tx reads from its
  * head: bytes a busy CAD, an abort or a Tx timeout left unsent would go out in
@@ -1455,7 +1452,8 @@ static void lr20xx_tx_stage(struct lr20xx_data *data, const struct lr20xx_config
 	lr20xx_radio_fifo_write_tx(ctx, buf, (uint16_t)data_len);
 }
 
-static int lr20xx_tx_start(const struct device *dev, const uint8_t *buf, uint32_t data_len)
+static int lr20xx_tx_start(const struct device *dev, const uint8_t *buf, uint32_t data_len,
+			   uint32_t timeout_ms)
 {
 	struct lr20xx_data *data = dev->data;
 	void *ctx = &data->hal_ctx;
@@ -1470,24 +1468,10 @@ static int lr20xx_tx_start(const struct device *dev, const uint8_t *buf, uint32_
 
 	lr20xx_hal_enable_dio1_irq(&data->hal_ctx);
 
-	/* Chip TX safeguard (DS §6.3.6: it stops the transmission): airtime +25%
-	 * +500 ms, floored at the old 5 s, saturated at 24 bits of RTC steps; the
-	 * SDK's ms helper overflows above 131 s. */
-	{
-		uint32_t tx_air_ms = lr20xx_lora_airtime(dev, data_len);
-		uint32_t tx_tmo_ms = tx_air_ms + (tx_air_ms / 4U) + 500U;
-		uint32_t tx_tmo_steps;
-
-		if (tx_tmo_ms < LR20XX_TX_TIMEOUT_FLOOR_MS) {
-			tx_tmo_ms = LR20XX_TX_TIMEOUT_FLOOR_MS;
-		}
-		tx_tmo_steps = zc_lora_ms_to_steps24(tx_tmo_ms, LR20XX_RTC_FREQ_HZ);
-
-		LOG_DBG("SET_TX: airtime=%u ms, timeout=%u ms (%u steps)",
-			tx_air_ms, tx_tmo_ms, tx_tmo_steps);
-		ret = lr20xx_status(lr20xx_radio_common_set_tx_with_timeout_in_rtc_step(
-			ctx, tx_tmo_steps));
-	}
+	/* Chip TX safeguard (DS §6.3.6: it stops the transmission), saturated at
+	 * 24 bits of RTC steps; the SDK's ms helper overflows above 131 s. */
+	ret = lr20xx_status(lr20xx_radio_common_set_tx_with_timeout_in_rtc_step(
+		ctx, zc_lora_ms_to_steps24(timeout_ms, LR20XX_RTC_FREQ_HZ)));
 
 	/* Command status here is SET_TX's own (2=accepted, 1=rejected,
 	 * 0=not executed) and the mode should have left standby. */
@@ -1525,23 +1509,23 @@ static void lr20xx_rx_rearm_prep(const struct device *dev)
 	CHECK_CMD(&data->hal_ctx, "rx set_pkt_params");
 }
 
-/* Listen for timeout_ms, continuous when 0. Continuous RX never leaves Rx
+/* Listen for one packet, or until stopped when continuous. Continuous RX never leaves Rx
  * after a packet, so a chip still in Rx is left there: a SetRx would only earn
  * a CMD_FAIL, and a mode change costs ~0.7 ms per packet. Otherwise SetRx,
  * checked (no duty cycle makes the poll a hazard); a chip that did not enter
  * RX gets one full re-entry. */
-static int lr20xx_rx_start(const struct device *dev, uint32_t timeout_ms)
+static int lr20xx_rx_start(const struct device *dev, bool continuous)
 {
 	struct lr20xx_data *data = dev->data;
 	void *ctx = &data->hal_ctx;
-	uint32_t steps = timeout_ms == 0 ? 0xFFFFFFU
-					 : zc_lora_ms_to_steps24(timeout_ms, LR20XX_RTC_FREQ_HZ);
+	/* RTC steps: 0xFFFFFF is continuous RX, 0 one packet without a timeout */
+	uint32_t steps = continuous ? 0xFFFFFFU : 0U;
 	lr20xx_system_stat2_t s2 = { 0 };
 	int ret;
 
 	lr20xx_rx_rearm_prep(dev);
 
-	if (timeout_ms == 0 &&
+	if (continuous &&
 	    lr20xx_system_get_status(ctx, NULL, &s2, NULL) == LR20XX_STATUS_OK &&
 	    s2.chip_mode == LR20XX_SYSTEM_CHIP_MODE_RX) {
 		return 0;
@@ -2360,6 +2344,7 @@ static const struct lora_radio_ops lr20xx_radio_ops = {
 		       LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR,
 	.irq_timeout = LR20XX_SYSTEM_IRQ_TIMEOUT,
 	.sleeps = false,
+	.rx_rearm_before_callback = true,
 	.rx_errors = true,
 	.wake = lr20xx_wake,
 	.sleep = lr20xx_sleep,
@@ -2607,6 +2592,7 @@ static int lr20xx_lora_init(const struct device *dev)
 			   LR20XX_DIO1_WQ_STACK_SIZE,
 			   K_PRIO_COOP(7),
 			   &(const struct k_work_queue_config){ .name = "lr20xx_dio1" });
+	data->common.irq_workq = &data->dio1_wq;
 
 	if (!spi_is_ready_dt(&cfg->bus)) {
 		LOG_ERR("SPI bus not ready");
@@ -2658,8 +2644,7 @@ static DEVICE_API(lora, lr20xx_lora_api) = {
 			      LR20XX_DIO1_WQ_STACK_SIZE);                    \
 	static struct lr20xx_data lr20xx_data_##n;                           \
 	static const struct lr20xx_config lr20xx_config_##n = {              \
-		.common = { .ops = &lr20xx_radio_ops,                        \
-			    .work_q = &lr20xx_data_##n.dio1_wq },            \
+		.common = { .ops = &lr20xx_radio_ops },                      \
 		.bus = SPI_DT_SPEC_INST_GET(n,                               \
 			SPI_WORD_SET(8) | SPI_OP_MODE_CONTROLLER |           \
 			SPI_TRANSFER_MSB),                                   \
