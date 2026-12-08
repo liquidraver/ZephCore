@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: MIT
- * SX127x family over Zephyr's loramac-node backend, for LoRaRadio.
+ * SX127x family over Zephyr's LoRa Basics Modem backend, for LoRaRadio.
  *
  * The backend exposes nothing beyond the Zephyr LoRa API: no RSSI readout
  * (the noise floor reads a flat -80), no RX-busy gate, no RX boost (the chip
@@ -12,7 +12,7 @@
 namespace mesh {
 
 const LoRaRadioOps kLoRaRadioOps = {
-	.loramac_node = true,
+	.sx127x = true,
 };
 
 } /* namespace mesh */

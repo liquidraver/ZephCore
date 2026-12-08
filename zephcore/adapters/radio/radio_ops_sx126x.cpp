@@ -15,7 +15,7 @@ namespace mesh {
  * re-issues CalibrateImage itself); drift recalibration is not specified by
  * the datasheet, so recalibrate stays NULL. */
 const LoRaRadioOps kLoRaRadioOps = {
-	.loramac_node = false,
+	.sx127x = false,
 	.rssi_inst = sx126x_get_rssi_inst,
 	.rssi_burst = nullptr,
 	.is_receiving = sx126x_is_receiving,

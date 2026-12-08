@@ -233,7 +233,7 @@ Only `lora0` is required. Everything else enables its feature by being present.
 
 ### SX127x
 
-Source-only and unsupported: a separate path through Zephyr's loramac-node backend with no RX duty cycle and
+Source-only and unsupported: a separate path through Zephyr's LoRa Basics Modem backend with no RX duty cycle and
 no RX boost. `boards/esp32/ttgo_lora32/` is the one board on it, and its `board.conf` shows the overrides.
 
 ## 6. Registering the board

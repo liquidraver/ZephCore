@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.20.0)
 # Zephyr Patch Auto-Apply
 # ============================================================================
 # patches/zephyr/*.patch    — unified diffs applied via `git apply` at configure time
-# patches/modules/*/*.patch — the same, for west modules (loramac-node, hal_espressif)
+# patches/modules/*/*.patch — the same, for west modules (hal_espressif)
 # patches/zephyr-new/       — new files copied into the Zephyr tree (no upstream)
 #
 # Implemented in cmake/zephyr_patches.cmake and cmake/zephyr_new_files.cmake,
@@ -535,7 +535,7 @@ elseif(CONFIG_ZEPHCORE_RADIO_LR2021)
     adapters/radio/radio_ops_lr2021.cpp
   )
 elseif(CONFIG_ZEPHCORE_RADIO_SX127X)
-  message(STATUS "ZephCore Radio: SX127x (Zephyr loramac-node driver)")
+  message(STATUS "ZephCore Radio: SX127x (Zephyr LoRa Basics Modem driver)")
   target_sources(app PRIVATE
     adapters/radio/radio_ops_sx127x.cpp
   )
