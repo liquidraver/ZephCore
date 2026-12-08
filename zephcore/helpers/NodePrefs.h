@@ -39,7 +39,7 @@
 
 /* The narrowest bandwidth each radio family has, as its whole-kHz name. */
 #if defined(CONFIG_ZEPHCORE_RADIO_SX127X)
-	#define ZC_RADIO_BW_FLOOR_KHZ 62U   /* loramac-node backend: 62.5, 125, 250, 500 */
+	#define ZC_RADIO_BW_FLOOR_KHZ 62U   /* SX127x: 62.5, 125, 250, 500 */
 #elif defined(CONFIG_ZEPHCORE_RADIO_LR2021)
 	#define ZC_RADIO_BW_FLOOR_KHZ 31U   /* LR20xx: 31.25 kHz and up */
 #elif defined(CONFIG_ZEPHCORE_RADIO_LR1110)

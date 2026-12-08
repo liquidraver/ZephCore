@@ -229,16 +229,6 @@ if(EXISTS ${ZEPHCORE_SOURCE_DIR}/patches/zephyr)
     )
 endif()
 
-# Apply patches to loramac-node module
-if(EXISTS ${ZEPHCORE_SOURCE_DIR}/patches/modules/loramac-node)
-    message(STATUS "Applying ZephCore patches to loramac-node...")
-    zephcore_apply_patches(
-        "${ZEPHCORE_SOURCE_DIR}/patches/modules/loramac-node"
-        "${ZEPHCORE_MODULES_DIR}/lib/loramac-node"
-        "loramac-node"
-    )
-endif()
-
 # Apply patches to hal_espressif module
 if(EXISTS ${ZEPHCORE_SOURCE_DIR}/patches/modules/hal_espressif)
     message(STATUS "Applying ZephCore patches to hal_espressif...")

@@ -118,7 +118,7 @@ xiao_esp32s3/esp32s3/procpu
 > **Source-only — no published firmware, and not a supported configuration.**
 > It is deliberately absent from `build.sh`, the release workflow and the Mesh
 > America catalog, so no release ever carries a binary for it. It is kept in the
-> tree as the one exercise of the SX127x loramac-node radio path, which is old,
+> tree as the one exercise of the SX127x LoRa Basics Modem radio path, which
 > lacks RX duty cycle and RX gain boost, and gets none of the work the native
 > SX126x/LR11xx/LR20xx drivers do. Build it yourself if you want it; expect to
 > maintain it yourself too.

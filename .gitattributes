@@ -7,10 +7,8 @@
 *.cmd text eol=crlf
 
 # Patches are applied with `git apply` at configure time. Their context lines
-# must match the target files' line endings: LF everywhere except loramac-node,
-# whose upstream sources are CRLF, so its patches are checked out as CRLF.
+# must match the target files' line endings, which are LF.
 *.patch text eol=lf
-zephcore/patches/modules/loramac-node/*.patch text eol=crlf
 
 # Firmware images and other binaries.
 *.bin binary
