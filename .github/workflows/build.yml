@@ -29,15 +29,15 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '${{ env.python_version }}'
         cache: 'pip'
 
     # Keyed on the manifest, exact hit or clean fetch only.
-    - uses: actions/cache@v5
+    - uses: actions/cache@v6
       with:
         path: modules
         key: zephyr-modules-${{ runner.os }}-${{ hashFiles('zephcore/west.yml') }}
@@ -60,15 +60,15 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '${{ env.python_version }}'
         cache: 'pip'
     - run: pip install -r requirements.txt
 
-    - uses: actions/cache/restore@v5
+    - uses: actions/cache/restore@v6
       with:
         path: modules
         key: zephyr-modules-${{ runner.os }}-${{ hashFiles('zephcore/west.yml') }}
@@ -109,15 +109,15 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '${{ env.python_version }}'
         cache: 'pip'
     - run: pip install -r requirements.txt
 
-    - uses: actions/cache/restore@v5
+    - uses: actions/cache/restore@v6
       with:
         path: modules
         key: zephyr-modules-${{ runner.os }}-${{ hashFiles('zephcore/west.yml') }}
@@ -154,15 +154,15 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '${{ env.python_version }}'
         cache: 'pip'
     - run: pip install -r requirements.txt
 
-    - uses: actions/cache/restore@v5
+    - uses: actions/cache/restore@v6
       with:
         path: modules
         key: zephyr-modules-${{ runner.os }}-${{ hashFiles('zephcore/west.yml') }}
@@ -204,15 +204,15 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '${{ env.python_version }}'
         cache: 'pip'
     - run: pip install -r requirements.txt
 
-    - uses: actions/cache/restore@v5
+    - uses: actions/cache/restore@v6
       with:
         path: modules
         key: zephyr-modules-${{ runner.os }}-${{ hashFiles('zephcore/west.yml') }}
@@ -252,15 +252,15 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '${{ env.python_version }}'
         cache: 'pip'
     - run: pip install -r requirements.txt
 
-    - uses: actions/cache/restore@v5
+    - uses: actions/cache/restore@v6
       with:
         path: modules
         key: zephyr-modules-${{ runner.os }}-${{ hashFiles('zephcore/west.yml') }}
@@ -306,7 +306,7 @@ jobs:
       prerelease: ${{ env.prerelease }}
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
     # Tag = ZEPHCORE_FIRMWARE_VERSION; re-pushing without a bump replaces that release.
     - name: derive release tag from firmware version
@@ -320,7 +320,7 @@ jobs:
         echo "Release tag / catalog version: $version"
         echo "release_tag=$version" >> $GITHUB_OUTPUT
 
-    - uses: actions/download-artifact@v7
+    - uses: actions/download-artifact@v8
       with:
         pattern: firmware-part-*
         merge-multiple: true
@@ -372,7 +372,7 @@ jobs:
         fi
 
     - name: create release
-      uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+      uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
@@ -382,6 +382,8 @@ jobs:
         target_commitish: ${{ github.sha }}
         draft: false
         prerelease: ${{ env.prerelease }}
+        # Upload assets one at a time.
+        preserve_order: true
         files: firmware/*
 
   # Force-pushes firmware + catalog.json to the firmware-dist branch for the Mesh America configurator
@@ -395,15 +397,15 @@ jobs:
       contents: write
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '${{ env.python_version }}'
 
     - run: pip install -r requirements.txt
 
-    - uses: actions/download-artifact@v7
+    - uses: actions/download-artifact@v8
       with:
         pattern: firmware-part-*
         merge-multiple: true
