@@ -2,7 +2,8 @@
 
 Rules for AI-assisted contributions to ZephCore. They apply to human contributors too. Read the section of
 `docs/DESIGN.md` (invariants, layer rules) and `docs/ARCHITECTURE.md` (component reference) for the area you
-touch before writing code. Decisions are in `docs/adr/`.
+touch before writing code. Decisions are in `docs/adr/`; the reasoning and measurements behind the build, the core
+mesh, the radios, the event loops, connectivity, storage, peripherals, UI and power management are in `docs/lld/`.
 
 ## How a change is judged
 
@@ -97,7 +98,7 @@ touch before writing code. Decisions are in `docs/adr/`.
   release notes draft (`releasenotes/RELEASE_NOTES_<version>-zephcore.md`, where `<version>` is the one in
   `zephcore/CMakeLists.txt` and has no git tag yet) for anything a user sees. If there is no open draft, leave it
   out. `devdocs/` is local to the maintainer: contributors update `docs/` only, and the maintainer updates the
-  design notes.
+  design notes. `docs/lld/` is a copy of them that the maintainer refreshes: do not edit it in a PR.
 
 ## PR description
 

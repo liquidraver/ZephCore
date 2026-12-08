@@ -59,6 +59,6 @@ PA tables, calibration, side detectors and its duty-cycle stand-downs in `lr20xx
   The host tests UNIT-SX126X-ZC-* pin the sequences `sx126x_zc.c` implements; `lora_radio.c` itself is not in the
   repository, so its hooks are checked by reading the diff on every bump (`devdocs/WEST_UPDATE.md`).
 - Interrupt work runs under the radio mutex throughout. The RX-busy gate keeps its lock-free paths.
-- Deliberate behaviour changes are listed in the `0003` preamble ("Rebased onto the shared operation handling").
+- Deliberate behaviour changes are listed in LLD 03 §35 (`docs/lld/03-radio-contract.md`) ("Rebased onto the shared operation handling").
 - Reverses the 2026-09-18 decision that our state machine wins over upstream's for the SX126x; the reasons for our
   operations (duty cycle, gate, LBT, probe) stand, only their home changed.

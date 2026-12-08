@@ -29,7 +29,7 @@ undone:
 Patch `0003` (SX126x) is rebased behaviour-preserving (step A: upstream's own duty-cycle machinery removed in
 favour of ours), then reduced (step B, 2026-09-19: upstream's DC command helpers, `duty_cycle` fields and
 `sx126x_duty_cycle_stop()` reused; each piece benched). Switching to upstream's `SX126X_STATE_RX_DUTY_CYCLE`
-state model was deliberately not done — see the patch preamble.
+state model was deliberately not done — see LLD 03 §35 (`docs/lld/03-radio-contract.md`).
 
 ## Decision
 

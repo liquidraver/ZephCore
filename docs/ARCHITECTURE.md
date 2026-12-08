@@ -1247,8 +1247,8 @@ Applied automatically at CMake configure time; a failed patch aborts the configu
 **One patch per file.** No upstream file is touched by more than one patch, so
 apply order is irrelevant and no patch can be anchored inside another's added
 lines. Consolidated 2026-08-20 (15 → 9): `0002` folded into `0001`, and
-`0011`–`0015` folded into `0003`, each keeping its rationale as a `== section ==`
-in that patch's preamble. `0002` is a deliberate numbering gap. Add a new
+`0011`–`0015` folded into `0003`, each keeping its rationale (now in
+`docs/lld/03-radio-contract.md` §35). `0002` is a deliberate numbering gap. Add a new
 sx126x fix by regenerating `0003`, never by stacking an `0016` on it — see
 `WEST_UPDATE.md`.
 
