@@ -14,9 +14,8 @@
 namespace mesh {
 
 struct LoRaRadioOps {
-	/* loramac-node backend (SX127x): its TX and RX configs are disjoint
-	 * state, so configure() must not take the direction-only fast path. */
-	bool loramac_node;
+	/* SX127x: no SF5, the older SF5/6 frame format, no driver LBT. */
+	bool sx127x;
 
 	/* Instantaneous RSSI in dBm. NULL: no readout, -80 is reported. */
 	int16_t (*rssi_inst)(const struct device *dev);

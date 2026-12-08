@@ -1,0 +1,60 @@
+Subject: [PATCH] lora: lbm: reject a received header without CRC
+
+In explicit-header mode the radio checks the payload CRC only when the
+received header says one is present, so a misread header with the CRC flag
+off delivers an unchecked payload as a good packet. With CRC configured on,
+async RX now reads the received header's CRC flag through
+ral_get_lora_rx_pkt_cr_crc() and drops the frame like a CRC error; reception
+continues. One register read per received LoRa frame (SX127x: RegHopChannel
+CrcOnPayload). GFSK, implicit header and a CRC-off configuration are
+unchanged; a failed read keeps the frame.
+
+The same check the native SX126x driver makes in 0003, and the one ZephCore
+carried for SX1276 in the loramac-node module patch before the TTGO LoRa32
+moved to this backend.
+
+Sole owner of drivers/lora/lora-basics-modem/lbm_common.c.
+
+diff --git a/drivers/lora/lora-basics-modem/lbm_common.c b/drivers/lora/lora-basics-modem/lbm_common.c
+index 78e4f1d..89c953e 100644
+--- a/drivers/lora/lora-basics-modem/lbm_common.c
++++ b/drivers/lora/lora-basics-modem/lbm_common.c
+@@ -570,6 +570,26 @@ static int op_done_sync_rx(const struct device *dev)
+ 	return ret;
+ }
+ 
++/* The radio checks the payload CRC only when the received explicit header says
++ * one is present. With CRC configured on, a header without it is a misread
++ * header or noise, and the payload is unchecked: reject it like a CRC error.
++ */
++static bool lbm_rx_header_has_crc(const struct lbm_lora_config_common *config,
++				  const struct lbm_lora_data_common *data)
++{
++	ral_lora_cr_t cr;
++	bool crc_present;
++
++	if (data->gfsk || !data->pkt_params.crc_is_on ||
++	    data->pkt_params.header_type != RAL_LORA_PKT_EXPLICIT) {
++		return true;
++	}
++	if (ral_get_lora_rx_pkt_cr_crc(&config->ralf.ral, &cr, &crc_present) != RAL_STATUS_OK) {
++		return true;
++	}
++	return crc_present;
++}
++
+ static void op_done_async_rx(const struct device *dev)
+ {
+ 	const struct lbm_lora_config_common *config = dev->config;
+@@ -588,6 +608,11 @@ static void op_done_async_rx(const struct device *dev)
+ 	}
+ 	LOG_HEXDUMP_DBG(rx_buffer, size, "RX");
+ 
++	if (!lbm_rx_header_has_crc(config, data)) {
++		LOG_DBG("RX header without CRC");
++		return;
++	}
++
+ 	/* Retrieve packet parameters */
+ 	if (IS_ENABLED(CONFIG_LORA_GFSK) && data->gfsk) {
+ 		ral_gfsk_rx_pkt_status_t gfsk_status = {0};

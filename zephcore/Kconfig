@@ -693,9 +693,10 @@ config ZEPHCORE_RADIO_LR2021
 	  TCXO, RF switch, and PA config are in the device tree.
 
 config ZEPHCORE_RADIO_SX127X
-	bool "SX127x (SX1272/SX1276/SX1278) via Zephyr loramac-node driver"
+	bool "SX127x (SX1272/SX1276/SX1278) via Zephyr LoRa Basics Modem driver"
 	help
-	  Uses Zephyr's loramac-node-based LoRa driver for SX127x radios.
+	  Uses Zephyr's LoRa Basics Modem backend for SX127x radios
+	  (CONFIG_LORA_MODULE_BACKEND_LORA_BASICS_MODEM).
 	  Supports SX1272, SX1276, and SX1278 chips via the standard Zephyr
 	  LoRa API (lora_config, lora_send_async, lora_recv_async).
 
@@ -703,7 +704,7 @@ config ZEPHCORE_RADIO_SX127X
 	    - Instantaneous RSSI (hwGetCurrentRSSI returns -80 dBm sentinel)
 	    - Preamble detection (always false — TX won't abort mid-preamble)
 	    - RX boost (no-op — SX127x has no dedicated boost register)
-	    - AGC reset (no-op — loramac-node manages AGC internally)
+	    - AGC reset (no-op — the backend manages AGC internally)
 	    - BUSY pin (false — SX127x has no BUSY signal)
 
 	  Used by: TTGO LoRa32, Heltec LoRa32 V1/V2, and any board with

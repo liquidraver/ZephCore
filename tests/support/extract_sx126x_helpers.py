@@ -1,11 +1,12 @@
 """Compile the actual driver code without a Zephyr/kernel substitute.
 
 Usage: extract_sx126x_helpers.py <0003 patch> <helpers.inc> <lora_radio_zc.c> <zc.inc>
-                                 <sx126x_zc.c> <sx126x_zc.inc>
+                                 <sx126x_zc.c> <sx126x_zc.inc> <0022 patch> <lbm.inc>
 
-The chip helpers come from the added lines of patch 0003; the ZephCore
-operation layer from lora_radio_zc.c and the SX126x watchdog from sx126x_zc.c,
-which are copied into the tree whole.
+The chip helpers come from the added lines of patch 0003 and the LoRa Basics
+Modem CRC-flag check from patch 0022; the ZephCore operation layer from
+lora_radio_zc.c and the SX126x watchdog from sx126x_zc.c, which are copied into
+the tree whole.
 """
 import re
 import sys
@@ -19,6 +20,7 @@ ZC = ("op_is_rx", "zc_reset_rx_busy", "zc_now_stamp", "zc_cad_rx_note", "zc_cad_
       "lora_radio_zc_cad_probe", "lora_radio_zc_cad_rx_outcome", "lora_radio_zc_send_async",
       "zc_rx_cancel", "lora_radio_zc_recv_async", "lora_radio_zc_recv_duty_cycle_async")
 SX126X_ZC = ("zc_dc_watchdog_ms", "zc_dc_watchdog_handler")
+LBM = ("lbm_rx_header_has_crc",)
 
 
 def functions(source, names):
@@ -39,8 +41,8 @@ def functions(source, names):
     return "\n\n".join(found) + "\n"
 
 
-def extract(patch, names=HELPERS):
-    section = patch.split("diff --git a/drivers/lora/native/sx126x/sx126x.c ", 1)[1]
+def extract(patch, names=HELPERS, path="drivers/lora/native/sx126x/sx126x.c"):
+    section = patch.split("diff --git a/" + path + " ", 1)[1]
     section = section.split("\ndiff --git ", 1)[0]
     source = "\n".join(line[1:] for line in section.splitlines()
                        if line.startswith(("+", " ")) and not line.startswith("+++"))
@@ -52,3 +54,6 @@ if __name__ == "__main__":
     Path(sys.argv[2]).write_text(extract(patch), encoding="utf-8")
     Path(sys.argv[4]).write_text(functions(Path(sys.argv[3]).read_text(), ZC), encoding="utf-8")
     Path(sys.argv[6]).write_text(functions(Path(sys.argv[5]).read_text(), SX126X_ZC), encoding="utf-8")
+    Path(sys.argv[8]).write_text(extract(Path(sys.argv[7]).read_text(), LBM,
+                                         "drivers/lora/lora-basics-modem/lbm_common.c"),
+                                 encoding="utf-8")
