@@ -151,6 +151,8 @@ struct Chip {
 	uint32_t irq = 0;
 	bool busy = false;
 	int bus_error = 0;
+	uint32_t airtime_ms = 40;
+	uint32_t tx_timeout_ms = 0;
 	std::vector<std::string> log;
 	void note(const std::string &s) { log.push_back(s); }
 	int count(const std::string &s) const { int n = 0; for (auto &l : log) n += (l == s); return n; }
@@ -215,14 +217,18 @@ struct lora_radio_ops {
 	int (*wake)(const device *);
 	int (*stop)(const device *, lora_radio_op);
 	int (*tx_check)(const device *, uint32_t);
-	int (*tx_start)(const device *, uint8_t *, uint32_t);
+	int (*tx_start)(const device *, const uint8_t *, uint32_t, uint32_t);
+	uint32_t (*airtime)(const device *, uint32_t);
 };
 inline const lora_radio_ops fake_radio_ops = {
 	SX126X_IRQ_TX_DONE,
 	[](const device *) { chip.note("wake"); return 0; },
 	[](const device *, lora_radio_op op) { chip.note(op == LORA_RADIO_OP_RX_DUTY_CYCLE ? "stop_dc" : "stop_rx"); return 0; },
 	[](const device *, uint32_t) { return 0; },
-	[](const device *, uint8_t *, uint32_t) { chip.note("tx_start"); return chip.bus_error; },
+	[](const device *, const uint8_t *, uint32_t, uint32_t timeout_ms) {
+		chip.note("tx_start"); chip.tx_timeout_ms = timeout_ms; return chip.bus_error;
+	},
+	[](const device *, uint32_t) { return chip.airtime_ms; },
 };
 inline const lora_radio_ops *radio_ops(const device *) { return &fake_radio_ops; }
 

@@ -50,6 +50,15 @@ chip-driven CAD_LBT (the chip transmits by itself on a clear CAD) is kept throug
 cannot carry this transmit (`-ENOTSUP`); a clear verdict makes the operation the transmit. The LR20xx keeps PRAM,
 PA tables, calibration, side detectors and its duty-cycle stand-downs in `lr20xx_lora.c` (LLD 05 §22).
 
+**Amendment 2026-12-08 (Zephyr 8b1b6814f24).** Upstream added three of `0021`'s hooks in its own form: the
+interrupt work queue (`lora_radio_data.irq_workq`), the CAD op slot (`LORA_RADIO_OP_CAD` with `cad_start` and CAD
+interrupt bits), and re-arming before the callback (`rx_rearm_before_callback`). The radios use the first and the
+third; `0021` only extends the re-arm to duty cycles and failed receptions. Upstream's CAD handling ends the
+operation and sleeps the radio on the verdict, but ours hands a clear channel to the transmit the chip already
+started and restores the reception it interrupted. So our radios leave the CAD interrupt bits at 0 and `0021`
+routes a CAD's interrupts to `irq_other`. Moving onto upstream's CAD needs a way to keep the radio awake after
+the verdict, which is an upstream change.
+
 ## Consequences
 
 - Upstream's fixes to the operation handling reach us without porting. A bump that changes `lora_radio.c` conflicts

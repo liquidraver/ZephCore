@@ -506,7 +506,8 @@ static void lr11xx_irq_rearm(const struct device *dev)
 	}
 }
 
-static int lr11xx_tx_start(const struct device *dev, const uint8_t *buf, uint32_t data_len)
+static int lr11xx_tx_start(const struct device *dev, const uint8_t *buf, uint32_t data_len,
+			   uint32_t timeout_ms)
 {
 	struct lr11xx_data *data = dev->data;
 	const struct lr11xx_config *cfg = dev->config;
@@ -539,22 +540,10 @@ static int lr11xx_tx_start(const struct device *dev, const uint8_t *buf, uint32_
 	lr11xx_system_clear_irq_status(ctx, LR11XX_SYSTEM_IRQ_ALL_MASK);
 	lr11xx_hal_enable_dio1_irq(&data->hal_ctx);
 
-	/* Chip TX timeout (UM §7.2.3: it stops the transmission) scaled from
-	 * airtime +25% +500 ms, floored at the old 10 s, saturated at 24 bits: the
-	 * SDK's ms helper overflows above 131 s. */
-	{
-		uint32_t air_ms = lr11xx_airtime(dev, data_len);
-		uint32_t tmo_ms = air_ms + (air_ms / 4U) + 500U;
-		uint32_t steps;
-
-		if (tmo_ms < 10000U) {
-			tmo_ms = 10000U;
-		}
-		steps = zc_lora_ms_to_steps24(tmo_ms, 32768U);
-		LOG_DBG("SET_TX: airtime=%u ms, timeout=%u ms (%u steps)",
-			air_ms, tmo_ms, steps);
-		ret = lr11xx_status(lr11xx_radio_set_tx_with_timeout_in_rtc_step(ctx, steps));
-	}
+	/* Chip TX timeout (UM §7.2.3: it stops the transmission), saturated at
+	 * 24 bits: the SDK's ms helper overflows above 131 s. */
+	ret = lr11xx_status(lr11xx_radio_set_tx_with_timeout_in_rtc_step(
+		ctx, zc_lora_ms_to_steps24(timeout_ms, 32768U)));
 
 	data->in_standby = false;
 	return ret;
@@ -605,17 +594,16 @@ static int lr11xx_rx_enter_standby(struct lr11xx_data *data)
 	return 0;
 }
 
-/* Listen for timeout_ms, continuous when 0. Continuous RX is checked, as no
+/* Listen for one packet, or until stopped when continuous. RX entry is checked, as no
  * duty cycle makes the poll a hazard; a chip that did not enter RX gets one
  * full re-entry. */
-static int lr11xx_rx_start(const struct device *dev, uint32_t timeout_ms)
+static int lr11xx_rx_start(const struct device *dev, bool continuous)
 {
 	struct lr11xx_data *data = dev->data;
 	const struct lr11xx_config *cfg = dev->config;
 	void *ctx = &data->hal_ctx;
-	/* 0xFFFFFF is the RTC-step value for continuous RX; set_rx() converts
-	 * from ms and would overflow to ~131 s. */
-	uint32_t steps = timeout_ms == 0 ? 0xFFFFFFU : zc_lora_ms_to_steps24(timeout_ms, 32768U);
+	/* RTC steps: 0xFFFFFF is continuous RX, 0 one packet without a timeout */
+	uint32_t steps = continuous ? 0xFFFFFFU : 0U;
 	lr11xx_system_stat2_t s2 = { 0 };
 	int ret;
 
@@ -1290,6 +1278,7 @@ static const struct lora_radio_ops lr11xx_radio_ops = {
 		       LR11XX_SYSTEM_IRQ_HEADER_ERROR,
 	.irq_timeout = LR11XX_SYSTEM_IRQ_TIMEOUT,
 	.sleeps = false,
+	.rx_rearm_before_callback = true,
 	.rx_errors = true,
 	.wake = lr11xx_wake,
 	.sleep = lr11xx_sleep,
@@ -1636,6 +1625,7 @@ static int lr11xx_lora_init(const struct device *dev)
 			   LR11XX_DIO1_WQ_STACK_SIZE,
 			   K_PRIO_COOP(7),
 			   &(const struct k_work_queue_config){ .name = "lr11xx_dio1" });
+	data->common.irq_workq = &data->dio1_wq;
 
 	/* Wedge-recovery watchdog on its own queue (see handler).  Same priority
 	 * as DIO1 so it never preempts RX; its confirm poll yields every 2 ms. */
@@ -1708,8 +1698,7 @@ static DEVICE_API(lora, lr11xx_lora_api) = {
 			      LR11XX_WEDGE_WQ_STACK_SIZE);                 \
 	static struct lr11xx_data lr11xx_data_##n;                         \
 	static const struct lr11xx_config lr11xx_config_##n = {            \
-		.common = { .ops = &lr11xx_radio_ops,                      \
-			    .work_q = &lr11xx_data_##n.dio1_wq },          \
+		.common = { .ops = &lr11xx_radio_ops },                    \
 		.bus = SPI_DT_SPEC_INST_GET(n,                             \
 			SPI_WORD_SET(8) | SPI_OP_MODE_CONTROLLER |         \
 			SPI_TRANSFER_MSB),                                 \
