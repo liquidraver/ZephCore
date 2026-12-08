@@ -119,9 +119,9 @@ static uint32_t zc_dc_watchdog_ms(struct sx126x_data *data)
 
 static struct k_work_q *zc_work_q(const struct device *dev)
 {
-	const struct lora_radio_config *config = dev->config;
+	const struct lora_radio_data *common = dev->data;
 
-	return config->work_q != NULL ? config->work_q : &k_sys_work_q;
+	return common->irq_workq != NULL ? common->irq_workq : &k_sys_work_q;
 }
 
 void sx126x_zc_dc_watchdog_kick(const struct device *dev)

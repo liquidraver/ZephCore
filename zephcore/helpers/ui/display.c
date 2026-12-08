@@ -206,7 +206,8 @@ static void color_overlay_probe(void)
 	display_get_capabilities(color_dev, &caps);
 	if ((caps.current_pixel_format == PIXEL_FORMAT_RGB_565 ||
 	     caps.current_pixel_format == PIXEL_FORMAT_RGB_565X ||
-	     (caps.supported_pixel_formats & (PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_RGB_565X))) &&
+	     display_is_pixel_format_supported(&caps, PIXEL_FORMAT_RGB_565) ||
+	     display_is_pixel_format_supported(&caps, PIXEL_FORMAT_RGB_565X)) &&
 	    !(caps.screen_info & SCREEN_INFO_EPD)) {
 		has_color = true;
 		LOG_INF("display: color overlay enabled");

@@ -675,7 +675,8 @@ int lora_radio_zc_send_async(const struct device *dev, uint8_t *data_buf, uint32
 	/* A transmit ends at rest; the caller re-enters its reception */
 	zc->rx_resume = LORA_RADIO_OP_NONE;
 
-	ret = ops->tx_start(dev, data_buf, data_len);
+	/* The radio's own limit, as lora_radio_tx_start() gives it */
+	ret = ops->tx_start(dev, data_buf, data_len, 2U * ops->airtime(dev, data_len) + 100U);
 	if (ret < 0) {
 		lora_radio_op_end(dev, ret);
 		goto unlock;
