@@ -37,6 +37,8 @@ class MeshTimeSync;
 class CommonCLICallbacks {
 public:
 	virtual void savePrefs() = 0;
+	/* Repeater: logins made with the old read-only password lose that role. */
+	virtual void onReadOnlyPasswordChanged() {}
 	virtual const char* getFirmwareVer() = 0;
 	virtual const char* getBuildDate() = 0;
 	virtual const char* getRole() = 0;

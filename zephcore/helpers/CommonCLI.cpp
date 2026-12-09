@@ -1748,6 +1748,9 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, const char* command, cha
 		if (pw[0] && (strcmp(pw, _prefs->password) == 0 || strcmp(pw, _prefs->guest_password) == 0)) {
 			strcpy(reply, "Error, must differ from admin and guest passwords");
 		} else {
+			if (strcmp(_prefs->ro_password, pw) != 0) {
+				_callbacks->onReadOnlyPasswordChanged();
+			}
 			strcpy(_prefs->ro_password, pw);
 			savePrefs();
 			strcpy(reply, "OK");
