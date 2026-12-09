@@ -1088,7 +1088,8 @@ Companion transports, as upstream's `companion_radio`: each is a `BaseSerialInte
 BLE, USB/UART and TCP can all be connected at once. `app/CompanionSerial.h` sends a reply to the client whose
 command it answers: that client gets it in order and never loses it (held while its transport is full, and no
 command is read meanwhile); every other connected client gets a copy only if it has room, so a client that stops
-reading holds up nobody. Pushes go to every client, lossy.
+reading holds up nobody. Pushes go to every client, lossy. A held reply whose client leaves is dropped and any
+un-confirmed queued message stays queued for the next sync, also while other clients stay connected.
 
 - **`adapters/ble/ZephyrBLE.cpp`** (+ `ble_gatt_layout.cpp`, `ble_dfu.cpp`): BLE NUS. Blocks ESP32 light sleep from
   connect until the link is encrypted (pairing does not survive sleep); an encrypted link and advertising do not

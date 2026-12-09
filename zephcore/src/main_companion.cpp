@@ -396,7 +396,12 @@ static void mesh_event_loop(void)
 
 		/* TX-idle resumes both the retained reply and commands left in RX.
 		 * Housekeeping is a fallback if a transport loses its drain kick. */
-		companion_serial.retry();
+		if (companion_serial.retry()) {
+#ifdef ZEPHCORE_LORA
+			/* It may have been a queued message: keep it for the next sync */
+			companion_mesh_ptr->cancelSyncPending();
+#endif
+		}
 
 		if (events & MESH_EVENT_LINK) {
 			process_link_change();
