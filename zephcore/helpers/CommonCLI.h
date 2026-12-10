@@ -33,6 +33,7 @@ class MeshTimeSync;
 #define REBOOT_DFU        2
 #define REBOOT_OTA        3
 #define REBOOT_POWEROFF   4
+#define REBOOT_GDFU       5
 
 class CommonCLICallbacks {
 public:

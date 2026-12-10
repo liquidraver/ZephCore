@@ -328,6 +328,11 @@ void CommonCLI::rebootWorkHandler(struct k_work *work)
 		char dummy[80];
 		self->_board->startOTAUpdate(self->_prefs->node_name, dummy);
 		break;
+	case REBOOT_GDFU: {
+		char dummy[80];
+		static_cast<mesh::ZephyrBoard*>(self->_board)->startRadioDFU(dummy);
+		break;
+	}
 	case REBOOT_POWEROFF:
 		self->_board->powerOff();  // doesn't return
 		break;
@@ -402,10 +407,11 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 #elif defined(CONFIG_SOC_SERIES_NRF52)
 		/* nRF52: GPREGRET 0xA8 enters the Adafruit bootloader's BLE OTA DFU, or the
 		 * GFSK radio DFU of the GDFU bootloader (https://github.com/jbrazio/gdfu-bootloader).
-		 * GDFU gets the target ID it beacons, FICR DEVICEADDR[0], as the reply. */
+		 * GDFU gets the target ID it beacons, FICR DEVICEADDR[0], as the reply.
+		 * A GDFU DUAL bootloader ("-dual" in its version) keeps 0xA8 for BLE OTA. */
 		char bl_ver[32];
 		if (_board->getBootloaderVersion(bl_ver, sizeof(bl_ver)) &&
-		    strncmp(bl_ver, "gdfu-", 5) == 0) {
+		    strncmp(bl_ver, "gdfu-", 5) == 0 && strstr(bl_ver, "-dual") == NULL) {
 			sprintf(reply, "OK: 0x%08lx",
 				 (unsigned long)NRF_FICR->DEVICEADDR[0]);
 		} else {
@@ -415,6 +421,22 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 #else
 		/* No OTA path in this build: never reboot. */
 		strcpy(reply, "Err: no OTA in this build - flash over USB");
+#endif
+	} else if (strcmp(command, "start gdfu") == 0) {
+#if defined(CONFIG_SOC_SERIES_NRF52)
+		/* GFSK radio DFU of a GDFU bootloader: GPREGRET 0x47 on a GDFU DUAL bootloader,
+		 * 0xA8 on a radio-only one. Replies the target ID it beacons, FICR DEVICEADDR[0]. */
+		char bl_ver[32];
+		if (_board->getBootloaderVersion(bl_ver, sizeof(bl_ver)) &&
+		    strncmp(bl_ver, "gdfu-", 5) == 0) {
+			sprintf(reply, "OK: 0x%08lx",
+				 (unsigned long)NRF_FICR->DEVICEADDR[0]);
+			scheduleReboot(strstr(bl_ver, "-dual") != NULL ? REBOOT_GDFU : REBOOT_OTA);
+		} else {
+			strcpy(reply, "Err: needs a GDFU bootloader");
+		}
+#else
+		strcpy(reply, "Err: no radio DFU on this chip");
 #endif
 	} else if (memcmp(command, "stop ota", 8) == 0) {
 #if IS_ENABLED(CONFIG_ZEPHCORE_WIFI_OTA)
