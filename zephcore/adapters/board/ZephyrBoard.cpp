@@ -22,6 +22,7 @@
 #define BOOTLOADER_DFU_SERIAL_MAGIC 0x4e  /* Enter serial DFU mode (CDC only) */
 #define BOOTLOADER_DFU_UF2_MAGIC    0x57  /* Enter UF2 mass storage mode (CDC + MSC) */
 #define BOOTLOADER_DFU_OTA_MAGIC    0xA8  /* Enter BLE OTA DFU mode */
+#define BOOTLOADER_DFU_GFSK_MAGIC   0x47  /* GDFU DUAL bootloader: enter GFSK radio DFU */
 #define NRF52_GPREGRET 1
 #endif
 
@@ -524,6 +525,21 @@ bool ZephyrBoard::startOTAUpdate(const char *id, char reply[])
 #else
 	(void)id;
 	strcpy(reply, "Error: BLE OTA not supported on this platform");
+	return false;
+#endif
+}
+
+bool ZephyrBoard::startRadioDFU(char reply[])
+{
+#ifdef NRF52_GPREGRET
+	/* Write magic value to GPREGRET0 - enter the GDFU DUAL bootloader's GFSK radio DFU */
+	zephcore_persist_before_off();
+	nrf_power_gpregret_set(NRF_POWER, 0, BOOTLOADER_DFU_GFSK_MAGIC);
+	k_msleep(50);  /* Let UART/USB flush */
+	sys_reboot(SYS_REBOOT_COLD);
+	return true;  /* Never reached */
+#else
+	strcpy(reply, "Error: radio DFU not supported on this platform");
 	return false;
 #endif
 }

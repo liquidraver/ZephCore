@@ -30,6 +30,7 @@ public:
 	void rebootToBootloader();        /* Reboot into UF2 mass storage bootloader */
 	bool getBootloaderVersion(char *version, size_t max_len) override;
 	bool startOTAUpdate(const char *id, char reply[]) override;  /* Reboot into BLE OTA DFU */
+	bool startRadioDFU(char reply[]);  /* Reboot into GDFU DUAL radio DFU */
 	void clearBootloaderMagic();      /* Clear stale GPREGRET values at startup */
 	uint8_t getStartupReason() const override;
 	bool isExternalPowered() override;  /* nRF52: VBUS present (USB/charger); else false */
