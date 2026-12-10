@@ -13,6 +13,10 @@
 #include <zephyr/sys/util.h>
 
 #include <zephyr/logging/log.h>
+#if IS_ENABLED(CONFIG_ZEPHCORE_GDFU_PROXY)
+#include "gdfu/gdfu_proxy.h"
+#endif
+
 LOG_MODULE_REGISTER(zephcore_main, CONFIG_ZEPHCORE_MAIN_LOG_LEVEL);
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
@@ -997,6 +1001,13 @@ int main(void)
 #endif
 #if !IS_ENABLED(CONFIG_ZEPHCORE_UI_DISPLAY)
 	oled_sleep();
+#endif
+
+#if IS_ENABLED(CONFIG_ZEPHCORE_GDFU_PROXY)
+	/* GDFU proxy mode owns BLE and the radio until reboot. */
+	if (gdfu_proxy_requested()) {
+		gdfu_proxy_run();
+	}
 #endif
 
 	if (gps_is_available()) {

@@ -427,6 +427,10 @@ target_sources(app PRIVATE
 # when CONFIG_ZEPHCORE_RTC_AUTODISCOVER is off or no zephcore,rtc-i2c node is
 # present in DT.
 target_sources(app PRIVATE adapters/clock/ZephyrRTCDiscover.c)
+target_sources_ifdef(CONFIG_ZEPHCORE_GDFU_PROXY app PRIVATE
+  helpers/gdfu/gdfu_frame.c
+  helpers/gdfu/gdfu_radio.c
+  helpers/gdfu/gdfu_proxy.c)
 
 # SPA06-003 barometer. No upstream Zephyr driver; compiles to nothing when no
 # goertek,spa06 node is present.

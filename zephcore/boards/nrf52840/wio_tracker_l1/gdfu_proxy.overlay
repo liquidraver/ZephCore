@@ -1,0 +1,7 @@
+/* GDFU proxy: hold the joystick UP while the node boots. P0.08 (user button)
+ * is read by the bootloader at reset, so it cannot be held through it. */
+/ {
+	aliases {
+		gdfu-proxy-btn = &joystick_up;
+	};
+};
