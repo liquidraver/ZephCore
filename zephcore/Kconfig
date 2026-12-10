@@ -1249,6 +1249,24 @@ config ZEPHCORE_OTA_AP_IP
 
 endif # ZEPHCORE_WIFI_OTA
 
+config ZEPHCORE_GDFU_PROXY
+	bool "GDFU proxy mode (BLE to GFSK radio DFU bridge)"
+	depends on ZEPHCORE_ROLE_COMPANION && BT
+	depends on $(dt_alias_enabled,lora0)
+	select BT_GATT_DYNAMIC_DB
+	help
+	  At boot, the gdfu-proxy-btn alias held (or sw0 pressed within 3 s)
+	  turns the companion into a GDFU proxy: the GDFU app connects over
+	  BLE and the node relays firmware over GFSK to nRF52 nodes running a
+	  GDFU bootloader. The proxy uses its own BLE identity and leaves by
+	  reboot. Needs CONFIG_BT_ID_MAX >= 2.
+
+config ZEPHCORE_GDFU_PROXY_PROFILE
+	int "GDFU proxy default radio profile (1=433, 2=868, 3=915 MHz)"
+	depends on ZEPHCORE_GDFU_PROXY
+	range 1 3
+	default 2
+
 config ZEPHCORE_BLE_OTA
 	bool "BLE OTA firmware update (MCUmgr SMP)"
 	depends on ZEPHCORE_ROLE_COMPANION && BT && BOOTLOADER_MCUBOOT

@@ -326,8 +326,19 @@ static void unencrypted_hold_set(bool hold)
 	}
 }
 
+/* Connections on another local identity (the GDFU proxy's) are not the companion's. */
+static bool conn_is_companion(struct bt_conn *conn)
+{
+	struct bt_conn_info info;
+
+	return bt_conn_get_info(conn, &info) == 0 && info.id == BT_ID_DEFAULT;
+}
+
 static void connected(struct bt_conn *conn, uint8_t err)
 {
+	if (!conn_is_companion(conn)) {
+		return;
+	}
 	char addr[BT_ADDR_LE_STR_LEN];
 	bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
 	if (err) {
@@ -369,6 +380,9 @@ static void connected(struct bt_conn *conn, uint8_t err)
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
+	if (!conn_is_companion(conn)) {
+		return;
+	}
 	char addr[BT_ADDR_LE_STR_LEN];
 	bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
 	LOG_INF("disconnected: %s reason 0x%02x", addr, reason);
@@ -416,6 +430,9 @@ static void recycled(void)
 
 static void security_changed(struct bt_conn *conn, bt_security_t level, enum bt_security_err err)
 {
+	if (!conn_is_companion(conn)) {
+		return;
+	}
 	char addr[BT_ADDR_LE_STR_LEN];
 	bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
 	if (err) {
