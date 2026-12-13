@@ -90,6 +90,11 @@ static int mono_tft_write(
 	return 0;
 }
 
+static const pixel_format_t mono_tft_pixel_formats[] = {
+	PIXEL_FORMAT_MONO01,
+	0,
+};
+
 static void mono_tft_get_capabilities(
 	const struct device *dev,
 	struct display_capabilities *caps
@@ -99,13 +104,13 @@ static void mono_tft_get_capabilities(
 	memset(caps, 0, sizeof(*caps));
 	caps->x_resolution            = cfg->width;
 	caps->y_resolution            = cfg->height;
-	caps->supported_pixel_formats = PIXEL_FORMAT_MONO01;
+	caps->supported_pixel_formats = mono_tft_pixel_formats;
 	caps->current_pixel_format    = PIXEL_FORMAT_MONO01;
 }
 
 static int mono_tft_set_pixel_format(
 	const struct device *dev,
-	const enum display_pixel_format pixel_format
+	const pixel_format_t pixel_format
 ){
 	ARG_UNUSED(dev);
 	return (pixel_format == PIXEL_FORMAT_MONO01) ? 0 : -ENOTSUP;

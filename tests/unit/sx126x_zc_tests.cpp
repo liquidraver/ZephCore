@@ -227,3 +227,12 @@ TEST(zc_cad_lbt_too_long, "UNIT-SX126X-ZC-013", "A transmit CAD_LBT cannot carry
 	CHECK(chip.count("cad_tx_start") == 0 && chip.count("cad_start") == 1 && q.d.common.op == LORA_RADIO_OP_NONE);
 	CHECK(q.unlocked());
 }
+TEST(zc_tx_timeout, "UNIT-SX126X-ZC-014", "A transmit gives the radio twice its airtime plus 100 ms, as upstream's lora_radio does") {
+	Radio r;
+	r.d.lbt = false;
+	chip.airtime_ms = 1315;
+	uint8_t buf[51]{};
+	CHECK(lora_radio_zc_send_async(&r.dev, buf, 51, nullptr) == 0);
+	CHECK(chip.count("tx_start") == 1 && chip.tx_timeout_ms == 2 * 1315 + 100);
+	CHECK(r.unlocked());
+}

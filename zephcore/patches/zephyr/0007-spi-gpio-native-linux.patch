@@ -1,8 +1,8 @@
 diff --git a/drivers/gpio/CMakeLists.txt b/drivers/gpio/CMakeLists.txt
-index eebf507541f..891cfda877b 100644
+index 3dbd02e207e..6a139402752 100644
 --- a/drivers/gpio/CMakeLists.txt
 +++ b/drivers/gpio/CMakeLists.txt
-@@ -165,3 +165,13 @@ if(CONFIG_GPIO_SC18IS606)
+@@ -177,3 +177,13 @@ if(CONFIG_GPIO_SC18IS606)
    zephyr_library_include_directories(${ZEPHYR_BASE}/drivers/mfd)
    zephyr_library_sources(gpio_sc18is606.c)
  endif()
@@ -17,7 +17,7 @@ index eebf507541f..891cfda877b 100644
 +  endif()
 +endif()
 diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
-index 4f4b7d44207..369917c409d 100644
+index 495959bb9a2..53be5ce49e8 100644
 --- a/drivers/gpio/Kconfig
 +++ b/drivers/gpio/Kconfig
 @@ -1,4 +1,5 @@
@@ -26,19 +26,19 @@ index 4f4b7d44207..369917c409d 100644
  
  # Copyright (c) 2015 Intel Corporation
  # SPDX-License-Identifier: Apache-2.0
-@@ -159,6 +160,7 @@ source "drivers/gpio/Kconfig.mfxstm32l152"
+@@ -162,6 +163,7 @@ source "drivers/gpio/Kconfig.mfxstm32l152"
  source "drivers/gpio/Kconfig.mmio32"
  source "drivers/gpio/Kconfig.mmio_latch"
  source "drivers/gpio/Kconfig.mspm0"
 +source "drivers/gpio/Kconfig.native_linux"
  source "drivers/gpio/Kconfig.nct38xx"
  source "drivers/gpio/Kconfig.neorv32"
- source "drivers/gpio/Kconfig.npcx"
+ source "drivers/gpio/Kconfig.npcm"
 diff --git a/drivers/spi/CMakeLists.txt b/drivers/spi/CMakeLists.txt
-index ab0825627ab..0b0268a83fa 100644
+index 2969e086465..4f14fa81340 100644
 --- a/drivers/spi/CMakeLists.txt
 +++ b/drivers/spi/CMakeLists.txt
-@@ -102,3 +102,16 @@ if(CONFIG_SPI_SC18IS606)
+@@ -103,3 +103,16 @@ if(CONFIG_SPI_SC18IS606)
    zephyr_library_include_directories(${ZEPHYR_BASE}/drivers/mfd)
    zephyr_library_sources(spi_sc18is606.c)
  endif()
@@ -56,7 +56,7 @@ index ab0825627ab..0b0268a83fa 100644
 +  endif()
 +endif()
 diff --git a/drivers/spi/Kconfig b/drivers/spi/Kconfig
-index d6b1f20ae85..f616348fa58 100644
+index df9b09d9ef3..37e8cda353a 100644
 --- a/drivers/spi/Kconfig
 +++ b/drivers/spi/Kconfig
 @@ -1,4 +1,5 @@
@@ -65,7 +65,7 @@ index d6b1f20ae85..f616348fa58 100644
  
  # Copyright (c) 2015-2016 Intel Corporation
  # SPDX-License-Identifier: Apache-2.0
-@@ -141,6 +142,7 @@ source "drivers/spi/Kconfig.mcux_flexcomm"
+@@ -199,6 +200,7 @@ source "drivers/spi/Kconfig.mcux_flexcomm"
  source "drivers/spi/Kconfig.mcux_flexio"
  source "drivers/spi/Kconfig.mspm0"
  source "drivers/spi/Kconfig.npcx"

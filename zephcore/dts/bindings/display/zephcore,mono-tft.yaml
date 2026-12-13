@@ -12,18 +12,10 @@ description: |
 
 compatible: "zephcore,mono-tft"
 
+include: display-controller.yaml
+
 properties:
   tft-dev:
     type: phandle
     required: true
     description: The underlying RGB TFT display device (e.g. ST7789V. etc.).
-
-  width:
-    type: int
-    required: true
-    description: Display width in pixels.
-
-  height:
-    type: int
-    required: true
-    description: Display height in pixels.
