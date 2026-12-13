@@ -407,11 +407,10 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 #elif defined(CONFIG_SOC_SERIES_NRF52)
 		/* nRF52: GPREGRET 0xA8 enters the Adafruit bootloader's BLE OTA DFU, or the
 		 * GFSK radio DFU of the GDFU bootloader (https://github.com/jbrazio/gdfu-bootloader).
-		 * GDFU gets the target ID it beacons, FICR DEVICEADDR[0], as the reply.
-		 * A GDFU DUAL bootloader ("-dual" in its version) keeps 0xA8 for BLE OTA. */
+		 * GDFU gets the target ID it beacons, FICR DEVICEADDR[0], as the reply. */
 		char bl_ver[32];
 		if (_board->getBootloaderVersion(bl_ver, sizeof(bl_ver)) &&
-		    strncmp(bl_ver, "gdfu-", 5) == 0 && strstr(bl_ver, "-dual") == NULL) {
+		    strncmp(bl_ver, "gdfu-", 5) == 0) {
 			sprintf(reply, "OK: 0x%08lx",
 				 (unsigned long)NRF_FICR->DEVICEADDR[0]);
 		} else {
@@ -424,8 +423,9 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 #endif
 	} else if (strcmp(command, "start gdfu") == 0) {
 #if defined(CONFIG_SOC_SERIES_NRF52)
-		/* GFSK radio DFU of a GDFU bootloader: GPREGRET 0x47 on a GDFU DUAL bootloader,
-		 * 0xA8 on a radio-only one. Replies the target ID it beacons, FICR DEVICEADDR[0]. */
+		/* Radio DFU only, with no BLE window after it: GPREGRET 0x47 on a GDFU DUAL
+		 * bootloader (where 0xA8 gives radio first, then BLE), 0xA8 on a radio-only one.
+		 * Replies the target ID it beacons, FICR DEVICEADDR[0], as start ota does. */
 		char bl_ver[32];
 		if (_board->getBootloaderVersion(bl_ver, sizeof(bl_ver)) &&
 		    strncmp(bl_ver, "gdfu-", 5) == 0) {
