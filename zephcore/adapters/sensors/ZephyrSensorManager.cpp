@@ -4,6 +4,9 @@
  */
 
 #include "ZephyrSensorManager.h"
+#ifdef CONFIG_ZEPHCORE_RADIACODE
+#include "ZephyrRadiacode.h"
+#endif
 
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +71,30 @@ bool ZephyrSensorManager::querySensors(uint8_t requester_permissions, CayenneLPP
 				telemetry.addPower(ch, r.power_w);
 			}
 		}
+#ifdef CONFIG_ZEPHCORE_RADIACODE
+		/* The Radiacode on the next channel: the last read, then a fresh one
+		 * for the next request. Dose rate uSv/h (analog, 0.01 steps), count
+		 * rate CPM and accumulated dose uSv (generic, whole numbers).
+		 * LLD 10 (Radiacode). */
+		if (radiacode_is_enabled()) {
+			struct radiacode_reading rd;
+
+			if (radiacode_get(&rd)) {
+				uint8_t ch = next_available_channel++;
+
+				telemetry.addAnalogInput(ch, rd.rt.dose_usvh);
+				telemetry.addGenericSensor(ch, rd.rt.cps * 60.0f);
+				if (rd.has_temp) {
+					telemetry.addTemperature(ch, rd.temp_c);
+				}
+				if (rd.has_rare) {
+					telemetry.addPercentage(ch, (uint32_t)(rd.rare.charge_pct + 0.5f));
+					telemetry.addGenericSensor(ch, rd.rare.dose_usv);
+				}
+			}
+			radiacode_request_read();
+		}
+#endif
 	}
 	return true;
 }

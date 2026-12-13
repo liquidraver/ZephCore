@@ -240,6 +240,27 @@ As upstream, the one setting is `gps` (`0`/`1`), listed only on a board with a G
 
 ---
 
+## Radiacode (ZephCore only; repeater and room server with `boards/common/radiacode.conf`)
+
+A Radiacode dose-rate meter read over Bluetooth: the node scans for the first Radiacode it hears (by its service
+UUID), connects, reads, and disconnects; the address is kept until a connect fails. A read takes 2-5 s. Builds
+without the fragment answer `unknown config`.
+
+| Command | Description |
+|---------|-------------|
+| `get rad` | Starts a fresh read, as a telemetry request does (none if one started in the last 30 s), and shows the last one: `> 0.08 µSv/h, 806 cpm, 24.2C, bat 96%, 226.5 µSv, rssi -62, 3m ago` (dose rate, count rate in counts per minute, the meter's temperature, its battery and its accumulated dose, the Bluetooth link's RSSI in dBm during that read, then the age of the read). `µ` is U+00B5 in UTF-8: a terminal set to another code page shows `Âµ`. Battery and accumulated dose appear once a read has caught the meter's live record of them, which it sends only every few minutes; until then they are left out, and after that the last one is kept. `, reading` while a read is under way (so right after a `get rad` that started one; ask again a few seconds later for the new value), `, err: <why>` after a failed one (`no radiacode found`, `connect failed`, `timeout`, `disconnected 0x08 at req 2`: the Bluetooth HCI reason and the step, ...). `> off`; `> on, no reading yet` |
+| `get rad duty` | `> N` (seconds) or `> 0 (on request)` |
+| `set rad <on\|off\|default>` | Default **off**. Reads on or off; on reads at once. Off: no scanning or connecting at all. Saved (`prefs.json` `zc.rad`) |
+| `set rad duty <period\|default>` | Default **3600**. Seconds between reads, `gps period`'s syntax (`30m`, `1h`); `0` = only when telemetry is requested. Clamped to 30 s - 1 week (`set rad duty 10` stores 30). Saved (`zc.rad_int`). `OK - rad duty=N s`, `Error, invalid rad duty` |
+
+Telemetry (any login but guest, as every environment sensor; guests get base telemetry only) carries the last read on the
+next free channel after the environment sensors, in this order: dose rate in uSv/h (analog input, 0.01 steps),
+count rate in counts per minute (generic sensor), the meter's temperature, its battery (percentage) and its
+accumulated dose in whole uSv (generic sensor). Each such request, and `get rad`, also starts a fresh read, unless one started
+in the last 30 s, so asking again a few seconds later returns a fresh value.
+
+---
+
 ## Radio (Temporary Override)
 
 | Command | Description |
@@ -470,6 +491,7 @@ The observer role (ESP32, `boards/common/observer.conf`) has its own CLI and, ap
 | `get path.hash.mode` | Path hashing algorithm: `0`, `1`, or `2` |
 | `get loop.detect` | Loop detection level: `off`, `minimal`, `moderate`, or `strict` |
 | `get twin.guard` | *(ZephCore only, repeater and forwarder)* Twin guard state and the damaged flood copies it has not forwarded since boot or `clear stats`: `> on, 123 refused`. Room servers and companions answer `unknown config` |
+| `get rad` / `get rad duty` | *(ZephCore only, `radiacode.conf` builds)* The last Radiacode read / the read period: see [Radiacode](#radiacode-zephcore-only-repeater-and-room-server-with-boardscommonradiacodeconf) |
 | `get radio.rxgain` | RX gain boost: `on` or `off` |
 | `get radio.fem.rxgain` | External FEM's LNA in the RX path: `on` (through the LNA) or `off` (bypassed). Default `on` |
 | `get rxduty` | *(ZephCore only)* RX duty cycle mode: `0` or `1` |
@@ -558,6 +580,7 @@ four radio parameters together, since they are one interop-critical set.
 | `set path.hash.mode <mode>` | 0, 1, or 2 | Path hashing algorithm |
 | `set loop.detect <mode>` | `off`, `minimal`, `moderate`, `strict` | Loop detection sensitivity |
 | `set twin.guard <on\|off\|default>` | default **on** | *(ZephCore only, repeater and forwarder)* Do not forward a damaged copy of a flood this repeater already forwarded: same type and length as a payload forwarded in the last 60 s, 1-24 bits different, and that payload heard at least twice from other repeaters. The LoRa CRC lets some errors in a packet's last two bytes through, and each such copy would otherwise flood the whole mesh as a new packet. Encrypted packet types only (messages, channel messages, requests, responses, logins, path returns). Applies at once; saved in `prefs.json` |
+| `set rad <on\|off\|default>` / `set rad duty <period>` | default **off** / **3600** | *(ZephCore only, `radiacode.conf` builds)* Radiacode reads and their period: see [Radiacode](#radiacode-zephcore-only-repeater-and-room-server-with-boardscommonradiacodeconf) |
 | `set radio.rxgain <0\|1\|on\|off>` | | RX gain boost, applied live. Replies `Error: unsupported` on radios without RX boost (SX127x); the pref is still saved. |
 | `set radio.fem.rxgain <0\|1\|on\|off>` | default **1** | Routes receive through the external FEM's LNA (`1`) or around it via the FEM's bypass path (`0`), applied live. Sensitivity for battery life — `0` costs roughly 17 dB and saves the LNA's supply current. Transmit, and the driver's idle/sleep gating of the FEM, are unaffected either way. Supported only where the FEM's receive path is software-selectable and that select line is wired to the radio node as `lna-bypass-gpios` — today the KCT8103L boards, `heltec_t096`, `heltec_wireless_tracker_v2`, `heltec_wifi_lora32_v43` and `heltec_wifi_lora32_v4_r8`. Every other board reports `Error: unsupported`: `heltec_wifi_lora32_v4`'s GC1109 has no receive-path select (its CPS is don't-care in RX, same as MeshCore); `station_g2`, `gat562_30s`, `ikoka_nano_30dbm` and `promicro_sx1262` have only the DIO2/TXEN/RXEN transmit-receive switch; `rak3401_1watt`'s SKY66122 is enabled by a standalone always-on regulator outside the radio node; and non-SX126x radios (LR1110, LR2021, SX127x) never implement it. The pref is still saved when unsupported. **Do not expect the FEM's chip-enable to be the knob** — deasserting `antenna-enable-gpios` in RX shuts the part down and takes the through path with it (~69 dB measured on a V4.3), which is what 1.17.2 did before this moved to `lna-bypass-gpios`. |
 | `set rxduty <0\|1\|on\|off>` | | *(ZephCore only)* RX duty cycle mode *(reboot required)*. Window timing auto-sized per SF/BW/preamble from the SX126x datasheet constraints (boot log line `rxduty:` shows the result). Zero-loss guarantee assumes senders on preamble-32 firmware (current MeshCore at SF≤8); legacy preamble-16 senders are only caught ~50% worst-phase — keep off until the local mesh has converted. Presets with 16-symbol preambles (SF≥9) fall back to continuous RX automatically. |

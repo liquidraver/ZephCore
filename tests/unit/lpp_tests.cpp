@@ -48,3 +48,13 @@ TEST(lpp_overflow, "UNIT-LPP-004", "A field that does not fit is refused whole; 
     CHECK(l.getSize() == 4);
     CHECK(l.addRelativeHumidity(1, 50.0f) == 7);
 }
+
+TEST(lpp_radiacode_fields, "UNIT-LPP-005", "The Radiacode channel: analog 0.01, generic 4 bytes unsigned, percentage 1 byte") {
+    CayenneLPP l(64);
+    l.addAnalogInput(2, 0.0741f);                                     // 0.07 uSv/h
+    l.addGenericSensor(2, 12.97f * 60.0f);                            // 778 CPM
+    l.addPercentage(2, 92);
+    l.addGenericSensor(2, 226.52f);                                   // 227 uSv
+    CHECK(bytes(l) == std::vector<uint8_t>({2, 2, 0, 7, 2, 100, 0, 0, 0x03, 0x0A,
+                                            2, 120, 92, 2, 100, 0, 0, 0, 227}));
+}

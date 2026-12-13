@@ -22,6 +22,9 @@ extern "C" void power_diag_line(int n, char *out, size_t cap);  /* TEMPORARY: he
 #include <adapters/board/ZephyrBoard.h>
 #include <adapters/gps/ZephyrGPSManager.h>
 #include <helpers/gps_cli_text.h>
+#ifdef CONFIG_ZEPHCORE_RADIACODE
+#include <adapters/sensors/ZephyrRadiacode.h>
+#endif
 #ifdef ZEPHCORE_COMPANION
 #include <adapters/ble/ZephyrBLE.h>  /* ZEPHCORE_BLE_NAME_PREFIX */
 #endif
@@ -32,6 +35,7 @@ extern "C" void power_diag_line(int n, char *out, size_t cap);  /* TEMPORARY: he
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <time.h>
 
 #if IS_ENABLED(CONFIG_ZEPHCORE_WIFI_OTA)
@@ -182,6 +186,46 @@ static int cliOnOff(const char* arg, int def_val) {
 	if (strcmp(s, "off") == 0 || strcmp(s, "0") == 0) return 0;
 	return -1;
 }
+
+#ifdef CONFIG_ZEPHCORE_RADIACODE
+/* `get rad`: the last read, then whether one is under way and the last
+ * failure. It also starts a fresh read, as a telemetry request does.
+ * LLD 10 (Radiacode). */
+static void radAppend(char* reply, size_t* n, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
+static void radAppend(char* reply, size_t* n, const char* fmt, ...) {
+	if (*n >= CLI_REPLY_SIZE) return;
+	va_list ap;
+	va_start(ap, fmt);
+	int w = vsnprintf(reply + *n, CLI_REPLY_SIZE - *n, fmt, ap);
+	va_end(ap);
+	if (w > 0) *n += (size_t)w;
+}
+
+static void radCliStatus(char* reply) {
+	size_t n = 0;
+	struct radiacode_reading rd;
+	bool queued = radiacode_request_read();
+	if (!radiacode_is_enabled()) {
+		radAppend(reply, &n, "> off");
+	} else if (!radiacode_get(&rd)) {
+		radAppend(reply, &n, "> on, no reading yet");
+	} else {
+		char dose[20], age[12];
+		rc_format_dose_rate(dose, sizeof(dose), rd.rt.dose_usvh);
+		gps_cli_duration(age, sizeof(age), (uint32_t)((k_uptime_get() - rd.at_ms) / 1000));
+		radAppend(reply, &n, "> %s, %.0f cpm", dose, (double)(rd.rt.cps * 60.0f));
+		if (rd.has_temp) radAppend(reply, &n, ", %.1fC", (double)rd.temp_c);
+		if (rd.has_rare) {
+			radAppend(reply, &n, ", bat %u%%, %.1f \xC2\xB5Sv", (unsigned)(rd.rare.charge_pct + 0.5f),
+				  (double)rd.rare.dose_usv);
+		}
+		if (rd.rssi != RADIACODE_RSSI_NONE) radAppend(reply, &n, ", rssi %d", rd.rssi);
+		radAppend(reply, &n, ", %s ago", age);
+	}
+	if (queued || radiacode_busy()) radAppend(reply, &n, ", reading");
+	if (radiacode_last_error()[0]) radAppend(reply, &n, ", err: %s", radiacode_last_error());
+}
+#endif
 
 #if IS_ENABLED(CONFIG_ZEPHCORE_MEM_STATS)
 #include <zephyr/sys/iterable_sections.h>
@@ -1224,6 +1268,13 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, const char* command, cha
 		snprintf(reply, CLI_REPLY_SIZE, "> %s, %u refused", _prefs->twin_guard ? "on" : "off",
 			 (unsigned)_callbacks->getTwinsRefused());
 #endif
+#ifdef CONFIG_ZEPHCORE_RADIACODE
+	} else if (strcmp(config, "rad duty") == 0) {
+		if (_prefs->rad_duty == 0) strcpy(reply, "> 0 (on request)");
+		else snprintf(reply, CLI_REPLY_SIZE, "> %lu", (unsigned long)_prefs->rad_duty);
+	} else if (strcmp(config, "rad") == 0) {
+		radCliStatus(reply);
+#endif
 	} else if (memcmp(config, "flood.advert.interval", 21) == 0) {
 		snprintf(reply, CLI_REPLY_SIZE, "> %u", (uint32_t)_prefs->flood_advert_interval);
 	} else if (memcmp(config, "advert.interval", 15) == 0) {
@@ -1690,6 +1741,30 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, const char* command, cha
 			strcpy(reply, "OK");
 		} else {
 			strcpy(reply, "Error: must be on, off or default");
+		}
+#endif
+#ifdef CONFIG_ZEPHCORE_RADIACODE
+	} else if (memcmp(config, "rad duty ", 9) == 0) {
+		uint32_t s = RC_DUTY_DEFAULT_S;
+		const char* arg = cliSkipSpace(&config[9]);
+		if (!cliIsDefault(arg) && !gps_cli_parse_period(arg, &s)) {
+			strcpy(reply, "Error, invalid rad duty");
+		} else {
+			_prefs->rad_duty = rc_clamp_duty(s);
+			radiacode_set_duty(_prefs->rad_duty);
+			savePrefs();
+			if (_prefs->rad_duty == 0) strcpy(reply, "OK - rad duty=0 (on request)");
+			else snprintf(reply, CLI_REPLY_SIZE, "OK - rad duty=%lu s", (unsigned long)_prefs->rad_duty);
+		}
+	} else if (memcmp(config, "rad ", 4) == 0) {
+		int on = cliOnOff(&config[4], 0);
+		if (on < 0) {
+			strcpy(reply, "Error: must be on, off or default");
+		} else {
+			_prefs->rad_on = (uint8_t)on;
+			radiacode_set_enabled(on != 0);
+			savePrefs();
+			strcpy(reply, "OK");
 		}
 #endif
 	} else if (memcmp(config, "flood.advert.interval ", 22) == 0) {

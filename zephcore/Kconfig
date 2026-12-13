@@ -265,6 +265,16 @@ config ZEPHCORE_REPEATER_UPLINK
 	  repeater builds. Configuration is stored in LittleFS and applied
 	  on reboot.
 
+config ZEPHCORE_RADIACODE
+	bool "Radiacode dose-rate meter over BLE"
+	depends on (ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER) && BT_CENTRAL && BT_GATT_CLIENT
+	select BT_GATT_AUTO_DISCOVER_CCC
+	help
+	  Reads a Radiacode scintillation meter over BLE (as central) and adds
+	  its dose rate, count rate, temperature, battery and accumulated dose
+	  to telemetry, on their own channel. `set rad on|off`, `set rad duty`,
+	  `get rad`; off until turned on. Enabled by boards/common/radiacode.conf.
+
 config ZEPHCORE_MAX_CLIENTS
 	int "Maximum ACL clients"
 	default 32

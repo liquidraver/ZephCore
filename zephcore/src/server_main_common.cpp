@@ -53,6 +53,9 @@ extern "C" void bt_ctlr_assert_handle(char *file, uint32_t line)
 #include <Serial.h>
 #include <adapters/clock/ZephyrRTCDiscover.h>
 #include <ZephyrSensorManager.h>
+#if IS_ENABLED(CONFIG_ZEPHCORE_RADIACODE)
+#include <ZephyrRadiacode.h>
+#endif
 #include <zephyr_poweroff.h>
 #if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
 #include <helpers/ForwarderPolicy.h>
@@ -92,7 +95,8 @@ static const struct gpio_dt_spec led1 = GPIO_DT_SPEC_GET(LED1_NODE, gpios);
 /* Event bits: the shared ones are in mesh_events.h. */
 #define MESH_EVENT_INIT_ADVERT   BIT(MESH_EVENT_ROLE_BASE)      /* Deferred boot advert — send on main thread */
 #define MESH_EVENT_WAKE          BIT(MESH_EVENT_ROLE_BASE + 1)  /* Off-main state set; run loop() promptly */
-#define MESH_EVENT_ALL           (MESH_EVENT_LORA_RX | MESH_EVENT_LORA_TX_DONE | MESH_EVENT_CLI_RX | MESH_EVENT_MAINTENANCE | MESH_EVENT_GPS_ACTION | MESH_EVENT_TX_DRAIN | MESH_EVENT_INIT_ADVERT | MESH_EVENT_WAKE)
+#define MESH_EVENT_RADIACODE     BIT(MESH_EVENT_ROLE_BASE + 2)  /* Radiacode BLE step or timer (ZephyrRadiacode.h) */
+#define MESH_EVENT_ALL           (MESH_EVENT_LORA_RX | MESH_EVENT_LORA_TX_DONE | MESH_EVENT_CLI_RX | MESH_EVENT_MAINTENANCE | MESH_EVENT_GPS_ACTION | MESH_EVENT_TX_DRAIN | MESH_EVENT_INIT_ADVERT | MESH_EVENT_WAKE | MESH_EVENT_RADIACODE)
 
 /* Maintenance is deadline-driven: after every pass a one-shot is armed for the
  * mesh's soonest deadline. MAINTENANCE_BACKSTOP_MS caps the wait,
@@ -420,6 +424,14 @@ static void gps_event_callback(void)
 	k_event_post(&mesh_events, MESH_EVENT_GPS_ACTION);
 }
 
+#if IS_ENABLED(CONFIG_ZEPHCORE_RADIACODE)
+/* BLE callbacks and the reader's timer: wake the main loop. */
+static void radiacode_event_callback(void)
+{
+	k_event_post(&mesh_events, MESH_EVENT_RADIACODE);
+}
+#endif
+
 static RepeaterDataStore data_store;
 
 static uint32_t rtc_now(void)
@@ -563,6 +575,12 @@ static void server_event_loop(void)
 			gps_process_event();
 			ui_set_gps_available(gps_is_available());  /* the boot probe may clear it */
 		}
+
+#if IS_ENABLED(CONFIG_ZEPHCORE_RADIACODE)
+		if (events & MESH_EVENT_RADIACODE) {
+			radiacode_process();
+		}
+#endif
 
 		/* Console input: assemble + echo, then run each finished line here
 		 * (main thread) BEFORE loop() drains any outbound packets it
@@ -809,6 +827,12 @@ int server_main(const ServerRole &role)
 	/* LED gate and GPS duty from prefs.  After loadPrefs() and ui_init(),
 	 * before begin() -- see boot_prefs.h. */
 	apply_boot_prefs(role.prefs, true);
+#if IS_ENABLED(CONFIG_ZEPHCORE_RADIACODE)
+	if (radiacode_init(radiacode_event_callback) == 0) {
+		radiacode_set_duty(role.prefs->rad_duty);
+		radiacode_set_enabled(role.prefs->rad_on != 0);
+	}
+#endif
 	/* Until the first fix, the position is the configured one. */
 	sensors.node_lat = role.prefs->node_lat;
 	sensors.node_lon = role.prefs->node_lon;

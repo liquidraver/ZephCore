@@ -53,6 +53,7 @@ add_executable(zephcore_unit
   unit/chat_contacts_tests.cpp
   unit/client_acl_tests.cpp
   unit/env_sensor_tests.cpp
+  unit/radiacode_tests.cpp
   support/hash_capture.cpp
   support/identity_utils_boundary.cpp
   ${PRODUCTION}/src/Dispatcher.cpp
@@ -78,6 +79,7 @@ add_executable(zephcore_unit
   ${PRODUCTION}/helpers/compat/ZephyrFS.cpp
   ${PRODUCTION}/app/KissModem.cpp
   ${PRODUCTION}/adapters/sensors/ZephyrEnvSensors.cpp
+  ${PRODUCTION}/adapters/sensors/radiacode_proto.c
 )
 target_compile_features(zephcore_unit PRIVATE cxx_std_17)
 target_compile_definitions(zephcore_unit PRIVATE CONFIG_ZEPHCORE_PACKET_LOGGING=0

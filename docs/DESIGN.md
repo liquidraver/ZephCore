@@ -208,6 +208,7 @@ flowchart TB
 | ZephyrBoard, power-off | L3 | battery (cached), LEDs, reboot, bootloader, `powerOff()`, reset/shutdown reasons, crash record |
 | GPS manager | L3 | main-thread state machine, module power and configuration (three files) |
 | ZephyrSensorManager | L3 | upstream `SensorManager`: telemetry (`querySensors`), the `gps` setting |
+| Radiacode reader | L3 | optional (`radiacode.conf`, servers): BLE central reading a Radiacode meter into telemetry; main-thread state machine like the GPS manager |
 | PowerPolicy | L4 | low-battery auto-shutdown and battery alert, every companion |
 | UI (display, button UI, joystick UI) | Presentation | local interaction |
 

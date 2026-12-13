@@ -26,6 +26,7 @@
 #define LPP_BAROMETRIC_PRESSURE 115   /* 2 bytes 0.1hPa unsigned */
 #define LPP_VOLTAGE             116   /* 2 bytes 0.01V */
 #define LPP_CURRENT             117   /* 2 bytes 0.001A */
+#define LPP_PERCENTAGE          120   /* 1 byte, 1% unsigned */
 #define LPP_ALTITUDE            121   /* 2 bytes 1m signed */
 #define LPP_POWER               128   /* 2 bytes, 1W unsigned */
 #define LPP_DISTANCE            130   /* 4 bytes, 0.001m unsigned */
@@ -37,6 +38,7 @@
 #define LPP_BAROMETRIC_PRESSURE_MULT 10
 #define LPP_VOLTAGE_MULT             100
 #define LPP_CURRENT_MULT             1000
+#define LPP_PERCENTAGE_MULT          1
 #define LPP_DISTANCE_MULT            1000
 #define LPP_GPS_LAT_LON_MULT         10000
 #define LPP_GPS_ALT_MULT             100
@@ -101,6 +103,10 @@ public:
 	uint8_t addGenericSensor(uint8_t channel, float value)
 	{
 		return addField(LPP_GENERIC_SENSOR, channel, value, 4, 1, false);
+	}
+	uint8_t addPercentage(uint8_t channel, uint32_t value)
+	{
+		return addField(LPP_PERCENTAGE, channel, (float)value, 1, LPP_PERCENTAGE_MULT, false);
 	}
 
 	uint8_t addGPS(uint8_t channel, float latitude, float longitude, float altitude)

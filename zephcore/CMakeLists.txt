@@ -33,7 +33,7 @@ list(APPEND BOARD_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 # Service advertises (CONFIG_BT_DIS_FW_REV_STR, generated from it below), what the
 # GitHub release is tagged/named, and what the Mesh America catalog uses as its
 # version key. The release workflow reads this line directly — keep its form.
-set(ZEPHCORE_FIRMWARE_VERSION "1.19.0-zephcore")
+set(ZEPHCORE_FIRMWARE_VERSION "1.19.1-zephcore")
 
 # ========== Helpers ==========
 # Append FILE to the overlay list once, keeping its FIRST position. Position is
@@ -427,6 +427,10 @@ target_sources(app PRIVATE
 # when CONFIG_ZEPHCORE_RTC_AUTODISCOVER is off or no zephcore,rtc-i2c node is
 # present in DT.
 target_sources(app PRIVATE adapters/clock/ZephyrRTCDiscover.c)
+
+# Radiacode over BLE (boards/common/radiacode.conf).
+target_sources_ifdef(CONFIG_ZEPHCORE_RADIACODE app PRIVATE
+  adapters/sensors/ZephyrRadiacode.c adapters/sensors/radiacode_proto.c)
 
 # SPA06-003 barometer. No upstream Zephyr driver; compiles to nothing when no
 # goertek,spa06 node is present.
