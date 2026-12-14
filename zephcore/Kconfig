@@ -254,6 +254,15 @@ config ZEPHCORE_COMPANION_SERIAL
 	  On by default for a board without Bluetooth that names the chosen node
 	  (the LoRa-E5 mini): the UART is then its only companion link.
 
+config ZEPHCORE_ADVERT_TAG
+	bool "Mark own adverts as ZephCore in the reserved FEAT2 field"
+	default y
+	help
+	  Local, non-upstream marker: own adverts (companion, repeater,
+	  room) carry zcAdvertTag() (helpers/AdvertDataHelpers.h) in FEAT2, so mesh
+	  maps can tell ZephCore nodes and their 1.x version apart. Stock
+	  parsers skip FEAT2. Costs 2 bytes per advert.
+
 if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
 
 config ZEPHCORE_REPEATER_UPLINK

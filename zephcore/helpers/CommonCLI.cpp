@@ -323,18 +323,25 @@ void CommonCLI::resetCadState(bool preset_pending) {
 	savePrefs();
 }
 
+/* Own adverts carry the ZephCore FEAT2 tag (CONFIG_ZEPHCORE_ADVERT_TAG). */
+static uint8_t encodeAdvert(AdvertDataBuilder &builder, uint8_t *app_data)
+{
+	ZC_TAG_ADVERT(builder);
+	return builder.encodeTo(app_data);
+}
+
 uint8_t CommonCLI::buildAdvertData(uint8_t node_type, uint8_t* app_data) {
 	if (_prefs->advert_loc_policy == ADVERT_LOC_NONE) {
 		AdvertDataBuilder builder(node_type, _prefs->node_name);
-		return builder.encodeTo(app_data);
+		return encodeAdvert(builder, app_data);
 	} else if (_prefs->advert_loc_policy == ADVERT_LOC_SHARE) {
 		AdvertDataBuilder builder(node_type, _prefs->node_name,
 					 _sensors->node_lat, _sensors->node_lon);
-		return builder.encodeTo(app_data);
+		return encodeAdvert(builder, app_data);
 	} else {
 		AdvertDataBuilder builder(node_type, _prefs->node_name,
 					 _prefs->node_lat, _prefs->node_lon);
-		return builder.encodeTo(app_data);
+		return encodeAdvert(builder, app_data);
 	}
 }
 

@@ -14,6 +14,16 @@ TEST(advert_golden, "UNIT-ADVERT-001", "Independent advertisement vector") {
     CHECK(parser.getIntLat() == 1000000 && parser.getIntLon() == -2000000);
     CHECK(parser.getFeat1() == 0x1234 && std::strcmp(parser.getName(), "A") == 0);
 }
+TEST(advert_zc_tag, "UNIT-ADVERT-003", "ZephCore FEAT2 tag encodes and leaves name parsing intact") {
+    CHECK(zcAdvertTag(19, 1) == 0x995A && zcAdvertTag(19, 9) == 0x9F5A);
+    AdvertDataBuilder builder(ADV_TYPE_REPEATER, "HU-Test", 47.5, 19.0); builder.setFeat2(zcAdvertTag(19, 1));
+    uint8_t bytes[32] = {}; auto len = builder.encodeTo(bytes);
+    CHECK(len == 1 + 8 + 2 + 7 && bytes[0] == (ADV_TYPE_REPEATER | ADV_LATLON_MASK | ADV_FEAT2_MASK | ADV_NAME_MASK));
+    CHECK(bytes[9] == 0x5A && bytes[10] == 0x99);
+    AdvertDataParser parser(bytes, len);
+    CHECK(parser.isValid() && parser.getFeat1() == 0 && parser.getFeat2() == 0x995A);
+    CHECK(std::strcmp(parser.getName(), "HU-Test") == 0);
+}
 TEST(advert_truncation, "UNIT-ADVERT-002", "Optional fields reject truncation and names stay bounded") {
     for (unsigned flags = 0; flags < 8; ++flags) {
         unsigned required = 1 + ((flags & 1) ? 8 : 0) + ((flags & 2) ? 2 : 0) + ((flags & 4) ? 2 : 0);

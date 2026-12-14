@@ -31,6 +31,7 @@ mesh::Packet* BaseChatMesh::createSelfAdvert(const char* name) {
   uint8_t app_data_len;
   {
     AdvertDataBuilder builder(ADV_TYPE_CHAT, name);
+    ZC_TAG_ADVERT(builder);  // ZEPHCORE: FEAT2 ZephCore tag (CONFIG_ZEPHCORE_ADVERT_TAG)
     app_data_len = builder.encodeTo(app_data);
   }
 
@@ -42,6 +43,7 @@ mesh::Packet* BaseChatMesh::createSelfAdvert(const char* name, double lat, doubl
   uint8_t app_data_len;
   {
     AdvertDataBuilder builder(ADV_TYPE_CHAT, name, lat, lon);
+    ZC_TAG_ADVERT(builder);  // ZEPHCORE: FEAT2 ZephCore tag (CONFIG_ZEPHCORE_ADVERT_TAG)
     app_data_len = builder.encodeTo(app_data);
   }
 

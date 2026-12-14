@@ -24,6 +24,22 @@
 #define ADV_FEAT2_MASK        0x40
 #define ADV_NAME_MASK         0x80
 
+/* Local, non-upstream marker in the reserved FEAT2 field (CONFIG_ZEPHCORE_ADVERT_TAG).
+ * Stock parsers read FEAT2 and skip it. Little-endian uint16: low byte 'Z', high byte
+ * (minor << 3) | min(patch, 7) of a 1.x version, e.g. 1.19.1 -> 0x995A. */
+#define ZC_ADVERT_TAG_MAGIC   0x5A
+static inline uint16_t zcAdvertTag(unsigned minor, unsigned patch)
+{
+	return (uint16_t)(ZC_ADVERT_TAG_MAGIC | (((minor & 0x1F) << 3 | (patch > 7 ? 7 : patch)) << 8));
+}
+
+/* Tags an own-advert builder; a no-op when the option is off or the version did not parse. */
+#if defined(CONFIG_ZEPHCORE_ADVERT_TAG) && defined(ZC_ADVERT_TAG_MINOR)
+#define ZC_TAG_ADVERT(builder) (builder).setFeat2(zcAdvertTag(ZC_ADVERT_TAG_MINOR, ZC_ADVERT_TAG_PATCH))
+#else
+#define ZC_TAG_ADVERT(builder) ((void)0)
+#endif
+
 class AdvertDataBuilder {
 	uint8_t _type;
 	bool _has_loc;

@@ -350,6 +350,10 @@ if(CONFIG_ZEPHCORE_LBT_LOGGING)
     string(APPEND _zc_fw_version "+lbtlog")   # diagnostic build, visible in `ver`
 endif()
 add_definitions(-DFIRMWARE_VERSION="${_zc_fw_version}")
+# Advert tag (CONFIG_ZEPHCORE_ADVERT_TAG) carries minor/patch of a 1.x version.
+if(ZEPHCORE_FIRMWARE_VERSION MATCHES "^1\\.([0-9]+)\\.([0-9]+)")
+    add_definitions(-DZC_ADVERT_TAG_MINOR=${CMAKE_MATCH_1} -DZC_ADVERT_TAG_PATCH=${CMAKE_MATCH_2})
+endif()
 
 add_subdirectory(lib/monocypher)
 target_link_libraries(app PRIVATE monocypher)
