@@ -1,0 +1,2 @@
+# ZephCore board manifest — schema in zephcore/scripts/board_manifest.py
+target: m5stack_unitc6l/esp32c6/hpcore
