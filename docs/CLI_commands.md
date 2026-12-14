@@ -7,6 +7,7 @@ The text CLI of every ZephCore role. Commands are sent over USB serial (CDC-ACM)
 | **Repeater** | Every section except Room Server, the two Companion sections and Observer |
 | **Forwarder** | The repeater's CLI, with per-radio suffixes and `fwd` — see [Forwarder](#forwarder-zephcore-only-config_zephcore_role_forwarder) |
 | **Room server** | Shares the repeater's CLI — the common commands (radio, region, password, advert, gps, etc.) plus `setperm` / `get acl` — and adds `room.post` |
+| **Sensor** | The common commands plus `setperm` / `get acl`, Radiacode, and the Sensor section (`alert`, `series`, `io`, `sensor.interval`); `set repeat on` is refused |
 | **Companion** | The common commands (`helpers/CommonCLI.cpp`) from USB or the app's CLI, plus Companion BLE, Companion WiFi and Companion Extras. The repeater's and room server's own commands (`setperm`, `get acl`, `discover.neighbors`, `uplink.*`, `room.post`) are not there. Over the mesh, a contact with remote CLI permission reaches only the commands upstream's companion has |
 | **Observer** | Its own small CLI, USB only — see [Observer](#observer-zephcore-only). No other section applies |
 
@@ -16,6 +17,7 @@ The text CLI of every ZephCore role. Commands are sent over USB serial (CDC-ACM)
 - `helpers/CommonCLI.cpp` `handleRegionCmd()` — the `region` sub-CLI (as upstream); the `region load` line reader stays in each role
 - `app/RepeaterUplink.cpp` — `get`/`set uplink.*` (ESP32 uplink builds only)
 - `app/RoomServerMesh.cpp` — room-server-specific commands (`room.post`)
+- `app/SensorMesh.cpp`, `helpers/sensors/SensorRules.cpp` — sensor-specific commands (`io`, `alert`, `series`, `sensor.interval`)
 - `app/ForwarderMesh.cpp`, `helpers/ForwarderPolicy.cpp`, `helpers/ForwarderRules.cpp` — the forwarder's side routing and `fwd`
 - `src/main_companion.cpp`, `app/PowerPolicy.cpp`, `app/CompanionWifi.cpp` — companion-only commands (`v.*`, `autoshutdown`, `help`, `wifi.*`)
 - `app/ObserverMesh.cpp` `handleCLI()`, `app/main_observer.cpp` — the observer's CLI and its `help` banner
@@ -110,6 +112,36 @@ Every clock set (these commands, GPS, the app, mesh time sync, SNTP) is also wri
 
 ---
 
+## Sensor (`CONFIG_ZEPHCORE_ROLE_SENSOR`)
+
+Upstream's sensor role. Every `sensor.interval` seconds the node reads its telemetry (battery, MCU temperature, every
+sensor `sensor list` shows, the Radiacode), pushes it to subscribed clients whose minimum change it passed, records the
+series and checks the alerts. Alert, series and interval settings are saved in the `sensor` file next to the region map.
+
+| Command | Description |
+|---------|-------------|
+| `io` | Read the board's user I/O bits, hex: the outputs as last written, the inputs as they read now. The lines and their bits come from the board's `zephcore,user-io` devicetree node (`dts/bindings/gpio/zephcore,user-io.yaml`); `0` on a board without one, as upstream |
+| `io <hex>` / `io s <hex>` / `io r <hex>` / `io t <hex>` | Write the bits / set / reset / toggle the given bits; replies the new value. Input bits ignore writes. Outputs start inactive at boot and are not saved. `Err - bad params` |
+| `set repeat on` | Replies `ERR - repeat now deprecated`, as the room server: a sensor never forwards other nodes' packets *(ZephCore: upstream's sensor can be switched to repeat)* |
+| `alert` / `alert list` | *(ZephCore only)* The alert rules, one per line: `1 ch1 volt<3.4 clr3.5 hi Battery is critical!`, ` *` after an active one. `> no alerts` |
+| `alert add <ch> <type> <below\|above> <threshold> <clear> <hi\|lo> <text>` | *(ZephCore only)* An alert on telemetry channel `ch` (1 = the node itself; `get` the telemetry to see the others), value `type`: `volt`, `temp`, `hum`, `press`, `curr`, `power`, `lux`, `alt`, `analog`, `generic`, `pct`, `dist`, or the LPP number. It goes active when the value passes the threshold and inactive only once it is back past `clear` (at or above the threshold for `below`, at or below for `above`). `hi`: sent to each admin with the high-priority alert permission, up to 4 tries each until ACKed; `lo`: one try to each with the low-priority one. Sent direct when the admin's path is known, else flooded in the default scope, as upstream. Text up to 40 characters. Up to 4 rules (`CONFIG_ZEPHCORE_SENSOR_MAX_RULES`). Default: upstream's `1 volt below 3.4 3.5 hi Battery is critical!` and `1 volt below 3.6 3.7 lo Battery is low` |
+| `alert del <n>` | *(ZephCore only)* Remove rule n (as `alert` numbers them). Any change of the rules clears the active states |
+| `series` / `series list` | *(ZephCore only)* The recorded series: `1 ch1 volt 300s x288` (channel, type, interval, slots) |
+| `series add <ch> <type> <interval> <slots>` | *(ZephCore only)* Record a value every `interval` seconds (10 s to 1 day), `slots` deep, for the min/max/avg request. All series share `CONFIG_ZEPHCORE_SENSOR_SERIES_SLOTS` (576) slots; up to 4 series. Default: upstream's battery, `1 volt 300 288` (a day). Any change of the series starts every series over |
+| `series del <n>` | *(ZephCore only)* Remove series n |
+| `get sensor.interval` / `set sensor.interval <s>` | *(ZephCore only)* Seconds between reads, 10 s to 1 day; default 60, upstream's fixed value. Each read also starts a fresh Radiacode read when `rad` is on |
+
+Clients: telemetry (any login; guests get the base values, shared-password logins no position), min/max/avg over a
+window and subscribe/unsubscribe (read-only and above; a subscribe needs a region: the request's scope or `region
+default`), the access list (admin).
+
+Floods, as upstream's sensor: an alert or a subscription push goes direct when the client's path is known and is
+flooded (in the default scope or the subscription's) when it is not; the periodic flood advert is off by default
+(`flood.advert.interval` 0, upstream's sensor value, where other roles default to 47 h). Admins get both alert permissions when first saved; `setperm` sets them (bit 6 =
+low-priority alerts, bit 7 = high-priority).
+
+---
+
 ## Region Filtering
 
 Regions control which flood packets the repeater forwards. The region tree is hierarchical; the wildcard `*` region is the root.
@@ -190,7 +222,7 @@ Regions control which flood packets the repeater forwards. The region tree is hi
 | `gps advert share` | Include live GPS location in advertisements |
 | `gps advert prefs` | Include stored lat/lon from prefs in advertisements. `get advert.loc` / `set advert.loc` are the same setting under upstream's newer name |
 | `set gps duty <sec>` | *(ZephCore only)* The setting upstream calls `gps period` (seconds only, does not turn the GPS on). GPS duty interval (standby seconds between fixes). `0` = always-on (continuous; streams fresh fixes, can download a full almanac). Floor 10s, cap 604800 (1 week). Persists to flash, applied live. |
-| `set gps duty default` | *(ZephCore only)* Reset GPS duty to the role default (repeater/room 48h, companion 300s) |
+| `set gps duty default` | *(ZephCore only)* Reset GPS duty to the role default (repeater/room/sensor 48h, companion 300s) |
 | `set gps standby <sec>` | *(ZephCore only)* Every board. Duty intervals up to `<sec>` keep the GPS module's state between fixes (a fix in seconds on wake); longer intervals power it off fully (cold start, minutes, but no draw in between) and give each wake the long acquire window (`gps firstfix`, 300 s by default, on a companion instead of 120 s; servers always use 300 s after their first window). `0` = always power off fully. Default 3600. Cap 604800. Persists to flash; applies at the next standby. What "keeps its state" means depends on the board: backup sleep with the RTC supply kept (T1000-E, MeshTracker X1), the module's standby pin with the supply kept (SenseCAP Solar). A board with a single way to switch its GPS off (a bare supply switch, a bare standby pin such as the Wio Tracker L1, or the UART sleep command) does the same on both sides of the limit. |
 | `set gps standby default` | *(ZephCore only)* Reset the standby threshold to 3600 s |
 | `set gps diag <0\|1\|on\|off>` | *(ZephCore only)* Arm GPS module-configuration diagnostics (see below). Not persisted — clears on reboot |
@@ -240,7 +272,7 @@ As upstream, the one setting is `gps` (`0`/`1`), listed only on a board with a G
 
 ---
 
-## Radiacode (ZephCore only; repeater and room server with `boards/common/radiacode.conf`)
+## Radiacode (ZephCore only; repeater and room server with `boards/common/radiacode.conf`, every sensor with Bluetooth)
 
 A Radiacode dose-rate meter read over Bluetooth: the node scans for the first Radiacode it hears (by its service
 UUID), connects, reads, and disconnects; the address is kept until a connect fails. A read takes 2-5 s. Builds

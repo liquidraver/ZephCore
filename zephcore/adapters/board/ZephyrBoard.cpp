@@ -205,6 +205,35 @@ static int tx_led_init(void)
 SYS_INIT(tx_led_init, APPLICATION, 90);
 #endif
 
+/* User I/O (zephcore,user-io): one bit per line for getGpio()/setGpio(), the
+ * sensor role's `io`. Outputs start inactive; the written output bits are kept,
+ * inputs are read live. Main thread only. */
+#if DT_HAS_COMPAT_STATUS_OKAY(zephcore_user_io)
+#define USER_IO_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(zephcore_user_io)
+
+struct user_io_line {
+	struct gpio_dt_spec spec;
+	uint8_t bit;
+	bool input;
+};
+
+#define USER_IO_LINE(n) {GPIO_DT_SPEC_GET(n, gpios), DT_PROP(n, bit), DT_PROP(n, input)},
+static const struct user_io_line user_io[] = {DT_FOREACH_CHILD_STATUS_OKAY(USER_IO_NODE, USER_IO_LINE)};
+static uint32_t user_io_out;
+
+static int user_io_init(void)
+{
+	for (const struct user_io_line &l : user_io) {
+		if (!gpio_is_ready_dt(&l.spec) ||
+		    gpio_pin_configure_dt(&l.spec, l.input ? GPIO_INPUT : GPIO_OUTPUT_INACTIVE) != 0) {
+			printk("user-io: bit %u not configured\n", l.bit);
+		}
+	}
+	return 0;
+}
+SYS_INIT(user_io_init, APPLICATION, 90);
+#endif
+
 /* How long one battery reading serves every caller. The voltage moves over
  * minutes; the burst it replaces costs 10 ms of divider settling plus 8 ADC
  * samples on the caller's thread each time. */
@@ -630,6 +659,32 @@ bool ZephyrBoard::isExternalPowered()
 	return false;
 #endif
 }
+
+#if DT_HAS_COMPAT_STATUS_OKAY(zephcore_user_io)
+uint32_t ZephyrBoard::getGpio()
+{
+	uint32_t v = user_io_out;
+	for (const struct user_io_line &l : user_io) {
+		if (l.input && gpio_pin_get_dt(&l.spec) > 0) {
+			v |= 1u << l.bit;
+		}
+	}
+	return v;
+}
+
+void ZephyrBoard::setGpio(uint32_t values)
+{
+	for (const struct user_io_line &l : user_io) {
+		if (l.input) {
+			continue;
+		}
+		bool on = (values >> l.bit) & 1u;
+		if (gpio_pin_set_dt(&l.spec, on) == 0) {
+			user_io_out = on ? (user_io_out | (1u << l.bit)) : (user_io_out & ~(1u << l.bit));
+		}
+	}
+}
+#endif
 
 bool ZephyrBoard::hasUsbPowerDetect() const
 {

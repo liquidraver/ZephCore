@@ -1,7 +1,7 @@
 # ZephCore 1.19.1-zephcore
 
-Full contact lists save again on companions without external flash, and repeaters and room servers can report a
-Radiacode radiation meter in telemetry.
+Full contact lists save again on companions without external flash, repeaters and room servers can report a
+Radiacode radiation meter in telemetry, and there is a new sensor role to build yourself.
 
 > [!NOTE]
 > A normal upgrade keeps your identity, settings, contacts and phone pairing. Going back to an older firmware
@@ -38,6 +38,24 @@ rate in telemetry, as a background-radiation station on the mesh.
 - **Not in the published firmware:** build with `boards/common/radiacode.conf` after the role, e.g.
   `-DEXTRA_CONF_FILE="boards/common/repeater.conf;boards/common/radiacode.conf"` (about 94 KB flash and 21 KB RAM on
   an nRF52840). Made for the RC-110 with firmware 4.15.
+
+## Sensor role (build it yourself)
+
+MeshCore's sensor node, as a new role: a headless node that reports its battery, its sensors and a nearby Radiacode
+meter, keeps a history for minimum / maximum / average queries, pushes readings to clients that subscribe, and sends
+alert messages to its admins. Build with `-DEXTRA_CONF_FILE="boards/common/sensor.conf"`; not in the published
+firmware yet.
+
+- **Never a repeater:** a sensor does not forward other nodes' packets, and `set repeat on` is refused.
+- **Alerts you set:** `alert add 1 volt below 3.6 3.7 lo Battery is low` and the like, on any telemetry value
+  (battery, temperature, humidity, the Radiacode's dose rate, ...), each with a level at which it clears again, so a
+  value sitting at the threshold does not alert again on every reading. It starts with MeshCore's two battery alerts.
+- **History you choose:** `series add` picks which values are kept and how often; it starts with the battery every
+  5 minutes for a day. Minimum / maximum / average answers now count only real readings.
+- **`sensor.interval`** sets how often it reads (default every minute); `io` reads and writes a board's user pins
+  where the board defines them.
+- **Radiacode:** every sensor on a board with Bluetooth can read a Radiacode meter (`set rad on`).
+- It floods only where MeshCore's sensor does: no periodic flood advert by default.
 
 ## Adverts mark ZephCore nodes
 

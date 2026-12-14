@@ -30,7 +30,7 @@ struct ClientInfo {
       unsigned long ack_timeout;
       uint8_t  push_failures;
     } room;
-#if 0  // ZEPHCORE: no sensor role; dropping it saves 20+ bytes of RAM per client
+#ifdef CONFIG_ZEPHCORE_ROLE_SENSOR  // ZEPHCORE: sensor builds only; elsewhere it costs 20+ bytes of RAM per client
     struct {
       uint32_t expiry_timestamp;  // epoch seconds
       uint32_t push_tag;

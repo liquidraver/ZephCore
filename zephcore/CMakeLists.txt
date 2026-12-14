@@ -109,6 +109,8 @@ elseif("kiss_modem" IN_LIST _user_conf_names OR CONFIG_ZEPHCORE_ROLE_KISS_MODEM)
     set(ZEPHCORE_BUILD_ROLE kiss_modem)
 elseif("room_server" IN_LIST _user_conf_names OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER)
     set(ZEPHCORE_BUILD_ROLE room_server)
+elseif("sensor" IN_LIST _user_conf_names OR CONFIG_ZEPHCORE_ROLE_SENSOR)
+    set(ZEPHCORE_BUILD_ROLE sensor)
 elseif("forwarder" IN_LIST _user_conf_names OR CONFIG_ZEPHCORE_ROLE_FORWARDER)
     set(ZEPHCORE_BUILD_ROLE forwarder)
 elseif("repeater" IN_LIST _user_conf_names OR CONFIG_ZEPHCORE_ROLE_REPEATER)
@@ -317,7 +319,7 @@ project(zephcore)
 # wrong role (e.g. the ESP32 USB companion transport in a server build, which
 # strands the serial CLI). Pass the role via boards/common/<role>.conf.
 set(_kconfig_role companion)
-foreach(_r repeater room_server forwarder observer kiss_modem)
+foreach(_r repeater room_server sensor forwarder observer kiss_modem)
     string(TOUPPER "${_r}" _R)
     if(CONFIG_ZEPHCORE_ROLE_${_R})
         set(_kconfig_role ${_r})
@@ -557,7 +559,8 @@ endif()
 
 # ========== Role-Specific Sources ==========
 # Source order is link order and so affects the image; keep it stable.
-if(CONFIG_ZEPHCORE_ROLE_REPEATER OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER OR CONFIG_ZEPHCORE_ROLE_FORWARDER)
+if(CONFIG_ZEPHCORE_ROLE_REPEATER OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER OR CONFIG_ZEPHCORE_ROLE_FORWARDER
+   OR CONFIG_ZEPHCORE_ROLE_SENSOR)
   if(CONFIG_ZEPHCORE_ROLE_REPEATER)
     message(STATUS "ZephCore Role: REPEATER")
     target_sources(app PRIVATE
@@ -573,6 +576,14 @@ if(CONFIG_ZEPHCORE_ROLE_REPEATER OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER OR CONFIG_Z
       app/ForwarderMesh.cpp
       helpers/ForwarderPolicy.cpp
       helpers/ForwarderRules.cpp
+    )
+  elseif(CONFIG_ZEPHCORE_ROLE_SENSOR)
+    message(STATUS "ZephCore Role: SENSOR")
+    target_sources(app PRIVATE
+      src/main_sensor.cpp
+      app/SensorMesh.cpp
+      helpers/sensors/TimeSeriesData.cpp
+      helpers/sensors/SensorRules.cpp
     )
   else()
     message(STATUS "ZephCore Role: ROOM SERVER")
@@ -637,6 +648,9 @@ if(CONFIG_ZEPHCORE_ROLE_REPEATER OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER OR CONFIG_Z
   elseif(CONFIG_ZEPHCORE_ROLE_FORWARDER)
     # Repeater-shaped everywhere outside the role's own files (CLI, UI, USB).
     target_compile_definitions(app PRIVATE ZEPHCORE_REPEATER=1)
+  elseif(CONFIG_ZEPHCORE_ROLE_SENSOR)
+    # Repeater-shaped outside the role's own files (CLI, UI, USB), as the forwarder.
+    target_compile_definitions(app PRIVATE ZEPHCORE_REPEATER=1 ZEPHCORE_SENSOR=1)
   else()
     target_compile_definitions(app PRIVATE ZEPHCORE_ROOM_SERVER=1)
   endif()

@@ -76,13 +76,14 @@ A **role** is a firmware personality chosen at build time. Exactly one role per 
 | Companion | Phone-paired chat node: contacts, channels, offline queue | App (BLE/USB/TCP/UART) | `examples/companion_radio` | `/lfs` (+ `/ext`) |
 | Repeater | Autonomous relay: ACL, regions, neighbours, admin CLI | Operator | `examples/simple_repeater` | `/lfs/repeater/` |
 | Room server | Store-and-forward board, per-client sync cursor | Operator + logged-in clients | `examples/simple_room_server` | `/lfs/repeater/` |
+| Sensor | Endpoint: telemetry, min/max/avg series, subscriptions and alerts to its admins; never forwards (ADR 0017) | Operator + logged-in clients | `examples/simple_sensor` | `/lfs/repeater/` |
 | Forwarder | Two radios (`lora0`, `lora1`), one node: forwards between two networks by `fwd` rules, never repeats on either (ADR 0015) | Operator | none (ZephCore-only; replaces a host running meshcore-forwarder) | `/lfs/repeater/` |
 | Observer | Listen-only; publishes packets to MQTT (ESP32) | Broker | none (ZephCore-only) | `/lfs/repeater/` |
 | KISS modem | Raw packets, radio and identity services for a host | Host program (KISS) | `examples/kiss_modem` | `/lfs/repeater/` (identity) |
 
 Roles share the mesh core; they differ in policy. **Switching between the companion and a server role formats the
-volume** (the identity is lost unless exported first); repeater, room server, forwarder, observer and KISS modem
-share one layout.
+volume** (the identity is lost unless exported first); repeater, room server, sensor, forwarder, observer and KISS
+modem share one layout.
 
 ---
 
@@ -109,7 +110,7 @@ flowchart LR
 |---|---|---|
 | Platform | nRF52840, nRF54L15, nRF54LM20A, ESP32 classic, ESP32-S3/C3/C6, EFR32MG24, STM32WL, native Linux | board directory |
 | Radio | SX126x family (default), LR1110, LR2021, SX127x | devicetree / board conf |
-| Role | companion (default), repeater, room server, observer, KISS modem | user `EXTRA_CONF_FILE` |
+| Role | companion (default), repeater, room server, sensor, forwarder, observer, KISS modem | user `EXTRA_CONF_FILE` |
 | UI | none, button UI, joystick/keypad UI (companion) | board Kconfig select |
 | Features | debug, WiFi companion, WiFi OTA, BLE OTA, uplink, packet logging, PM | user confs; some auto-added |
 
@@ -137,7 +138,7 @@ flowchart TB
         MAIN["construct objects, wire callbacks, run the event loop"]
     end
     subgraph L4["L4 Roles and app policy — app/"]
-        ROLES["CompanionMesh · RepeaterMesh · RoomServerMesh · ObserverMesh · KissModem · PowerPolicy"]
+        ROLES["CompanionMesh · RepeaterMesh · RoomServerMesh · SensorMesh · ObserverMesh · KissModem · PowerPolicy"]
     end
     subgraph UI["Presentation — helpers/ui*"]
         UIX["display, button UI, joystick UI, buzzer, LEDs"]
@@ -200,7 +201,7 @@ flowchart TB
 | Identity / Utils | L1 | Ed25519/X25519 keys, AES/HMAC helpers |
 | `LoRaRadio` + per-family ops tables | L3 | one `mesh::Radio` adapter over SX126x / LR11xx / LR20xx / SX127x drivers; RX-busy gate, noise floor, CAD ([ADR 0006](adr/0006-sx126x-rx-duty-cycle-and-busy-gating.md)) |
 | BaseChatMesh, CompanionMesh | L2 / L4 | contacts, channels, messages; companion protocol (one handler per opcode), offline queue, v-contact |
-| RepeaterMesh, RoomServerMesh, ObserverMesh | L4 | forwarding policy, ACL, regions, posts, MQTT |
+| RepeaterMesh, RoomServerMesh, SensorMesh, ObserverMesh | L4 | forwarding policy, ACL, regions, posts, sensor alerts and series, MQTT |
 | CommonCLI (+ ClientACL, RegionMap, TransportKeyStore) | L2 | the text CLI for every role, in upstream's shape |
 | Companion transports | L3 | BLE, USB/UART, TCP as upstream `BaseSerialInterface`s in one `MultiSerialInterface` (broadcast) |
 | WiFi / MQTT / OTA | L3 | ESP32 networking, uplink, HTTP OTA on repeaters, MCUmgr BLE OTA on companions ([ADR 0009](adr/0009-wifi-companion-boards.md), [0011](adr/0011-esp32-companion-ble-ota.md)) |
@@ -265,9 +266,9 @@ sequenceDiagram
 
 The main thread waits on `MESH_EVENT_ALL`; the shared bits are in `src/mesh_events.h` (LoRa RX 0, TX done 1,
 transport or CLI RX 2, housekeeping/maintenance 3, GPS action 4, TX drain 5; bit 6 free; role bits from 7).
-**Scheduling differs per role by design**: the repeater and room server are deadline-driven (the loop arms a
+**Scheduling differs per role by design**: the repeater, room server and sensor are deadline-driven (the loop arms a
 one-shot for the next due item, ~0.07 idle wakes/s), the companion keeps a periodic 5 s housekeeping tick because
-it polls external state. Repeater and room server share one loop (`server_main_common.cpp`).
+it polls external state. Repeater, room server and sensor share one loop (`server_main_common.cpp`).
 
 ---
 
@@ -351,7 +352,7 @@ it polls external state. Repeater and room server share one loop (`server_main_c
 
 | Class | Meaning | Examples | Policy |
 |---|---|---|---|
-| **Shared** | ported from Arduino, same responsibility | Mesh, Dispatcher, Packet, Identity, BaseChatMesh, ClientACL, RegionMap, TransportKeyStore, MultiSerialInterface, ConfigSerializer, SensorManager, LPPDataHelpers (listed in `.editorconfig`) | Upstream text verbatim; every ZephCore change fenced `// ZEPHCORE:`, so a diff against upstream shows only intentional divergence. Arduino APIs come from `helpers/compat/`. |
+| **Shared** | ported from Arduino, same responsibility | Mesh, Dispatcher, Packet, Identity, BaseChatMesh, ClientACL, RegionMap, TransportKeyStore, MultiSerialInterface, ConfigSerializer, SensorManager, LPPDataHelpers, SensorMesh, TimeSeriesData (listed in `.editorconfig`) | Upstream text verbatim; every ZephCore change fenced `// ZEPHCORE:`, so a diff against upstream shows only intentional divergence. Arduino APIs come from `helpers/compat/`. |
 | **Upstream-shaped** | ZephCore files built in upstream's shape | CompanionMesh, RepeaterMesh, RoomServerMesh, CommonCLI | Upstream names, order and replies where upstream has the feature; ZephCore additions marked. |
 | **Extension** | ZephCore-only mesh behaviour | ContentionTracker, MeshTimeSync, ObserverMesh, RX-busy gating, PowerPolicy | Own files, attached through hooks. |
 | **Platform** | replaces upstream's Arduino/board layer | adapters, mains, drivers, UI | Free to follow Zephyr idioms. |
@@ -367,7 +368,8 @@ CayenneLPP encoder rounds where the library truncates); upstream bugs found this
 Recorded as ADRs in [adr/](adr/README.md): ESP32 boot and flash layout (0001), S3 native-USB companion (0002),
 overlay precedence (0003), BLE privacy (0004), the Zephyr `main` pin (0005), SX126x duty cycle and RX-busy gating
 (0006), adaptive contention window (0007), storage and settings backend (0008), WiFi companion boards (0009),
-the forwarder role (0015), the native radios (SX126x, LR11xx, LR20xx) on upstream's shared LoRa operation handling (0016).
+the forwarder role (0015), the native radios (SX126x, LR11xx, LR20xx) on upstream's shared LoRa operation handling (0016),
+the sensor role (0017).
 
 Principles recorded in this document rather than as ADRs: the single-threaded mesh (§6.1), the heap-free packet
 path (§8.1), no hardware watchdog (§8.7), forward-only wall clock (§8.2), one owner per patched Zephyr file (R4.4),

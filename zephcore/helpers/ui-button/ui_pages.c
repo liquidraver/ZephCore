@@ -1694,11 +1694,16 @@ static void render_status(void)
 	}
 
 	/* Role label */
+#ifdef ZEPHCORE_SENSOR
+	const char *role_lc = "sensor", *role_uc = "SENSOR";
+#else
+	const char *role_lc = "repeater", *role_uc = "REPEATER";
+#endif
 	if (color) {
 		draw_badge(0, y, "MODE", UI_COLOR_ACTIVE);
-		mc_display_color_text(38, y, "repeater", UI_COLOR_VALUE);
+		mc_display_color_text(38, y, role_lc, UI_COLOR_VALUE);
 	} else {
-		draw_centered(y, "REPEATER");
+		draw_centered(y, role_uc);
 	}
 	y += LINE_H;
 

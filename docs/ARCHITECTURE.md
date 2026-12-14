@@ -27,11 +27,12 @@
 
 ## 1. Project Overview
 
-ZephCore is a LoRa mesh networking firmware running on Zephyr RTOS. It supports five device roles:
+ZephCore is a LoRa mesh networking firmware running on Zephyr RTOS. Its device roles:
 
 - **Companion**: BLE-connected device paired with a phone app. Full contact/channel/message management.
 - **Repeater**: Autonomous headless relay node. CLI administration via authenticated mesh connections or serial UART.
 - **Room Server**: Headless store-and-forward shared message room (BBS). Reuses the repeater's ACL/region/CLI; pushes new posts to logged-in clients (per-client sync cursor + ACK).
+- **Sensor**: Headless endpoint (upstream's `simple_sensor`): telemetry, min/max/avg over recorded series, telemetry pushes to subscribed clients, and alert texts to its admins; never forwards (ADR 0017).
 - **Observer** (ESP32): Listen-only node that publishes received LoRa packets to MQTT over WiFi.
 - **KISS modem**: Raw LoRa packets to and from a host over serial (upstream's `kiss_modem`).
 
@@ -58,7 +59,8 @@ zephcore/
 │   ├── main_companion.cpp  # Companion mode entry point + event loop
 │   ├── main_repeater.cpp   # Repeater entry point: its mesh object + ServerRole
 │   ├── main_room_server.cpp # Room server entry point: its mesh object + ServerRole
-│   ├── server_main_common.{h,cpp} # Both server roles: USB CLI, event loop, boot
+│   ├── main_sensor.cpp     # Sensor entry point: its app layer (MyMesh: alerts, series) + ServerRole
+│   ├── server_main_common.{h,cpp} # The server roles (repeater, room, sensor, forwarder): USB CLI, event loop, boot
 │   └── mesh_events.h       # Event bits shared by every role's loop
 │
 ├── include/mesh/           # Core interfaces (shared with Arduino MeshCore)
@@ -91,7 +93,7 @@ zephcore/
 │   ├── ota/ble_ota.c/h            # MCUmgr SMP over BLE firmware upload (ESP32 companions)
 │   ├── rng/ZephyrRNG.cpp/h        # Hardware CSPRNG with PRNG fallback
 │   ├── sensors/                   # ZephyrSensorManager (upstream SensorManager) over the I2C env sensors + power monitors;
-│   │                              #   ZephyrRadiacode + radiacode_proto: Radiacode meter over BLE (servers, radiacode.conf)
+│   │                              #   ZephyrRadiacode + radiacode_proto: Radiacode meter over BLE (radiacode.conf servers, sensors)
 │   ├── transport/                 # TCP companion (native Linux) + serial companion (STM32WL)
 │   ├── usb/                       # USB CDC for companion + repeater
 │   └── wifi/ZephyrWiFiStation.c/h # WiFi station client (ESP32)
@@ -105,6 +107,7 @@ zephcore/
 │   ├── RepeaterUplink.cpp        # Repeater WiFi+MQTT uplink (ESP32)
 │   ├── RepeaterDataStore.cpp/h   # Repeater-specific persistence paths
 │   ├── RoomServerMesh.cpp/h      # Store-and-forward room server (BBS)
+│   ├── SensorMesh.cpp/h          # Sensor role (upstream simple_sensor, upstream text)
 │   ├── ObserverMesh.cpp/h        # Listen-only WiFi+MQTT observer (ESP32)
 │   ├── main_observer.cpp, observer_creds.cpp/h
 │   └── KissModem.cpp/h           # KISS TNC + SetHardware extensions (upstream verbatim)
@@ -122,6 +125,7 @@ zephcore/
 │   ├── RateLimiter.h, IdentityStore.h, StatsFormatHelper.h
 │   ├── tz_offset.h               # Display timezone: quarter-hour checks, minutes, CLI/UI text (C and C++)
 │   ├── battery_curve.c/h, fatal_reboot.c, oled_power.c/h
+│   ├── sensors/                  # LPPDataHelpers, TimeSeriesData (upstream text); SensorRules (sensor alerts, series)
 │   ├── ui/                       # Shared UI plumbing: display, buzzer, multi-tap input, Doom
 │   ├── ui-button/                # Single-button page UI (pages, task)
 │   └── ui-joystick/              # 5-way joystick UI (Wio Tracker L1)
@@ -159,7 +163,7 @@ zephcore/
 │  or Serial CLI (USB CDC / PTY)                  │
 ├─────────────────────────────────────────────────┤
 │  CompanionMesh / RepeaterMesh /                 │  App Layer
-│  RoomServerMesh / ObserverMesh                  │
+│  RoomServerMesh / SensorMesh / ObserverMesh     │
 │    ├── BaseChatMesh (contacts, channels, msgs)  │
 │    ├── CommonCLI (command processor)            │
 │    ├── ClientACL, RegionMap, TransportKeyStore  │
@@ -351,9 +355,10 @@ ZephCore-only divergence from Arduino MeshCore (like the Adaptive Contention Win
 | Repeater | bidirectional | clock not load-bearing: forwarding/dedup/remote-admin run on `millis()`/hashes; a backward verdict is slewed by the clock (ADR 0013), so nothing is muted |
 | Observer | bidirectional | clock only stamps observations — exactly what this fixes |
 | Room server | forward-only | post timestamps feed client `sync_since` ordering |
+| Sensor | forward-only | series slots and subscription expiries are stamped with the clock |
 | Companion | forward-only | own clock stamps outgoing DMs; peers hold per-sender replay high-water marks |
 
-**Step application**: the shared policy (suppression/pedigree checks inside `evaluateNow`, forward-only skip, uint32-overflow guard, set clock, one `zephcore_rtc_save` per step — never per evaluation) lives in `MeshTimeSync::runTick()`; when it returns true, the role shifts its wall-clock-anchored bookkeeping by `lastStepDelta()` — repeater: neighbor `heard_timestamp`s and ACL `last_activity`, forward steps only (a backward one is slewed, the clock does not jump); room server: ACL + login limiter.
+**Step application**: the shared policy (suppression/pedigree checks inside `evaluateNow`, forward-only skip, uint32-overflow guard, set clock, one `zephcore_rtc_save` per step — never per evaluation) lives in `MeshTimeSync::runTick()`; when it returns true, the role shifts its wall-clock-anchored bookkeeping by `lastStepDelta()` — repeater: neighbor `heard_timestamp`s and ACL `last_activity`, forward steps only (a backward one is slewed, the clock does not jump); room server: ACL + login limiter; sensor: ACL `last_activity`, forward steps only.
 
 All policy timers (6 h rate limit, 7-day suppression, tenure, sample age) anchor on **uptime, never wall clock** — otherwise the very steps they govern would distort them.
 
@@ -686,6 +691,7 @@ mesh::Mesh
 │   └── CompanionMesh (BLE protocol, phone sync, offline queue, ACK tracking)
 ├── RepeaterMesh (ClientACL, RegionMap, CLI, rate limiting, neighbor tracking)
 ├── RoomServerMesh (store-and-forward BBS; reuses repeater ACL/region/CLI)
+├── SensorMesh (telemetry, series, subscriptions, alerts; an endpoint)
 └── ObserverMesh (listen-only; publishes packets to MQTT over WiFi — ESP32)
 ```
 
@@ -862,6 +868,37 @@ Build with `boards/common/forwarder.conf` plus a conf that adds `lora1` (rak4631
 
 Headless store-and-forward shared message room (BBS). Clients log in with the admin or guest password and post messages; the server pushes each new post to every other logged-in client (per-client sync cursor + ACK). Reuses the repeater's ACL, region filtering, and USB CLI, and its composition root: `main_room_server.cpp` hands `server_main_common.cpp` a `ServerRole`, so the room runs the repeater's deadline-driven loop, where the post push engine is one more deadline (`RoomServerMesh::msUntilNextPush()`). Build with `boards/common/room_server.conf`.
 
+### 6.4.1 SensorMesh
+
+Upstream's `simple_sensor` (ADR 0017). `app/SensorMesh.{h,cpp}` is upstream's text and order with ZephCore changes
+fenced; `src/main_sensor.cpp` is its application layer (`MyMesh`, where upstream has it) and hands
+`server_main_common.cpp` a `ServerRole`, so the sensor runs the server's deadline-driven loop.
+
+- **Requests** (upstream): telemetry (guests the base values, shared-password logins no position), min/max/avg over
+  a window (`0x04`, read-only and above), access list (`0x05`, admin), subscribe/unsubscribe (`0x08`/`0x09`, read-only
+  and above; a subscribe needs a region, the request's or `region default`). No status request, as upstream.
+- **Login and replay**: the repeater's (constant-time compare, failed-login limit, replay floor, request mark); a
+  new admin gets both alert permissions (`PERM_RECV_ALERTS_HI|_LO`, bits 7 and 6), as upstream.
+- **Endpoint**: `allowPacketForward()` is false; `set repeat on` is refused, as the room server.
+- **Reads**: every `sensor.interval` seconds (default 60) the node reads its telemetry, pushes it to subscribers whose
+  minimum change it passed, records the series and checks the alerts. Deadlines: the next read, the head of the alert
+  queue (zero while it steps through contacts), adverts, temp radio, ACL flush, time sync.
+- **Configuration** (`helpers/sensors/SensorRules`, host-tested): alert rules with a clear value (hysteresis), series
+  from one static pool (`CONFIG_ZEPHCORE_SENSOR_SERIES_SLOTS`, 576 readings), the read interval; CLI `alert`,
+  `series`, `sensor.interval`; kept in `/lfs/repeater/sensor` (one versioned blob, atomic replace). Defaults are
+  upstream's battery demo (critical < 3.4 V, low < 3.6 V, each clearing 0.1 V higher; the battery every 5 min for a day).
+- **Series** (`helpers/sensors/TimeSeriesData`, upstream text, fenced): readings on a grid of the interval from the
+  first one; an interval without a reading is an empty (NaN) slot, skipped by min/max/avg, so a gap or the first time
+  sync does not shift older readings; a series with no reading in the window is left out of the reply.
+- **Alerts and pushes** route as upstream: direct with the client's known path, else flooded in the default (or the
+  subscription's) scope. The periodic flood advert defaults to off, upstream's sensor value.
+- **Per-client state**: `ClientInfo::extra.sensor` (38 bytes), in sensor builds only.
+- **Bluetooth**: kept where the platform has it, as a central only, for the Radiacode (`sensor.conf`).
+- **USB**: product "ZephCore Sensor", PID 0x0007; outside its own files the build is repeater-shaped
+  (`ZEPHCORE_REPEATER=1`), so it shares the server UI pages.
+
+Build with `boards/common/sensor.conf` (compile-only in CI, not yet in a release).
+
 ### 6.5 ObserverMesh
 
 Listen-only node (ESP32 only): receives LoRa packets and publishes them to an MQTT broker over WiFi STA (`adapters/mqtt/`, `adapters/wifi/`). Never transmits. Configured at runtime via serial CLI (credentials in `observer_creds.cpp`); build with `boards/common/observer.conf`. Its event loop runs the Dispatcher's deadline-driven radio maintenance (noise floor, AGC watchdog, image recalibration; no CAD probing) on a one-shot timer, as the servers do.
@@ -934,7 +971,7 @@ Full command reference with constraints and remote-admin restrictions: `CLI_comm
 - **External**: Optional LittleFS on QSPI (`/ext`) with auto-migration. The flash is `zephyr,deferred-init` and `/ext` is
   not automounted (`boards/common/qspi-ext.dtsi`): `zephcore_fs_mount_ext()` brings it up on first use, because a
   boot-time probe could beat a cold power rail (first boot after a UF2 update) and silently drop to internal flash.
-  Roles that keep nothing on `/ext` (repeater, room server, observer) put the flash into deep power-down at start-up
+  Roles that keep nothing on `/ext` (repeater, room server, sensor, observer) put the flash into deep power-down at start-up
   (`zephcore_fs_ext_power_down()`), with chip-select held high; a factory `erase` resumes it and puts it back
 - **BLE bonds**: NVS (`storage_partition`, 0xD0000 on nRF52) via Zephyr settings backend (≥1.16.2)
 - **Prefs**: `prefs.json` through upstream's `ConfigSerializer`, with upstream's key names for shared fields and ZephCore's own under `zc` (see §13); the older binary file is read once to migrate and kept
@@ -1026,7 +1063,7 @@ Repeaters and room servers default to `CONFIG_ZEPHCORE_REPEATER_GPS_INTERVAL_SEC
   While the bus is suspended (the computer asleep with the port open) the session is kept but is not a connected
   client: nothing is queued for it, and it does not hold up the clean-up that runs when the last client leaves. Each
   change reaches the main loop as a connect or a disconnect.
-- Servers (repeater, room server, observer) use the CDC port as their serial console; the KISS modem uses it for
+- Servers (repeater, room server, sensor, observer) use the CDC port as their serial console; the KISS modem uses it for
   its binary stream.
 
 ### 7.5 Board (`adapters/board/`)
@@ -1038,9 +1075,10 @@ Repeaters and room servers default to `CONFIG_ZEPHCORE_REPEATER_GPS_INTERVAL_SEC
 - Bootloader version detection via flash memory scan
 - Battery reading cached 10 s for every caller (UI, telemetry, stats, alerts), under a mutex
 - `powerOff()` (CLI `poweroff`/`shutdown`, UI power-off, low-battery shutdown all end in `zephcore_power_off()`, `board/zephyr_poweroff.c`): UI hook (heartbeat, display), GPS/sensor/buzzer rails off, LoRa held in reset, sw0 SENSE armed (nRF), then the board's `zephcore,poweroff-gpios` driven inactive (a soft-power latch, or a GPIO-enabled rail the latch would keep on: RAK4631 P1.05 + WB_IO2, RAK3401 1W FEM enable + WB_IO2), System OFF
+- User I/O (`MainBoard::getGpio()/setGpio()`, the sensor's `io`): the lines of a `zephcore,user-io` node, one bit each (`bit`, `input`); outputs driven inactive at boot (`SYS_INIT`, every role), written output bits kept, inputs read live, as upstream's HT-CT62 board. No node: 0 / no-op, no code. No board in the tree has one yet
 - Upstream's pwrmgt getters: reset cause from `boot_info`, the last fatal error from `fatal_reboot.c`'s `__noinit` record (reason, pc, lr, thread; resolve pc with `addr2line` on the same build), shutdown reason from the `/lfs/shutdn` marker, battery voltage at boot
 
-**Telemetry** (`REQ_TYPE_GET_TELEMETRY_DATA`, every role, upstream's shape): battery on channel 1, then `sensors.querySensors()` (`adapters/sensors/ZephyrSensorManager.cpp`): GPS position on channel 1 while the GPS is on and has a fix, each environment sensor and power-monitor channel found at boot on its own channel from 2 up (probe order), board-local analog sensors (T1000-E) on channel 1; then the MCU temperature on channel 1 (the SoC's die sensor: the `die-temp0` alias, which is `coretemp` on ESP32-S3/C3/C6, else the Nordic nodelabel `temp`; omitted where there is none: classic ESP32, STM32WL, MG24). Power monitors are suspended after probe and resumed only around each read. Of the INA drivers only the INA219 has PM, and its suspend is power-down (`patches/zephyr/0020`); a monitor that fails to wake is left out of that reply. On a server built with `boards/common/radiacode.conf` and `set rad on`, a Radiacode meter's last read follows on the next free channel (dose rate uSv/h as analog input, CPM, the meter's temperature, battery percentage, accumulated dose uSv as generic sensor; `docs/CLI_commands.md`), and the request (or `get rad`) starts a fresh BLE read for the next one (`adapters/sensors/ZephyrRadiacode.c`: scan for the first meter by service UUID, connect, three requests, disconnect, at most one read per 30 s; the state machine runs on the main thread on `MESH_EVENT_RADIACODE`, BLE callbacks and its timer only post the event). Servers give guests battery + MCU temperature only and honour the requester's inverse permission mask, as upstream. Encoded by `helpers/compat/CayenneLPP.h`: upstream's library API and wire format, but values round to the nearest step where the library truncates.
+**Telemetry** (`REQ_TYPE_GET_TELEMETRY_DATA`, every role, upstream's shape): battery on channel 1, then `sensors.querySensors()` (`adapters/sensors/ZephyrSensorManager.cpp`): GPS position on channel 1 while the GPS is on and has a fix, each environment sensor and power-monitor channel found at boot on its own channel from 2 up (probe order), board-local analog sensors (T1000-E) on channel 1; then the MCU temperature on channel 1 (the SoC's die sensor: the `die-temp0` alias, which is `coretemp` on ESP32-S3/C3/C6, else the Nordic nodelabel `temp`; omitted where there is none: classic ESP32, STM32WL, MG24). Power monitors are suspended after probe and resumed only around each read. Of the INA drivers only the INA219 has PM, and its suspend is power-down (`patches/zephyr/0020`); a monitor that fails to wake is left out of that reply. On a repeater or room server built with `boards/common/radiacode.conf`, or a sensor on a board with Bluetooth, with `set rad on`, a Radiacode meter's last read follows on the next free channel (dose rate uSv/h as analog input, CPM, the meter's temperature, battery percentage, accumulated dose uSv as generic sensor; `docs/CLI_commands.md`), and the request (or `get rad`) starts a fresh BLE read for the next one (`adapters/sensors/ZephyrRadiacode.c`: scan for the first meter by service UUID, connect, three requests, disconnect, at most one read per 30 s; the state machine runs on the main thread on `MESH_EVENT_RADIACODE`, BLE callbacks and its timer only post the event). Servers give guests battery + MCU temperature only and honour the requester's inverse permission mask, as upstream. Encoded by `helpers/compat/CayenneLPP.h`: upstream's library API and wire format, but values round to the nearest step where the library truncates.
 
 **Clock** (`adapters/clock/ZephyrRTCClock`): `setCurrentTime()` also writes the hardware RTC when the board has one (coalesced on the system work queue; a time outside 2000-2099 is not written), as upstream's `AutoDiscoverRTCClock` writes its chip; `seedCurrentTime()` is the boot restore, not written back. A chip is adopted at boot only once it is identified (`adapters/clock/ZephyrRTCDiscover.c`), because other parts can answer at the same address: a device is passed over when two reads each show a bit set that the chip's data sheet fixes at zero, or a time field out of range, and a time is restored only from a read in which every field is valid. An RV-3028 cleanly identified in 12-hour mode has its `twelve-hour-bit` cleared first, so the chip converts its own hours. No time is taken from a cleanly identified RV-3028 whose `twelve-hour-bit` register cannot be read or reads FFh, or whose clear or re-read fails. The time is written in each chip's own encoding (the RX8130CE takes a one-hot weekday, `weekday-one-hot` in its descriptor), and an RV-3028 whose descriptor carries `rv3028-eeprom-config` (the RAK12002 on a RAK4631) has that configuration, its backup switchover, stored in the chip's EEPROM. Without a hardware RTC, the last time read is kept in no-init memory (RTC slow memory on ESP32) and restored after a reset that keeps RAM (reboot, crash, watchdog), as upstream's `ESP32RTCClock`; a power cycle starts from 1970 again. `setCurrentTime()` steps to a time at or after the current second and slews to an earlier one (`helpers/ClockSlew.h`, ADR 0013): the clock runs at 11/12 until the lead is gone, never back; a new set during a slew starts from the time shown. The chip is written on a step and once a slew has finished; the no-init backup holds the time shown. `resetCurrentTime()` steps back (`clkreboot` only). The wall clock is the epoch offset plus kernel uptime, so it is as accurate as the system clock: the 32 kHz crystal on nRF52 (+15 to +19 ppm measured on a Wio Tracker L1) and the 40 MHz crystal on ESP32 awake (+24 ppm on a XIAO ESP32-S3), but in ESP32 light sleep the internal RC slow clock, which ran +170 to +490 ppm fast (LLD 13 §17).
 
@@ -1212,12 +1250,14 @@ prj.conf (base: console; production defaults — LOG=n, ASSERT=n)
         → [optional] repeater.conf, debug.conf (user extras, LAST = highest priority)
 ```
 
-Servers build without Bluetooth (`CONFIG_BT=n` in the role fragments). `radiacode.conf`, appended after the role
-fragment, turns it back on as a central only (no peripheral, SMP or bond storage) for the Radiacode reader.
+Repeaters and room servers build without Bluetooth (`CONFIG_BT=n` in the role fragments). `radiacode.conf`, appended
+after the role fragment, turns it back on as a central only (no peripheral, SMP or bond storage) for the Radiacode
+reader. `sensor.conf` keeps the platform's Bluetooth and sets the same central-only options, so every sensor on a
+board with Bluetooth has the Radiacode reader.
 
 ### 9.2 Key Kconfig Choices
 
-- **Role**: `ZEPHCORE_ROLE_COMPANION` (default) vs `ZEPHCORE_ROLE_REPEATER` vs `ZEPHCORE_ROLE_ROOM_SERVER` vs `ZEPHCORE_ROLE_OBSERVER` vs `ZEPHCORE_ROLE_KISS_MODEM` (selected via `repeater.conf` / `room_server.conf` / `observer.conf` / `kiss_modem.conf`)
+- **Role**: `ZEPHCORE_ROLE_COMPANION` (default) vs `ZEPHCORE_ROLE_REPEATER` vs `ZEPHCORE_ROLE_ROOM_SERVER` vs `ZEPHCORE_ROLE_SENSOR` vs `ZEPHCORE_ROLE_FORWARDER` vs `ZEPHCORE_ROLE_OBSERVER` vs `ZEPHCORE_ROLE_KISS_MODEM` (selected via `repeater.conf` / `room_server.conf` / `sensor.conf` / `forwarder.conf` / `observer.conf` / `kiss_modem.conf`)
 - **Radio**: `ZEPHCORE_RADIO_NATIVE` (SX126x, default) vs `ZEPHCORE_RADIO_LR1110` vs `ZEPHCORE_RADIO_LR2021` vs `ZEPHCORE_RADIO_SX127X`
 - **Features**: Display, buzzer, buttons, multi-tap, Doom (auto-enabled from DT); PSRAM auto-enable from DT (`Kconfig.psram`)
 
@@ -1419,20 +1459,21 @@ Codes `0x80`–`0x90` (`PUSH_CODE_*` in `app/CompanionMesh.h`). Most used:
 | `/lfs/contacts3.NNN` or `/ext/contacts3.NNN` | Contacts | 152B records, one block per chunk file; only changed chunks are rewritten; a single `contacts3` from older firmware is migrated from its tail, one chunk at a time |
 | `/lfs/channels2` or `/ext/channels2` | Channels | 68B × N records |
 | `/lfs/adv_blobs` or `/ext/adv_blobs` | Advert cache | Fixed-size blob records |
-| `/lfs/repeater/_main.id`, `prefs.json` | Repeater/room-server/observer identity + prefs (KISS modem: identity only) | `prefs.json` as above; legacy 311B `prefs` kept after migration; atomic-replace writes |
+| `/lfs/repeater/_main.id`, `prefs.json` | Repeater/room-server/sensor/observer identity + prefs (KISS modem: identity only) | `prefs.json` as above; legacy 311B `prefs` kept after migration; atomic-replace writes |
 | `/lfs/repeater/acl` | Client ACL | 136B × N records |
 | `/lfs/repeater/regions2` | Region map | Header + 164B × N entries |
+| `/lfs/repeater/sensor` | Sensor alert rules, series, read interval | One versioned blob (`SensorRules::save()`), atomic replace; a damaged one is ignored for the defaults |
 | `storage_partition` (NVS, 0xD0000 nRF52) | BLE bonds + Zephyr settings | NVS settings backend (≥1.16.2; old `/lfs/settings` file detected by self-heal) |
 
 > **Roles are not interchangeable.** Each role formats the whole volume on its first boot if the
 > volume holds no data for that role: the companion checks `/lfs/prefs.json` and `/lfs/new_prefs`
-> (`ZephyrDataStore::hasPrefs()`), the repeater/room-server/observer/KISS modem check `/lfs/repeater/prefs.json`,
+> (`ZephyrDataStore::hasPrefs()`), the repeater/room-server/sensor/observer/KISS modem check `/lfs/repeater/prefs.json`,
 > `/lfs/repeater/prefs` and `/lfs/repeater/_main.id` (`RepeaterDataStore::hasRoleData()`). So flashing a repeater over
 > a companion — or the reverse — erases the previous role's identity, prefs and contacts, plus
 > `storage_partition` and QSPI. Export your identity before switching roles. The roles' files
 > never overlap physically (one LittleFS volume, one allocator); the reason for the wipe is that
-> they share 128 KB and the other role's data crowds out writes. Repeater, room server and
-> observer share `/lfs/repeater/` and the same prefs layout, so switching among *those three*
+> they share 128 KB and the other role's data crowds out writes. Repeater, room server, sensor
+> and observer share `/lfs/repeater/` and the same prefs layout, so switching among *those*
 > (or to the KISS modem, which keeps only the identity there) preserves the identity.
 
 ### Preferences (`prefs.json`)

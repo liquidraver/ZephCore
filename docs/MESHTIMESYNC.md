@@ -4,7 +4,7 @@
 
 Your node listens to the timestamps inside other nodes' signed advertisements
 and, if its own clock is clearly wrong, gently corrects it — no GPS and no
-phone needed. It works on every role (repeater, room server, observer,
+phone needed. It works on every role (repeater, room server, sensor, observer,
 companion). Why care: a node with a wrong clock shows garbage "last heard"
 times, and after a reboot without a time sync its own adverts can be silently
 ignored by every node that already knows it. On the live mesh today, almost

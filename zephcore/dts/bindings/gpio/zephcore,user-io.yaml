@@ -1,0 +1,37 @@
+# Copyright 2026 ZephCore
+# SPDX-License-Identifier: MIT
+
+description: |
+  User I/O lines: the bits of MainBoard::getGpio()/setGpio(), which the sensor
+  role's `io` CLI command reads and writes (docs/CLI_commands.md, Sensor).
+
+  Each child is one line and one bit of the value. An output is driven to its
+  INACTIVE level at boot and then follows the bit `io` writes; an `input`
+  line is read live and ignores writes. Boards without this node have no user
+  I/O: `io` reads 0 and writes do nothing, as upstream MeshCore's default.
+
+  Use upstream's bit layout where a board has one. Example (upstream Heltec
+  HT-CT62: a digital input on bit 0, two relays on bits 1 and 2):
+    user_io {
+        compatible = "zephcore,user-io";
+        din { gpios = <&gpio0 19 GPIO_ACTIVE_HIGH>; bit = <0>; input; };
+        relay1 { gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>; bit = <1>; };
+        relay2 { gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>; bit = <2>; };
+    };
+
+compatible: "zephcore,user-io"
+
+child-binding:
+  description: One user I/O line.
+  properties:
+    gpios:
+      type: phandle-array
+      required: true
+      description: The line, with its active level.
+    bit:
+      type: int
+      required: true
+      description: Its bit in the io value, 0 to 31.
+    input:
+      type: boolean
+      description: Read-only line. Without it the line is an output.

@@ -196,6 +196,15 @@ config ZEPHCORE_ROLE_ROOM_SERVER
 	  per-client sync cursor.  No BLE — configured via USB serial CLI.
 	  Reuses the repeater's ACL, region filtering and CLI command set.
 
+config ZEPHCORE_ROLE_SENSOR
+	bool "Sensor (telemetry, alerts, subscriptions; USB serial CLI)"
+	help
+	  Upstream MeshCore's simple_sensor: clients log in and read the
+	  node's telemetry, min/max/avg over a time window and the access
+	  list, subscribe to pushes when a reading changes, and admins get
+	  alert messages. An endpoint: it never forwards, and `set repeat on`
+	  is refused. No BLE; configured via USB serial CLI and remote admin.
+
 config ZEPHCORE_ROLE_KISS_MODEM
 	bool "KISS modem (raw LoRa packets to a host over serial)"
 	help
@@ -263,7 +272,7 @@ config ZEPHCORE_ADVERT_TAG
 	  maps can tell ZephCore nodes and their 1.x version apart. Stock
 	  parsers skip FEAT2. Costs 2 bytes per advert.
 
-if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
+if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER || ZEPHCORE_ROLE_SENSOR
 
 config ZEPHCORE_REPEATER_UPLINK
 	bool "Enable repeater WiFi+MQTT uplink"
@@ -276,13 +285,14 @@ config ZEPHCORE_REPEATER_UPLINK
 
 config ZEPHCORE_RADIACODE
 	bool "Radiacode dose-rate meter over BLE"
-	depends on (ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER) && BT_CENTRAL && BT_GATT_CLIENT
+	depends on (ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_SENSOR) && BT_CENTRAL && BT_GATT_CLIENT
 	select BT_GATT_AUTO_DISCOVER_CCC
 	help
 	  Reads a Radiacode scintillation meter over BLE (as central) and adds
 	  its dose rate, count rate, temperature, battery and accumulated dose
 	  to telemetry, on their own channel. `set rad on|off`, `set rad duty`,
-	  `get rad`; off until turned on. Enabled by boards/common/radiacode.conf.
+	  `get rad`; off until turned on. Enabled by boards/common/radiacode.conf,
+	  and by boards/common/sensor.conf on every board with Bluetooth.
 
 config ZEPHCORE_MAX_CLIENTS
 	int "Maximum ACL clients"
@@ -341,6 +351,34 @@ config ZEPHCORE_MAX_UNSYNCED_POSTS
 	  Size of the room server's circular post buffer.  When full, the
 	  oldest unsynced post is overwritten.  Matches upstream MeshCore (32).
 
+config ZEPHCORE_SENSOR_MAX_RULES
+	int "Sensor: alert rules"
+	default 4
+	range 1 8
+	depends on ZEPHCORE_ROLE_SENSOR
+	help
+	  Alert rules the sensor role holds (`alert add`). Each costs about
+	  250 bytes of RAM with its alert state.
+
+config ZEPHCORE_SENSOR_MAX_SERIES
+	int "Sensor: recorded series"
+	default 4
+	range 1 8
+	depends on ZEPHCORE_ROLE_SENSOR
+	help
+	  Telemetry values the sensor role records for min/max/avg requests
+	  (`series add`).
+
+config ZEPHCORE_SENSOR_SERIES_SLOTS
+	int "Sensor: readings kept across all series"
+	default 576
+	range 16 8192
+	depends on ZEPHCORE_ROLE_SENSOR
+	help
+	  One pool of readings (4 bytes each) the series share. The default
+	  holds upstream's battery series (288, a day at 5 minutes) and as
+	  much again.
+
 config ZEPHCORE_PACKET_POOL_SIZE
 	int "Packets in the shared pool"
 	default 48 if ZEPHCORE_ROLE_FORWARDER
@@ -351,7 +389,7 @@ config ZEPHCORE_PACKET_POOL_SIZE
 	  queue. A forwarder's two radios share the one pool and hold forwards
 	  for the other side's slot draw, so it gets more.
 
-endif # ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
+endif # ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER || ZEPHCORE_ROLE_SENSOR
 
 config ZEPHCORE_TIMESYNC_QUORUM
 	int "Mesh time sync: consensus quorum"
@@ -574,7 +612,7 @@ config ZEPHCORE_HOUSEKEEPING_INTERVAL_MS
 
 config ZEPHCORE_MAINTENANCE_BACKSTOP_MS
 	int "Repeater / room server maintenance backstop (ms)"
-	depends on ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
+	depends on ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER || ZEPHCORE_ROLE_SENSOR
 	default 60000
 	range 15000 600000
 	help
@@ -1099,7 +1137,7 @@ config ZEPHCORE_GPS_NMEA_DUMP
 config ZEPHCORE_GPS_NAV_MODE
 	int "GNSS navigation dynamic model (CASIC $PCAS11)"
 	range -1 7
-	default 1 if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER
+	default 1 if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER || ZEPHCORE_ROLE_SENSOR
 	default 3
 	help
 	  Dynamic model sent to CASIC-family GNSS modules (Quectel L76K/L76KB,

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <mesh/MeshCore.h>
+#include <zephyr/devicetree.h>
 
 namespace mesh {
 
@@ -37,6 +38,11 @@ public:
 	 * keep upstream's "n/a". No board reports a charger line yet. */
 	bool hasUsbPowerDetect() const override;
 	bool isUsbPowered() override;
+#if DT_HAS_COMPAT_STATUS_OKAY(zephcore_user_io)
+	/* User I/O lines (zephcore,user-io); without the node, MainBoard's 0 / no-op. */
+	uint32_t getGpio() override;
+	void setGpio(uint32_t values) override;
+#endif
 
 	/* get pwrmgt.*: upstream's power-management getters. */
 	uint16_t getBootVoltage() override { return _boot_mv; }

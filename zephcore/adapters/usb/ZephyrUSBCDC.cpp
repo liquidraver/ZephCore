@@ -35,7 +35,10 @@ LOG_MODULE_REGISTER(zephcore_usbd, CONFIG_ZEPHCORE_BOARD_LOG_LEVEL);
 /* ===== Per-role descriptor strings ====== */
 #define ZEPHCORE_USB_VID         0x2fe3   /* Zephyr Project VID */
 
-#if defined(ZEPHCORE_REPEATER)
+#if defined(ZEPHCORE_SENSOR)
+#define ZEPHCORE_USB_PID         0x0007
+#define ZEPHCORE_USB_PRODUCT     "ZephCore Sensor"
+#elif defined(ZEPHCORE_REPEATER)
 #define ZEPHCORE_USB_PID         0x0004
 #define ZEPHCORE_USB_PRODUCT     "ZephCore Repeater"
 #elif defined(ZEPHCORE_OBSERVER)

@@ -47,6 +47,10 @@ add_executable(zephcore_unit
   unit/prefs_codec_tests.cpp
   unit/prefs_json_tests.cpp
   unit/lpp_tests.cpp
+  unit/time_series_tests.cpp
+  ${PRODUCTION}/helpers/sensors/TimeSeriesData.cpp
+  unit/sensor_rules_tests.cpp
+  ${PRODUCTION}/helpers/sensors/SensorRules.cpp
   unit/telemetry_text_tests.cpp
   unit/gps_cli_text_tests.cpp
   unit/gps_guard_tests.cpp
