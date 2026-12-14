@@ -37,3 +37,18 @@ reports the dose rate in telemetry, so it can serve as a background-radiation st
   example `-DEXTRA_CONF_FILE="boards/common/repeater.conf;boards/common/radiacode.conf"`. It turns Bluetooth on in
   the server build and takes about 94 KB of flash and 21 KB of RAM on an nRF52840.
 - Made for the RC-110 with firmware 4.15; other Radiacode models and firmware may answer differently.
+
+## Ten fewer contacts on four Wi-Fi companions
+
+The Wi-Fi companion firmware for four boards without PSRAM holds 10 fewer contacts, to make room for a Zephyr update:
+
+| Board | Contacts |
+|---|---|
+| Heltec WiFi LoRa 32 V3 | 120 → 110 |
+| Heltec Wireless Tracker | 110 → 100 |
+| Seeed XIAO ESP32-C6 | 280 → 270 |
+| LilyGo T-Lora C6 | 280 → 270 |
+
+If one of these has more contacts than its new limit, the extra ones are not kept after the upgrade: without
+overwrite-when-full the last ones in the list are not loaded, with it the oldest non-favourites give way. They are
+gone once the contact list is next saved. Remove contacts you no longer need before upgrading.
