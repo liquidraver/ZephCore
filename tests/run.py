@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 # Every test executable tests/CMakeLists.txt may define; those not built are skipped.
-EXECUTABLES = ("zephcore_unit", "zephcore_zcpfs_mesh")
+EXECUTABLES = ("zephcore_unit", "zephcore_fs_unit", "zephcore_zcpfs_mesh")
 
 
 def quiet(cmd):

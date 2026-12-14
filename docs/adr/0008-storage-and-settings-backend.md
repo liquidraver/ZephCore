@@ -8,8 +8,8 @@ Status: accepted (recorded 2026-09-25)
   the legacy binary `new_prefs` is migrated once and kept for downgrades)
 - `/ext` — QSPI external flash (when present): contacts, channels, blob LRU
 - **Power-loss writes:** identity, prefs, and `channels2` use atomic replace (`.tmp` + `fs_sync` + `fs_rename`,
-  one implementation: `adapters/datastore/ZephyrFsUtil.c`); `contacts3` only on `/ext` (two copies do not fit a
-  128 KB `/lfs`); repeater `/lfs/repeater/` identity and prefs use the same pattern. BLE bonds are handled by the
+  one implementation: `adapters/datastore/ZephyrFsUtil.c`); contacts are block-sized chunk files, each replaced
+  atomically when its bytes changed (`adapters/datastore/ZephyrFsChunks.c`, both volumes); repeater `/lfs/repeater/` identity and prefs use the same pattern. BLE bonds are handled by the
   Zephyr settings subsystem, not `ZephyrDataStore`, and the backend is **platform-dependent**:
   `zephcore_common.conf` defaults to the file backend at `/lfs/settings`, but `nrf52_common.conf` and
   `esp32_common.conf` both override it to `CONFIG_SETTINGS_NVS=y` (`SETTINGS_FILE=n`), putting bonds in a
@@ -25,6 +25,12 @@ As above: atomic replace for everything that must survive a power cut mid-write;
 nRF52/ESP32.
 
 ## Consequences
+
+Contacts (amended 2026-12-14, GH #131): until then `contacts3` was one file, replaced atomically only on `/ext`
+and rewritten in place on `/lfs`. Both need a second copy's worth of free blocks (LittleFS keeps the old blocks
+until the sync), which a 128 KB `/lfs` does not have above about 320 contacts, so saves were lost. A chunk needs one
+free block; the list as a whole is no longer replaced atomically, and a power cut in a save can leave a contact in
+two chunks (dropped at load) but never in none.
 
 A role switch reformats `/lfs` (identity lost unless exported first); a merged-bin ESP32 flash never touches
 `storage_partition`/`lfs_partition` (ADR 0001).

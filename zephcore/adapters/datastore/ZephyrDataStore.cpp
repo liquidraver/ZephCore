@@ -9,6 +9,7 @@
 #include "ZephyrDataStore.h"
 #include "ZephyrFsFormat.h"
 #include "ZephyrFsUtil.h"
+#include "ZephyrFsChunks.h"
 #include "IdentityFile.h"
 #include "PrefsFile.h"
 #include <PrefsCodec.h>
@@ -31,6 +32,8 @@ struct BlobRec {
 	uint8_t len;
 	uint8_t data[MAX_ADVERT_PKT_LEN];
 };
+
+static constexpr size_t CONTACT_DATA_SZ = 152;  /* 32+32+1+1+1+4+1+4+64+4+4+4 */
 
 /* Track mount status - filesystems are automounted via DTS fstab */
 static bool lfs_mounted;
@@ -116,13 +119,39 @@ bool ZephyrDataStore::copyFile(const char *src, const char *dst)
 	return ok;
 }
 
+/* True if base holds contacts, as chunks or as a single file still to migrate. */
+static bool contacts_present(const char *base)
+{
+	char chunk0[48];
+
+	return zephcore_fs_exists(base) ||
+	       (zephcore_chunks_path(chunk0, sizeof(chunk0), base, 0) && zephcore_fs_exists(chunk0));
+}
+
 void ZephyrDataStore::migrateToExternalFS()
 {
-	/* Migrate contacts from internal to external if not present */
-	if (!zephcore_fs_exists(EXT_CONTACTS_FILE) && zephcore_fs_exists(INT_CONTACTS_FILE)) {
-		LOG_INF("Migrating contacts to external storage");
-		if (copyFile(INT_CONTACTS_FILE, EXT_CONTACTS_FILE)) {
-			zephcore_fs_remove(INT_CONTACTS_FILE);
+	/* Contacts: convert what /lfs holds to chunks, then copy them highest
+	 * first, so /ext chunk 0 exists only once every chunk does. */
+	if (!contacts_present(EXT_CONTACTS_FILE) &&
+	    zephcore_chunks_migrate(INT_CONTACTS_FILE, CONTACT_DATA_SZ)) {
+		char src[48];
+		char dst[48];
+		uint32_t n = 0;
+
+		while (zephcore_chunks_path(src, sizeof(src), INT_CONTACTS_FILE, n) &&
+		       zephcore_fs_exists(src)) {
+			n++;
+		}
+		if (n > 0) {
+			LOG_INF("Migrating contacts to external storage");
+		}
+		for (uint32_t i = n; i-- > 0;) {
+			if (!zephcore_chunks_path(src, sizeof(src), INT_CONTACTS_FILE, i) ||
+			    !zephcore_chunks_path(dst, sizeof(dst), EXT_CONTACTS_FILE, i) ||
+			    !copyFile(src, dst)) {
+				LOG_ERR("Migrating contacts chunk %u failed", (unsigned)i);
+				break;
+			}
 		}
 	}
 
@@ -154,8 +183,8 @@ void ZephyrDataStore::migrateToExternalFS()
 	}
 
 	/* Clean up old files on internal if they exist on external */
-	if (zephcore_fs_exists(EXT_CONTACTS_FILE) && zephcore_fs_exists(INT_CONTACTS_FILE)) {
-		zephcore_fs_remove(INT_CONTACTS_FILE);
+	if (contacts_present(EXT_CONTACTS_FILE)) {
+		zephcore_chunks_remove_all(INT_CONTACTS_FILE);
 	}
 	if (zephcore_fs_exists(EXT_CHANNELS_FILE) && zephcore_fs_exists(INT_CHANNELS_FILE)) {
 		zephcore_fs_remove(INT_CHANNELS_FILE);
@@ -398,11 +427,9 @@ void ZephyrDataStore::savePrefs(const NodePrefs &prefs)
 		prefs.node_name);
 }
 
-/* ── Contacts: contacts3 (152B records, Arduino-compatible) ────────── */
+/* ── Contacts: 152-byte records in chunk files (ZephyrFsChunks) ──── */
 
-static constexpr size_t CONTACT_DATA_SZ = 152;  /* 32+32+1+1+1+4+1+4+64+4+4+4 */
-
-/* Pack a ContactInfo into the 152-byte wire format (Arduino contacts3) */
+/* Pack a ContactInfo into the 152-byte record */
 static void contact_to_record(const ContactInfo &c, uint8_t rec[CONTACT_DATA_SZ])
 {
 	uint8_t *p = rec;
@@ -421,7 +448,7 @@ static void contact_to_record(const ContactInfo &c, uint8_t rec[CONTACT_DATA_SZ]
 	memcpy(p, &c.gps_lon, 4);                p += 4;
 }
 
-/* Unpack 152-byte wire format into a ContactInfo */
+/* Unpack a 152-byte record into a ContactInfo */
 static void record_to_contact(const uint8_t rec[CONTACT_DATA_SZ], ContactInfo &c)
 {
 	const uint8_t *p = rec;
@@ -447,128 +474,55 @@ void ZephyrDataStore::loadContacts(DataStoreHost *host)
 {
 	const char *path = contactsFile();
 
-	/* Probe first: this file does not exist until a contact is stored, and
-	 * fs_open() on a missing path is logged at ERR by Zephyr's FS layer no
-	 * matter how gracefully we handle the return.  The open below is kept as
-	 * the real error path (a file that exists but cannot be opened). */
-	if (!zephcore_fs_exists(path)) {
-		LOG_DBG("loadContacts: no contacts file found");
-		return;
+	if (!zephcore_chunks_migrate(path, CONTACT_DATA_SZ)) {
+		LOG_ERR("loadContacts: migration of %s incomplete", path);
 	}
 
-	struct fs_file_t file;
-	fs_file_t_init(&file);
-	int rc = fs_open(&file, path, FS_O_READ);
-	if (rc < 0) {
-		LOG_DBG("loadContacts: no contacts file found");
-		return;
-	}
-
-	uint32_t count = 0;
-	uint8_t rec[CONTACT_DATA_SZ];
-
-	for (;;) {
-		ssize_t n = fs_read(&file, rec, CONTACT_DATA_SZ);
-		if (n <= 0) break;
-		if (n != (ssize_t)CONTACT_DATA_SZ) {
-			LOG_WRN("loadContacts: truncated record at #%u (%d bytes)",
-				count, (int)n);
-			break;
-		}
-
+	auto sink = [](void *ctx, const uint8_t *rec) -> bool {
 		ContactInfo c;
-		record_to_contact(rec, c);
-		if (!host->onContactLoaded(c)) break;
-		count++;
-	}
 
-	fs_close(&file);
-	LOG_INF("loadContacts: loaded %u contacts from %s", count, path);
+		record_to_contact(rec, c);
+		return static_cast<DataStoreHost *>(ctx)->onContactLoaded(c);
+	};
+	uint32_t count = zephcore_chunks_load(path, CONTACT_DATA_SZ, sink, host);
+
+	LOG_INF("loadContacts: loaded %u contacts from %s", (unsigned)count, path);
+}
+
+namespace {
+struct ContactSource {
+	DataStoreHost *host;
+	ContactInfo c;
+};
+}
+
+/* Yields the next stored contact; transient/anon contacts are not persisted. */
+static bool next_contact_record(void *ctx, uint32_t *pos, uint8_t *rec)
+{
+	ContactSource *src = static_cast<ContactSource *>(ctx);
+
+	while (src->host->getContactForSave(*pos, src->c)) {
+		(*pos)++;
+		if (src->c.type != ADV_TYPE_NONE) {
+			contact_to_record(src->c, rec);
+			return true;
+		}
+	}
+	return false;
 }
 
 void ZephyrDataStore::saveContacts(DataStoreHost *host)
 {
 	const char *path = contactsFile();
+	ContactSource src = { host, {} };
+	uint32_t written = 0;
 
-	/* Atomic replace only where there is external flash: internal /lfs (128 KB)
-	 * cannot hold a second copy of the contacts file. Deliberate. */
-	bool use_atomic = _has_ext_fs;
-	const char *save_mode = use_atomic ? "atomic" : "direct";
-
-
-	struct fs_file_t file;
-	uint8_t rec[CONTACT_DATA_SZ];
-	uint32_t idx = 0;       // contacts iterated (incl. skipped anon)
-	uint32_t written = 0;   // records actually written to the file
-	ContactInfo c;
-	bool write_ok = true;
-
-	auto write_contacts = [&](struct fs_file_t *dst) -> bool {
-		while (host->getContactForSave(idx, c)) {
-			// Don't persist transient/anon contacts (non-contact requests)
-			if (c.type == ADV_TYPE_NONE) {
-				idx++;
-				continue;
-			}
-			contact_to_record(c, rec);
-			if (fs_write(dst, rec, CONTACT_DATA_SZ) != (ssize_t)CONTACT_DATA_SZ) {
-				LOG_ERR("saveContacts: write failed at record %u", idx);
-				return false;
-			}
-			idx++;
-			written++;
-		}
-		return true;
-	};
-
-	if (use_atomic) {
-		struct ContactsWriterCtx {
-			decltype(write_contacts) *fn;
-		} ctx = { &write_contacts };
-		auto atomic_contacts_writer = [](struct fs_file_t *dst, void *arg) -> bool {
-			ContactsWriterCtx *cctx = static_cast<ContactsWriterCtx *>(arg);
-			return (*cctx->fn)(dst);
-		};
-		write_ok = zephcore_fs_atomic_write(path, atomic_contacts_writer, &ctx, "saveContacts");
-	} else {
-		/* Overwrite in place, then truncate; never unlink first (a power cut would
-		 * lose every contact). FS_O_TRUNC is dropped by Zephyr's LittleFS backend. */
-		fs_file_t_init(&file);
-		int rc = fs_open(&file, path, FS_O_CREATE | FS_O_WRITE);
-		if (rc < 0) {
-			LOG_ERR("saveContacts: fs_open(%s) failed: %d", path, rc);
-			return;
-		}
-		write_ok = write_contacts(&file);
-
-		int trunc_rc = 0;
-
-		if (write_ok) {
-			trunc_rc = fs_truncate(&file,
-					       (off_t)written * CONTACT_DATA_SZ);
-			if (trunc_rc < 0) {
-				LOG_ERR("saveContacts: truncate to %u failed: %d",
-					(unsigned)(written * CONTACT_DATA_SZ),
-					trunc_rc);
-				write_ok = false;
-			}
-		}
-
-		int sync_rc = fs_sync(&file);
-		fs_close(&file);
-		if (!write_ok || sync_rc < 0) {
-			if (sync_rc < 0) {
-				LOG_ERR("saveContacts: sync failed: %d", sync_rc);
-			}
-			return;
-		}
-	}
-
-	if (!write_ok) {
+	if (!zephcore_chunks_save(path, CONTACT_DATA_SZ, next_contact_record, &src, &written)) {
+		LOG_ERR("saveContacts: saving %s failed", path);
 		return;
 	}
-	LOG_INF("saveContacts: mode=%s saved %u contacts to %s (%u bytes)",
-		save_mode, written, path, written * CONTACT_DATA_SZ);
+	LOG_INF("saveContacts: saved %u contacts to %s (%u bytes)", (unsigned)written, path,
+		(unsigned)(written * CONTACT_DATA_SZ));
 }
 
 /* ── Channels ──────────────────────────────────────────────────────── */

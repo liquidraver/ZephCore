@@ -95,15 +95,42 @@ target_include_directories(zephcore_unit PRIVATE
   ${PRODUCTION}/adapters/radio
   ${PRODUCTION}/adapters/sensors
   ${PRODUCTION}/patches/zephyr-new/include ${PRODUCTION}/patches/zephyr-new/drivers/lora/lr11xx)
-if(MSVC)
-  target_compile_options(zephcore_unit PRIVATE /W4)
-else()
-  target_compile_options(zephcore_unit PRIVATE -Wall -Wextra -Wpedantic)
-endif()
-if(ZEPHCORE_TEST_SANITIZERS)
-  if(WIN32 OR MSVC)
-    message(FATAL_ERROR "Use the Linux host target for address/undefined sanitizers")
+function(zephcore_test_options target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
   endif()
-  target_compile_options(zephcore_unit PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie)
-  target_link_options(zephcore_unit PRIVATE -fsanitize=address,undefined -no-pie)
+  if(ZEPHCORE_TEST_SANITIZERS)
+    if(WIN32 OR MSVC)
+      message(FATAL_ERROR "Use the Linux host target for address/undefined sanitizers")
+    endif()
+    target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie)
+    target_link_options(${target} PRIVATE -fsanitize=address,undefined -no-pie)
+  endif()
+endfunction()
+zephcore_test_options(zephcore_unit)
+
+# Storage code on the pinned LittleFS (the west module; CI fetches it at the same revision).
+set(LITTLEFS_DIR "${CMAKE_CURRENT_LIST_DIR}/../modules/fs/littlefs" CACHE PATH "littlefs source")
+if(EXISTS "${LITTLEFS_DIR}/lfs.c")
+  add_executable(zephcore_fs_unit
+    unit/main.cpp
+    unit/fs_chunks_tests.cpp
+    support/lfs/host_fs.cpp
+    ${PRODUCTION}/adapters/datastore/ZephyrFsChunks.c
+    ${PRODUCTION}/adapters/datastore/ZephyrFsUtil.c
+    ${LITTLEFS_DIR}/lfs.c
+    ${LITTLEFS_DIR}/lfs_util.c
+  )
+  target_compile_features(zephcore_fs_unit PRIVATE cxx_std_17)
+  target_compile_definitions(zephcore_fs_unit PRIVATE LFS_NO_DEBUG LFS_NO_WARN LFS_NO_ERROR)
+  target_include_directories(zephcore_fs_unit PRIVATE
+    support/lfs support unit ${PRODUCTION}/adapters/datastore ${LITTLEFS_DIR})
+  zephcore_test_options(zephcore_fs_unit)
+  # Zephyr's littlefs fork uses the Zephyr toolchain's __maybe_unused.
+  set_source_files_properties(${LITTLEFS_DIR}/lfs.c ${LITTLEFS_DIR}/lfs_util.c PROPERTIES
+    COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS "__maybe_unused=__attribute__((unused))")
+else()
+  message(WARNING "littlefs not found at ${LITTLEFS_DIR}: zephcore_fs_unit is not built")
 endif()

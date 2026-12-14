@@ -21,5 +21,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # littlefs for zephcore_fs_unit, at the revision zephyr/west.yml pins; move both together.
+      - run: |
+          git init -q modules/fs/littlefs
+          git -C modules/fs/littlefs fetch -q --depth 1 https://github.com/zephyrproject-rtos/littlefs e9a8638fc228e43a3156ed3ac602229af3e3c1d5
+          git -C modules/fs/littlefs checkout -q FETCH_HEAD
       # The runner image ships Python 3.12, CMake, Ninja and GCC.
       - run: python3 tests/run.py run --sanitize
+      - run: test -x build-tests/sanitize/zephcore_fs_unit

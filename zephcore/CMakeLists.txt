@@ -673,6 +673,7 @@ else()
   target_sources(app PRIVATE
     src/main_companion.cpp
     adapters/datastore/ZephyrDataStore.cpp
+    adapters/datastore/ZephyrFsChunks.c
     helpers/BaseChatMesh.cpp
     helpers/TransportKeyStore.cpp
     helpers/compat/SHA256.cpp

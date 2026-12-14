@@ -7,6 +7,21 @@ A repeater or room server can now read a Radiacode radiation meter over Bluetoot
 
 ---
 
+## Contact changes are kept with a full contact list
+
+On a companion without external flash (T1000-E and other nRF52840 boards without QSPI), a contact list above about
+320 contacts could no longer be saved: a rename, a new path or a deleted contact looked fine in the app but was gone
+after the next restart. Contacts are now stored in small pieces and only the pieces that changed are written, so a
+full list saves like a short one, and the flash wears less. This applies to every companion.
+
+- The first start after the upgrade converts the existing contact list; nothing to do.
+- Going back to an older firmware after this one starts with an empty contact list.
+
+Thanks to [@xejarque](https://github.com/xejarque) for reporting it, with the cause and a reproduction:
+[#131](https://github.com/liquidraver/ZephCore/issues/131).
+
+---
+
 ## Radiacode dose-rate meter on a repeater or room server
 
 A repeater or room server with a [Radiacode](https://radiacode.com) meter nearby reads it over Bluetooth and
