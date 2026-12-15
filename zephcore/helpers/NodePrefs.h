@@ -214,6 +214,10 @@ struct NodePrefs {
 	 * already forwarded (helpers/TwinGuard.h). Default 1. */
 	uint8_t twin_guard;
 
+	/* `filter on|off` (repeater): 1 = refuse flood requests of dead pairs
+	 * (helpers/FwdFilter.h). The table is kept either way. Default 1. */
+	uint8_t fwd_filter;
+
 	/* `set rad` / `set rad duty` (servers with CONFIG_ZEPHCORE_RADIACODE):
 	 * Radiacode reads on/off (default off) and their period in seconds,
 	 * 0 = on request only (rc_clamp_duty). */
@@ -411,6 +415,7 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 	 * remove the only ways left to fix the node. */
 	p->ble_disabled        = saneBool<uint8_t>(p->ble_disabled, 0);
 	p->twin_guard          = saneBool<uint8_t>(p->twin_guard, 1);
+	p->fwd_filter          = saneBool<uint8_t>(p->fwd_filter, 1);
 	p->rad_on              = saneBool<uint8_t>(p->rad_on, 0);
 
 	/* Permission and privacy enums: out of range means deny/withhold. */
@@ -530,6 +535,7 @@ static inline void initNodePrefs(NodePrefs* prefs) {
 	prefs->cad_busycap = 15;          // back off detPeak once >15% of quiet-moment probes trip on faint signals
 	prefs->cad_ceiling = CAD_CEILING_DEFAULT_S;  // send without CAD after 15 s of LBT refusals
 	prefs->twin_guard = 1;            // Default ON — damaged copies of forwarded floods are not re-flooded
+	prefs->fwd_filter = 1;            // Default ON — dead request pairs are backed off
 	prefs->rad_on = 0;                // Default OFF — no Radiacode reads until `set rad on`
 	prefs->rad_duty = RC_DUTY_DEFAULT_S;
 	prefs->wake_on_msg = 1;           // Default ON — wake display when message arrives

@@ -15,6 +15,7 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/lora.h>
+#include <zephyr/fs/fs.h>
 #include <zephyr/logging/log.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -625,12 +626,8 @@ bool RepeaterMesh::allowPacketForward(const mesh::Packet *packet) {
       return false;
     }
   }
-  // ZEPHCORE: the list rules again (for a copy the receive hook let through as
-  // ours), the twin guard, the role's own rules, then the request limit, once
-  // per distinct packet. A packet refused here leaves no record.
-  if (packet->isRouteFlood() && _filter.matches(packet)) {
-    return false;
-  }
+  // ZEPHCORE: the twin guard, the role's own rules, then the dead-pair filter,
+  // once per distinct packet. A packet refused here leaves no record.
   uint32_t now = (uint32_t)_ms->getMillis();
   if (packet->isRouteFlood() && _prefs.twin_guard) {
     int bits = _shared.twins.twinBits(packet, now);
@@ -641,8 +638,10 @@ bool RepeaterMesh::allowPacketForward(const mesh::Packet *packet) {
     }
   }
   if (!roleAllowsForward(packet)) return false;
-  if (packet->isRouteFlood() && _filter.overLimit(packet, now)) {
-    return false;
+  if (packet->isRouteFlood()) {
+    bool refused = _filter.onRequest(packet, filterNow(), _prefs.fwd_filter, self_id.pub_key[0]);
+    packetLogRequest(packet, refused);
+    if (refused) return false;
   }
   if (packet->isRouteFlood() && _prefs.twin_guard) {
     _shared.twins.noteForward(packet, pathHasSelf(packet), now);
@@ -660,30 +659,161 @@ bool RepeaterMesh::pathHasSelf(const mesh::Packet* packet) {
   return false;
 }
 
-// ZEPHCORE: ours. Drops a blacklisted flood copy before it is marked seen, so
-// a later clean copy is still handled; a packet for this node is kept.
+// ZEPHCORE: ours. Counts every flood copy for the twin guard, before the seen
+// table; refuses nothing.
 bool RepeaterMesh::filterRecvFloodPacket(mesh::Packet* packet) {
   if (_prefs.twin_guard) {
     _shared.twins.noteReception(packet, pathHasSelf(packet), (uint32_t)_ms->getMillis());
   }
-  if (FwdFilter::isAddressedTo(packet, self_id.pub_key[0])) return false;
-  return _filter.matches(packet);
+  return false;
 }
 
-// ZEPHCORE: ours. The filter state as one small file, replaced atomically.
+// ZEPHCORE: ours. The dead-pair table in /lfs/repeater/filter, streamed record
+// by record. A file that is not a valid table is rewritten empty, once.
+static bool filter_get(uint8_t* buf, size_t len, void* ctx) {
+  ssize_t n = fs_read((struct fs_file_t*)ctx, buf, len);
+  return n == (ssize_t)len;
+}
+static bool filter_put(const uint8_t* buf, size_t len, void* ctx) {
+  ssize_t n = fs_write((struct fs_file_t*)ctx, buf, len);
+  return n == (ssize_t)len;
+}
+struct FilterSaveCtx {
+  const FwdFilter* filter;
+  uint16_t now;
+};
+static bool filter_writer(struct fs_file_t* file, void* ctx) {
+  const FilterSaveCtx* c = (const FilterSaveCtx*)ctx;
+  return c->filter->save(filter_put, file, c->now);
+}
+
+uint16_t RepeaterMesh::filterNow() {
+  return (uint16_t)(k_uptime_get() / 60000);
+}
+
 void RepeaterMesh::loadFilter() {
   char path[48];
-  uint8_t buf[FwdFilter::BLOB_MAX];
-  size_t len = 0;
   snprintf(path, sizeof(path), "%s/filter", _store->getBasePath());
-  if (zephcore_fs_read_file(path, buf, sizeof(buf), &len)) _filter.load(buf, len);
+  struct fs_dirent entry;
+  if (fs_stat(path, &entry) < 0) return;  // no file: written at the first save
+
+  struct fs_file_t file;
+  fs_file_t_init(&file);
+  bool ok = false;
+  if (fs_open(&file, path, FS_O_READ) == 0) {
+    ok = _filter.load(filter_get, &file, entry.size, filterNow());
+    fs_close(&file);
+  }
+  if (!ok) {
+    LOG_INF("filter: stored table not usable, cleared");
+    _filter.clear();
+    saveFilter();
+  }
 }
+
 void RepeaterMesh::saveFilter() {
   char path[48];
-  uint8_t buf[FwdFilter::BLOB_MAX];
-  size_t len = _filter.save(buf, sizeof(buf));
   snprintf(path, sizeof(path), "%s/filter", _store->getBasePath());
-  if (len > 0) zephcore_fs_atomic_replace(path, buf, len, "filter");
+  FilterSaveCtx ctx = {&_filter, filterNow()};
+  if (zephcore_fs_atomic_write(path, filter_writer, &ctx, "filter")) {
+    _filter.markSaved();
+  }
+  _filter_save_at = 0;
+  _filter_routine_at = futureMillis(FILTER_SAVE_MS);
+}
+
+// ZEPHCORE: ours. Hourly timeout and rate decay; a pair that died or revived
+// is saved within FILTER_SAVE_SOON_MS, other changes at the first hourly tick
+// FILTER_SAVE_MS after the last save.
+void RepeaterMesh::filterTick() {
+  if (millisHasNowPassed(_filter_tick_at)) {
+    _filter.hourly(filterNow());
+    _filter_tick_at = futureMillis(FILTER_TICK_MS);
+    if (_filter.dirty() && millisHasNowPassed(_filter_routine_at)) saveFilter();
+    filterLogTable();
+  }
+  if (_filter.urgent() && !_filter_save_at) {
+    _filter_save_at = futureMillis(FILTER_SAVE_SOON_MS);
+  }
+  if (_filter_save_at && millisHasNowPassed(_filter_save_at)) {
+    saveFilter();
+  }
+  filterLogTableStep();
+}
+
+#if IS_ENABLED(CONFIG_ZEPHCORE_PACKET_LOGGING)
+/* `FLT` console lines for diagnostics (diagpush): one per filter event, and after
+ * each hourly tick a summary line, then the whole table FILTER_DUMP_LINES lines per
+ * FILTER_DUMP_GAP_MS so the console's TX buffer never overflows. Ages are minutes. */
+static void filter_log_slot(const char* ev, const FwdFilter::Slot& s, uint16_t now) {
+  char pair[16];
+  FwdFilter::formatPair(pair, sizeof(pair), s);
+  zc_console_line_start();
+  printk("FLT t=%u ev=%s pair=%s dead=%d streak=%u rate=%u refused=%u heard=%u fwd=%u\n", k_uptime_get_32(), ev,
+         pair, (s.flags & FwdFilter::F_DEAD) ? 1 : 0, (unsigned)s.streak, (unsigned)s.rate, (unsigned)s.refused,
+         (unsigned)(uint16_t)(now - s.t_use), (unsigned)(uint16_t)(now - s.t_fwd));
+}
+static void filter_log_event(FwdFilter::Event ev, const FwdFilter::Slot& s, uint16_t now, void*) {
+  filter_log_slot(FwdFilter::eventName(ev), s, now);
+}
+#endif
+
+void RepeaterMesh::filterLogTable() {
+#if IS_ENABLED(CONFIG_ZEPHCORE_PACKET_LOGGING)
+  zc_console_line_start();
+  printk("FLT t=%u ev=sum on=%u pairs=%d dead=%d refused_req=%u refused_anon=%u probes=%u timed_out=%u\n",
+         k_uptime_get_32(), (unsigned)_prefs.fwd_filter, _filter.numUsed(), _filter.numDead(),
+         (unsigned)_filter.refusedReq(), (unsigned)_filter.refusedAnon(), (unsigned)_filter.probes(),
+         (unsigned)_filter.timedOut());
+  _filter_dump_slot = 0;
+  _filter_dump_at = futureMillis(0);
+#endif
+}
+
+// ZEPHCORE: the next lines of a table dump started by filterLogTable(), when due.
+void RepeaterMesh::filterLogTableStep() {
+#if IS_ENABLED(CONFIG_ZEPHCORE_PACKET_LOGGING)
+  if (_filter_dump_slot < 0 || !millisHasNowPassed(_filter_dump_at)) return;
+  uint16_t now = filterNow();
+  int lines = 0;
+  while (_filter_dump_slot < FwdFilter::SLOTS && lines < FILTER_DUMP_LINES) {
+    const FwdFilter::Slot& s = _filter.slot(_filter_dump_slot++);
+    if (s.flags & FwdFilter::F_USED) {
+      filter_log_slot("tab", s, now);
+      lines++;
+    }
+  }
+  if (_filter_dump_slot >= FwdFilter::SLOTS) {
+    _filter_dump_slot = -1;
+  } else {
+    _filter_dump_at = futureMillis(FILTER_DUMP_GAP_MS);
+  }
+#endif
+}
+
+// ZEPHCORE: packet-logging builds: a `DEAD` line per refusal and an `FLT ev=req`
+// line per tracked request, with the packet hash and the verdict.
+void RepeaterMesh::packetLogRequest(const mesh::Packet* packet, bool refused) {
+#if IS_ENABLED(CONFIG_ZEPHCORE_PACKET_LOGGING)
+  const FwdFilter::Slot* s = _filter.lastSlot();
+  if (!s) return;
+  char pair[16];
+  FwdFilter::formatPair(pair, sizeof(pair), *s);
+  if (refused) packet_log_dead(packet, pair);
+  uint8_t hash[MAX_HASH_SIZE];
+  char hex[MAX_HASH_SIZE * 2 + 1];
+  packet->calculatePacketHash(hash);
+  mesh::Utils::toHex(hex, hash, MAX_HASH_SIZE);
+  const char* verdict = refused ? "refuse" : ((s->flags & FwdFilter::F_DEAD) && _prefs.fwd_filter) ? "probe" : "fwd";
+  zc_console_line_start();
+  printk("FLT t=%u ev=req hash=%s pair=%s type=%d hops=%u verdict=%s on=%u dead=%d streak=%u rate=%u\n",
+         k_uptime_get_32(), hex, pair, packet->getPayloadType(), (unsigned)packet->getPathHashCount(), verdict,
+         (unsigned)_prefs.fwd_filter, (s->flags & FwdFilter::F_DEAD) ? 1 : 0, (unsigned)s->streak,
+         (unsigned)s->rate);
+#else
+  (void)packet;
+  (void)refused;
+#endif
 }
 
 // ZEPHCORE: ours. Zephyr clock formatting.
@@ -791,6 +921,7 @@ mesh::DispatcherAction RepeaterMesh::onRecvPacket(mesh::Packet* pkt) {
   } else {
     recv_pkt_region = nullptr;
   }
+  _filter.noteReply(pkt, filterNow());  // ZEPHCORE: before dedup, flood or direct
   return Mesh::onRecvPacket(pkt);
 }
 
@@ -1206,7 +1337,13 @@ void RepeaterMesh::begin(RepeaterDataStore* store) {
       acl.getClientByIdx(i)->last_req_timestamp = _replay_floor;
     }
     region_map.load(_store->getFS());
-    loadFilter();  // ZEPHCORE
+    _filter_routine_at = futureMillis(FILTER_SAVE_MS);  // ZEPHCORE
+    loadFilter();
+    _filter_tick_at = futureMillis(FILTER_TICK_MS);
+#if IS_ENABLED(CONFIG_ZEPHCORE_PACKET_LOGGING)
+    _filter.setEventHook(filter_log_event, nullptr);
+#endif
+    filterLogTable();
   }
 
   // establish default-scope from persisted default region (if any)
@@ -1452,6 +1589,7 @@ void RepeaterMesh::clearStats() {
   resetStats();
   ((SimpleMeshTables *)getTables())->resetStats();
   _shared.twins_refused = 0;
+  _filter.clearCounters();
 }
 
 // ZEPHCORE: ours. Reply-header budget, blank lines, uplink and neighbour CLI.
@@ -1486,14 +1624,21 @@ void RepeaterMesh::handleCommand(uint32_t sender_timestamp, char* command, char*
   }
 #endif
 
-  // ZEPHCORE: `idkfa` and, once unlocked, `filter ...`; a locked `filter`
-  // falls through and is answered like any unknown command.
+  // ZEPHCORE: `filter ...` (dead-pair filter). The switch is a pref; the
+  // table is kept and grows whether it is on or off.
   {
-    bool changed = false;
-    if (_filter.command(command, reply, CLI_REMOTE_REPLY_SIZE - hdr_used, &changed)) {
-      if (changed) saveFilter();
-      return;
+    FwdFilter::Cmd res = _filter.command(command, reply, CLI_REMOTE_REPLY_SIZE - hdr_used, filterNow(),
+                                         _prefs.fwd_filter);
+    if (res == FwdFilter::CMD_ON || res == FwdFilter::CMD_OFF) {
+      uint8_t on = res == FwdFilter::CMD_ON ? 1 : 0;
+      if (_prefs.fwd_filter != on) {
+        _prefs.fwd_filter = on;
+        savePrefs();
+      }
+    } else if (res == FwdFilter::CMD_CLEARED) {
+      saveFilter();
     }
+    if (res != FwdFilter::CMD_NOT_OURS) return;
   }
 
   // ACL commands - supports BOTH formats for app compatibility:
@@ -1615,6 +1760,7 @@ void RepeaterMesh::loop() {
 #endif
 
   timeSyncTick();
+  if (_loads_shared) filterTick();  // ZEPHCORE: once per node
 
   uint32_t now = k_uptime_get();
   uptime_millis += now - last_millis;
@@ -1733,6 +1879,18 @@ uint32_t RepeaterMesh::msUntilNextMaintenance() {
                  mesh::maintenanceUntil(now, _uplink_next_status_at));
   }
 #endif
+
+  /* Dead-pair filter: hourly tick, a save soon after a pair died or revived, and
+   * the next lines of a table dump. */
+  if (_loads_shared && _filter_tick_at) {
+    next = mesh::maintenanceSooner(next, mesh::maintenanceUntil(now, _filter_tick_at));
+  }
+  if (_loads_shared && _filter_save_at) {
+    next = mesh::maintenanceSooner(next, mesh::maintenanceUntil(now, _filter_save_at));
+  }
+  if (_loads_shared && _filter_dump_slot >= 0) {
+    next = mesh::maintenanceSooner(next, mesh::maintenanceUntil(now, _filter_dump_at));
+  }
 
   /* Mesh time sync evaluates at most every 15 min, and only when enabled. */
   if (_prefs.meshtimesync) {

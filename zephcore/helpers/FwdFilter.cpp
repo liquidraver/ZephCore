@@ -1,30 +1,24 @@
 /*
  * SPDX-License-Identifier: MIT
- * FwdFilter - operator blacklists for flood forwarding on a repeater
+ * FwdFilter - dead-pair back-off for flood requests on a repeater
  */
 
 #include "FwdFilter.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 using mesh::Packet;
 
 static const uint8_t BLOB_MAGIC = 'F';
-static const uint8_t BLOB_VERSION = 1;
+static const uint8_t BLOB_VERSION = 2;
 
-/* Compares the bytes both sides have: a 2-byte rule matches a 1-byte entry on
- * its first byte, and a 3-byte entry on its first two. */
-bool FwdFilter::prefixMatch(const Hash& h, const uint8_t* entry, uint8_t entry_size)
-{
-	uint8_t n = h.len < entry_size ? h.len : entry_size;
-	return n > 0 && memcmp(h.b, entry, n) == 0;
-}
+static_assert(sizeof(FwdFilter::Slot) == 16, "slot layout");
 
-bool FwdFilter::isFloodReq(const Packet* pkt)
+/* Minutes from `t` to `now` on the 16-bit clock. */
+static inline uint16_t age(uint16_t now, uint16_t t)
 {
-	return pkt->isRouteFlood() && pkt->getPayloadType() == PAYLOAD_TYPE_REQ && pkt->payload_len >= 2;
+	return (uint16_t)(now - t);
 }
 
 bool FwdFilter::isAddressedTo(const Packet* pkt, uint8_t self_hash)
@@ -41,204 +35,272 @@ bool FwdFilter::isAddressedTo(const Packet* pkt, uint8_t self_hash)
 	}
 }
 
-bool FwdFilter::addRepeater(const Hash& h)
+FwdFilter::Slot* FwdFilter::find(bool anon, const uint8_t* key, uint8_t dst)
 {
-	for (int i = 0; i < _num_rpt; i++) {
-		if (_rpt[i].len == h.len && memcmp(_rpt[i].b, h.b, h.len) == 0) return true;
-	}
-	if (_num_rpt >= MAX_RPT) return false;
-	_rpt[_num_rpt++] = h;
-	return true;
-}
-
-bool FwdFilter::delRepeater(const Hash& h)
-{
-	for (int i = 0; i < _num_rpt; i++) {
-		if (_rpt[i].len == h.len && memcmp(_rpt[i].b, h.b, h.len) == 0) {
-			for (int k = i; k < _num_rpt - 1; k++) _rpt[k] = _rpt[k + 1];
-			_num_rpt--;
-			return true;
+	for (int i = 0; i < SLOTS; i++) {
+		Slot& s = _slots[i];
+		if ((s.flags & F_USED) && ((s.flags & F_ANON) != 0) == anon && s.dst == dst &&
+		    memcmp(s.key, key, sizeof(s.key)) == 0) {
+			_last = i;
+			return &s;
 		}
 	}
-	return false;
+	return nullptr;
 }
 
-int FwdFilter::addSource(const SrcRule& r)
+/* A free slot, else the least worth keeping: live pairs and dead pairs idle for
+ * KEEP_DEAD_MIN before recently heard dead ones, then the lowest streak plus
+ * rate, then the longest unheard. */
+FwdFilter::Slot* FwdFilter::allocate(uint16_t now)
 {
-	if (_num_src >= MAX_SRC) return -1;
-	_src[_num_src] = r;
-	return _num_src++;
-}
-
-bool FwdFilter::delSource(int idx)
-{
-	if (idx < 0 || idx >= _num_src) return false;
-	for (int k = idx; k < _num_src - 1; k++) _src[k] = _src[k + 1];
-	_num_src--;
-	return true;
-}
-
-void FwdFilter::clearRules()
-{
-	_num_rpt = _num_src = 0;
-	_req_limit = 0;
-	memset(_slots, 0, sizeof(_slots));
-}
-
-bool FwdFilter::matches(const Packet* pkt)
-{
-	if (!_enabled || !pkt->isRouteFlood()) return false;
-
-	uint8_t sz = pkt->getPathHashSize();
-	uint8_t count = pkt->getPathHashCount();
-	if ((unsigned)sz * count > MAX_PATH_SIZE) return false;  /* malformed: not ours to judge */
-
-	for (int r = 0; r < _num_rpt; r++) {
-		for (uint8_t i = 0; i < count; i++) {
-			if (prefixMatch(_rpt[r], &pkt->path[i * sz], sz)) {
-				_drop_rpt++;
-				return true;
-			}
-		}
-	}
-
-	if (isFloodReq(pkt)) {
-		for (int r = 0; r < _num_src; r++) {
-			const SrcRule& s = _src[r];
-			if (pkt->payload[1] != s.src) continue;
-			if (s.has_dst && pkt->payload[0] != s.dst) continue;
-			if (s.from.len && (count == 0 || !prefixMatch(s.from, pkt->path, sz))) continue;
-			_drop_src++;
-			return true;
-		}
-	}
-	return false;
-}
-
-bool FwdFilter::overLimit(const Packet* pkt, uint32_t now_ms)
-{
-	if (!_enabled || _req_limit == 0 || !isFloodReq(pkt)) return false;
-
-	uint8_t dst = pkt->payload[0], src = pkt->payload[1];
-	LimitSlot* slot = nullptr;
-	LimitSlot* spare = nullptr;  /* unused, else expired, else the oldest window */
-	for (int i = 0; i < LIMIT_SLOTS; i++) {
-		LimitSlot* s = &_slots[i];
-		if (s->used && s->src == src && s->dst == dst) {
-			slot = s;
+	int victim = -1;
+	bool v_keep = false;
+	unsigned v_score = 0;
+	uint16_t v_age = 0;
+	for (int i = 0; i < SLOTS; i++) {
+		const Slot& s = _slots[i];
+		if (!(s.flags & F_USED)) {
+			victim = i;
 			break;
 		}
-		if (!s->used) {
-			if (!spare || spare->used) spare = s;
-		} else if (!spare || (spare->used && (uint32_t)(now_ms - s->start_ms) > (uint32_t)(now_ms - spare->start_ms))) {
-			spare = s;
+		bool keep = (s.flags & F_DEAD) && age(now, s.t_use) < KEEP_DEAD_MIN;
+		unsigned score = (unsigned)s.streak + s.rate;
+		uint16_t a = age(now, s.t_use);
+		if (victim < 0 || keep < v_keep || (keep == v_keep && (score < v_score ||
+		    (score == v_score && a > v_age)))) {
+			victim = i;
+			v_keep = keep;
+			v_score = score;
+			v_age = a;
 		}
 	}
-	if (!slot || (uint32_t)(now_ms - slot->start_ms) >= LIMIT_WINDOW_MS) {
-		if (!slot) slot = spare;
-		slot->used = true;
-		slot->src = src;
-		slot->dst = dst;
-		slot->count = 0;
-		slot->start_ms = now_ms;
+	_last = victim;
+	if (_slots[victim].flags & F_USED) emit(EV_EVICT, _slots[victim], now);
+	memset(&_slots[victim], 0, sizeof(Slot));
+	return &_slots[victim];
+}
+
+bool FwdFilter::onRequest(const Packet* pkt, uint16_t now, bool enforce, uint8_t self_hash)
+{
+	_last = -1;
+	if (!pkt->isRouteFlood()) return false;
+	uint8_t type = pkt->getPayloadType();
+	bool anon;
+	uint8_t key[4] = {};
+	if (type == PAYLOAD_TYPE_REQ && pkt->payload_len >= 2) {
+		anon = false;
+		key[0] = pkt->payload[1];
+	} else if (type == PAYLOAD_TYPE_ANON_REQ && pkt->payload_len >= 1 + PUB_KEY_SIZE) {
+		anon = true;
+		memcpy(key, &pkt->payload[1], sizeof(key));
+	} else {
+		return false;
 	}
-	if (slot->count >= _req_limit) {
-		_drop_limit++;
-		return true;
+	if (isAddressedTo(pkt, self_hash)) return false;
+
+	uint8_t dst = pkt->payload[0];
+	Slot* s = find(anon, key, dst);
+	if (!s) {
+		s = allocate(now);
+		memcpy(s->key, key, sizeof(key));
+		s->dst = dst;
+		s->flags = F_USED | (anon ? F_ANON : 0);
 	}
-	slot->count++;
+	s->t_use = now;
+	if (s->rate < 255) s->rate++;
+	_dirty = true;
+
+	bool span = (s->flags & F_SPAN) || (s->streak > 0 && age(now, s->t_streak) >= SPAN_MIN);
+	if (span) s->flags |= F_SPAN;  /* latched before the minute clock can wrap past it */
+	if (s->streak >= DEAD_AFTER && span) {
+		if (!(s->flags & F_DEAD)) {
+			s->flags |= F_DEAD;
+			_urgent = true;
+			emit(EV_DEAD, *s, now);
+		}
+		if (enforce && age(now, s->t_fwd) < HOLD_MIN) {
+			if (s->refused < 0xFFFF) s->refused++;
+			if (anon) _refused_anon++; else _refused_req++;
+			return true;
+		}
+		if (enforce) {
+			_probes++;
+			emit(EV_PROBE, *s, now);
+		}
+	}
+	s->t_fwd = now;
+	if (s->streak == 0) {
+		s->t_streak = now;
+		s->flags &= ~F_SPAN;
+	}
+	if (s->streak < STREAK_MAX) s->streak++;
 	return false;
 }
 
-size_t FwdFilter::save(uint8_t* buf, size_t cap) const
+void FwdFilter::noteReply(const Packet* pkt, uint16_t now)
 {
-	size_t need = 6 + (size_t)_num_rpt * 4 + (size_t)_num_src * 7;
-	if (cap < need) return 0;
-	size_t i = 0;
-	buf[i++] = BLOB_MAGIC;
-	buf[i++] = BLOB_VERSION;
-	buf[i++] = _enabled ? 1 : 0;
-	buf[i++] = _req_limit;
-	buf[i++] = _num_rpt;
-	buf[i++] = _num_src;
-	for (int r = 0; r < _num_rpt; r++) {
-		buf[i++] = _rpt[r].len;
-		memcpy(&buf[i], _rpt[r].b, 3); i += 3;
+	uint8_t type = pkt->getPayloadType();
+	if ((type != PAYLOAD_TYPE_RESPONSE && type != PAYLOAD_TYPE_PATH && type != PAYLOAD_TYPE_TXT_MSG) ||
+	    pkt->payload_len < 2) {
+		return;
 	}
-	for (int r = 0; r < _num_src; r++) {
-		buf[i++] = _src[r].src;
-		buf[i++] = _src[r].has_dst ? 1 : 0;
-		buf[i++] = _src[r].dst;
-		buf[i++] = _src[r].from.len;
-		memcpy(&buf[i], _src[r].from.b, 3); i += 3;
+	uint8_t requester = pkt->payload[0], target = pkt->payload[1];
+	for (int i = 0; i < SLOTS; i++) {
+		Slot& s = _slots[i];
+		if (!(s.flags & F_USED) || s.key[0] != requester || s.dst != target) continue;
+		if (s.flags & F_DEAD) {
+			_urgent = true;
+			emit(EV_ALIVE, s, now);
+		} else if (s.streak > 0) {
+			emit(EV_ANSWER, s, now);
+		}
+		s.flags &= ~(F_DEAD | F_SPAN);
+		s.streak = 0;
+		s.t_use = now;
+		_dirty = true;
 	}
-	return i;
 }
 
-bool FwdFilter::load(const uint8_t* buf, size_t len)
+void FwdFilter::hourly(uint16_t now)
 {
-	if (len < 6 || buf[0] != BLOB_MAGIC || buf[1] != BLOB_VERSION) return false;
-	uint8_t n_rpt = buf[4], n_src = buf[5];
-	if (n_rpt > MAX_RPT || n_src > MAX_SRC) return false;
-	if (len < 6 + (size_t)n_rpt * 4 + (size_t)n_src * 7) return false;
-
-	size_t i = 6;
-	Hash rpt[MAX_RPT];
-	SrcRule src[MAX_SRC];
-	for (int r = 0; r < n_rpt; r++) {
-		rpt[r].len = buf[i++];
-		memcpy(rpt[r].b, &buf[i], 3); i += 3;
-		if (rpt[r].len < 1 || rpt[r].len > 3) return false;
+	for (int i = 0; i < SLOTS; i++) {
+		Slot& s = _slots[i];
+		if (!(s.flags & F_USED)) continue;
+		if (age(now, s.t_use) >= TIMEOUT_MIN) {
+			if (s.flags & F_DEAD) _urgent = true;
+			emit(EV_TIMEOUT, s, now);
+			memset(&s, 0, sizeof(s));
+			_timed_out++;
+			_dirty = true;
+			continue;
+		}
+		if (s.rate) {
+			s.rate >>= 1;
+			_dirty = true;
+		}
+		/* Latch the span before the minute clock can wrap past it. */
+		if (s.streak > 0 && !(s.flags & F_SPAN) && age(now, s.t_streak) >= SPAN_MIN) {
+			s.flags |= F_SPAN;
+			_dirty = true;
+		}
 	}
-	for (int r = 0; r < n_src; r++) {
-		src[r].src = buf[i++];
-		src[r].has_dst = buf[i++] != 0;
-		src[r].dst = buf[i++];
-		src[r].from.len = buf[i++];
-		memcpy(src[r].from.b, &buf[i], 3); i += 3;
-		if (src[r].from.len > 3) return false;
-	}
+	_last = -1;
+}
 
-	_enabled = (buf[2] & 1) != 0;
-	_req_limit = buf[3];
-	_num_rpt = n_rpt;
-	_num_src = n_src;
-	memcpy(_rpt, rpt, sizeof(Hash) * n_rpt);
-	memcpy(_src, src, sizeof(SrcRule) * n_src);
+void FwdFilter::clear()
+{
+	memset(_slots, 0, sizeof(_slots));
+	_last = -1;
+	clearCounters();
+	_dirty = _urgent = false;
+}
+
+void FwdFilter::clearCounters()
+{
+	_refused_req = _refused_anon = _probes = _timed_out = 0;
+}
+
+int FwdFilter::numUsed() const
+{
+	int n = 0;
+	for (int i = 0; i < SLOTS; i++) n += (_slots[i].flags & F_USED) ? 1 : 0;
+	return n;
+}
+
+int FwdFilter::numDead() const
+{
+	int n = 0;
+	for (int i = 0; i < SLOTS; i++) n += (_slots[i].flags & (F_USED | F_DEAD)) == (F_USED | F_DEAD) ? 1 : 0;
+	return n;
+}
+
+void FwdFilter::fmtPair(char* out, size_t cap, const Slot& s)
+{
+	if (s.flags & F_ANON) {
+		snprintf(out, cap, "%02x%02x%02x%02x>%02x", s.key[0], s.key[1], s.key[2], s.key[3], s.dst);
+	} else {
+		snprintf(out, cap, "%02x>%02x", s.key[0], s.dst);
+	}
+}
+
+const char* FwdFilter::eventName(Event ev)
+{
+	static const char* const names[] = {"dead", "alive", "answer", "probe", "evict", "timeout"};
+	return ev <= EV_TIMEOUT ? names[ev] : "?";
+}
+
+/* ---- storage ---- */
+
+static void put16(uint8_t* p, uint16_t v)
+{
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)(v >> 8);
+}
+
+static uint16_t get16(const uint8_t* p)
+{
+	return (uint16_t)(p[0] | (p[1] << 8));
+}
+
+/* Record: key[4], dst, flags (low 3 bits) | streak << 3, rate, refused,
+ * then the ages of the three times, all little-endian. */
+bool FwdFilter::save(Put put, void* ctx, uint16_t now) const
+{
+	uint8_t hdr[HDR_SIZE] = {BLOB_MAGIC, BLOB_VERSION, (uint8_t)numUsed(), 0};
+	if (!put(hdr, sizeof(hdr), ctx)) return false;
+	for (int i = 0; i < SLOTS; i++) {
+		const Slot& s = _slots[i];
+		if (!(s.flags & F_USED)) continue;
+		uint8_t r[REC_SIZE];
+		memcpy(r, s.key, 4);
+		r[4] = s.dst;
+		r[5] = (uint8_t)(((s.flags >> 1) & 0x07) | ((s.streak & 0x1F) << 3));
+		r[6] = s.rate;
+		put16(&r[7], s.refused);
+		put16(&r[9], age(now, s.t_streak));
+		put16(&r[11], age(now, s.t_fwd));
+		put16(&r[13], age(now, s.t_use));
+		if (!put(r, sizeof(r), ctx)) return false;
+	}
+	return true;
+}
+
+bool FwdFilter::load(Get get, void* ctx, size_t total_len, uint16_t now)
+{
+	clear();
+	uint8_t hdr[HDR_SIZE];
+	if (total_len < HDR_SIZE || !get(hdr, sizeof(hdr), ctx)) return false;
+	if (hdr[0] != BLOB_MAGIC || hdr[1] != BLOB_VERSION || hdr[2] > SLOTS || hdr[3] != 0 ||
+	    total_len != HDR_SIZE + (size_t)hdr[2] * REC_SIZE) {
+		return false;
+	}
+	int n = 0;
+	for (int k = 0; k < hdr[2]; k++) {
+		uint8_t r[REC_SIZE];
+		if (!get(r, sizeof(r), ctx)) {
+			clear();
+			return false;
+		}
+		uint16_t use_age = get16(&r[13]);
+		if (use_age >= TIMEOUT_MIN) {
+			_dirty = true;
+			continue;
+		}
+		Slot& s = _slots[n++];
+		memcpy(s.key, r, 4);
+		s.dst = r[4];
+		s.flags = (uint8_t)(F_USED | ((r[5] & 0x07) << 1));
+		s.streak = (uint8_t)(r[5] >> 3);
+		s.rate = r[6];
+		s.refused = get16(&r[7]);
+		s.t_streak = (uint16_t)(now - get16(&r[9]));
+		s.t_fwd = (uint16_t)(now - get16(&r[11]));
+		s.t_use = (uint16_t)(now - use_age);
+	}
 	return true;
 }
 
 /* ---- text commands ---- */
-
-static int hexNibble(char c)
-{
-	if (c >= '0' && c <= '9') return c - '0';
-	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-	if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-	return -1;
-}
-
-/* 2, 4 or 6 hex digits. */
-static bool parseHash(const char* s, FwdFilter::Hash* h)
-{
-	size_t n = strlen(s);
-	if (n != 2 && n != 4 && n != 6) return false;
-	memset(h, 0, sizeof(*h));
-	for (size_t i = 0; i < n; i += 2) {
-		int hi = hexNibble(s[i]), lo = hexNibble(s[i + 1]);
-		if (hi < 0 || lo < 0) return false;
-		h->b[i / 2] = (uint8_t)((hi << 4) | lo);
-	}
-	h->len = (uint8_t)(n / 2);
-	return true;
-}
-
-static int fmtHash(char* out, size_t cap, const FwdFilter::Hash& h)
-{
-	int n = 0;
-	for (uint8_t i = 0; i < h.len; i++) n += snprintf(out + n, cap - n, "%02x", h.b[i]);
-	return n;
-}
 
 /* Appends `item` (with a leading separator) if it fits with room for a
  * trailing '+'; otherwise appends '+' and returns false. */
@@ -258,172 +320,109 @@ static bool appendItem(char* reply, size_t cap, size_t* len, const char* item, c
 	return true;
 }
 
-void FwdFilter::cmdRpt(char** tok, int n, char* reply, size_t cap, bool* changed)
+static void fmtAge(char* out, size_t cap, uint16_t minutes)
 {
-	if (n == 2) {  /* list */
-		size_t len = (size_t)snprintf(reply, cap, ">");
-		if (_num_rpt == 0) snprintf(reply, cap, "> (none)");
-		for (int i = 0; i < _num_rpt; i++) {
-			char item[8];
-			fmtHash(item, sizeof(item), _rpt[i]);
-			if (!appendItem(reply, cap, &len, item, ' ')) break;
-		}
-		return;
-	}
-	Hash h;
-	if (n != 4 || !parseHash(tok[3], &h)) {
-		snprintf(reply, cap, "Err - filter rpt [add|del <1-3 byte hex>]");
-	} else if (strcmp(tok[2], "add") == 0) {
-		if (addRepeater(h)) {
-			*changed = true;
-			snprintf(reply, cap, "OK");
-		} else {
-			snprintf(reply, cap, "Err - list full (%d)", MAX_RPT);
-		}
-	} else if (strcmp(tok[2], "del") == 0) {
-		if (delRepeater(h)) {
-			*changed = true;
-			snprintf(reply, cap, "OK");
-		} else {
-			snprintf(reply, cap, "Err - not listed");
-		}
+	if (minutes < 60) {
+		snprintf(out, cap, "%um", (unsigned)minutes);
+	} else if (minutes < 48 * 60) {
+		snprintf(out, cap, "%uh", (unsigned)(minutes / 60));
 	} else {
-		snprintf(reply, cap, "Err - filter rpt [add|del <1-3 byte hex>]");
+		snprintf(out, cap, "%ud", (unsigned)(minutes / (24 * 60)));
 	}
 }
 
-void FwdFilter::cmdSrc(char** tok, int n, char* reply, size_t cap, bool* changed)
+/* Dead pairs, most refused first: "b1>80 r47 5m" (refused, last heard). */
+void FwdFilter::listDead(char* reply, size_t cap, uint16_t now) const
 {
-	static const char usage[] = "Err - filter src [add <hex> [dst <hex>] [from <hex>] | del <n>]";
-
-	if (n == 2) {  /* list: n:src[>dst][@from] */
-		size_t len = (size_t)snprintf(reply, cap, ">");
-		if (_num_src == 0) snprintf(reply, cap, "> (none)");
-		for (int i = 0; i < _num_src; i++) {
-			char item[24];
-			int k = snprintf(item, sizeof(item), "%d:%02x", i, _src[i].src);
-			if (_src[i].has_dst) k += snprintf(item + k, sizeof(item) - k, ">%02x", _src[i].dst);
-			if (_src[i].from.len) {
-				item[k++] = '@';
-				fmtHash(item + k, sizeof(item) - k, _src[i].from);
-			}
-			if (!appendItem(reply, cap, &len, item, ' ')) break;
+	bool shown[SLOTS] = {};
+	size_t len = (size_t)snprintf(reply, cap, ">");
+	int listed = 0;
+	for (;;) {
+		int best = -1;
+		for (int i = 0; i < SLOTS; i++) {
+			const Slot& s = _slots[i];
+			if (shown[i] || (s.flags & (F_USED | F_DEAD)) != (F_USED | F_DEAD)) continue;
+			if (best < 0 || s.refused > _slots[best].refused) best = i;
 		}
-		return;
+		if (best < 0) break;
+		shown[best] = true;
+		char pair[16], ago[8], item[32];
+		fmtPair(pair, sizeof(pair), _slots[best]);
+		fmtAge(ago, sizeof(ago), age(now, _slots[best].t_use));
+		snprintf(item, sizeof(item), "%s r%u %s", pair, (unsigned)_slots[best].refused, ago);
+		if (!appendItem(reply, cap, &len, item, ' ')) return;
+		listed++;
 	}
-	if (n == 4 && strcmp(tok[2], "del") == 0) {
-		char* end;
-		long idx = strtol(tok[3], &end, 10);
-		if (*end == 0 && delSource((int)idx)) {
-			*changed = true;
-			snprintf(reply, cap, "OK");
-		} else {
-			snprintf(reply, cap, "Err - no such rule");
-		}
-		return;
-	}
-	if (n < 4 || (n != 4 && n != 6 && n != 8) || strcmp(tok[2], "add") != 0) {
-		snprintf(reply, cap, "%s", usage);
-		return;
-	}
-
-	Hash h;
-	SrcRule r = {};
-	if (!parseHash(tok[3], &h)) {
-		snprintf(reply, cap, "%s", usage);
-		return;
-	}
-	r.src = h.b[0];  /* the payload carries one source byte */
-	for (int i = 4; i < n; i += 2) {
-		if (!parseHash(tok[i + 1], &h)) {
-			snprintf(reply, cap, "%s", usage);
-			return;
-		}
-		if (strcmp(tok[i], "dst") == 0) {
-			r.has_dst = true;
-			r.dst = h.b[0];
-		} else if (strcmp(tok[i], "from") == 0) {
-			r.from = h;
-		} else {
-			snprintf(reply, cap, "%s", usage);
-			return;
-		}
-	}
-	int idx = addSource(r);
-	if (idx < 0) {
-		snprintf(reply, cap, "Err - list full (%d)", MAX_SRC);
-		return;
-	}
-	*changed = true;
-	if (!r.has_dst && !r.from.len) {
-		snprintf(reply, cap, "OK - rule %d: src %02x matches 1/256 of nodes", idx, r.src);
-	} else {
-		snprintf(reply, cap, "OK - rule %d", idx);
-	}
+	if (listed == 0) snprintf(reply, cap, "> (none)");
 }
 
-bool FwdFilter::command(const char* line, char* reply, size_t cap, bool* changed)
+/* Busiest pairs first: "22>67 40/h dead", "ec>bc 12/h", "5f>80 2/h u5". The
+ * rate is the hourly-halved count over two. */
+void FwdFilter::listTop(char* reply, size_t cap) const
 {
-	*changed = false;
+	bool shown[SLOTS] = {};
+	size_t len = (size_t)snprintf(reply, cap, ">");
+	int listed = 0;
+	for (;;) {
+		int best = -1;
+		for (int i = 0; i < SLOTS; i++) {
+			if (shown[i] || !(_slots[i].flags & F_USED)) continue;
+			if (best < 0 || _slots[i].rate > _slots[best].rate) best = i;
+		}
+		if (best < 0) break;
+		shown[best] = true;
+		const Slot& s = _slots[best];
+		char pair[16], item[32];
+		fmtPair(pair, sizeof(pair), s);
+		int k = snprintf(item, sizeof(item), "%s %u%s/h", pair, (unsigned)((s.rate + 1) / 2),
+				 s.rate == 255 ? "+" : "");
+		if (s.flags & F_DEAD) {
+			snprintf(item + k, sizeof(item) - k, " dead");
+		} else if (s.streak > 0) {
+			snprintf(item + k, sizeof(item) - k, " u%u", (unsigned)s.streak);
+		}
+		if (!appendItem(reply, cap, &len, item, ' ')) return;
+		listed++;
+	}
+	if (listed == 0) snprintf(reply, cap, "> (none)");
+}
+
+FwdFilter::Cmd FwdFilter::command(const char* line, char* reply, size_t cap, uint16_t now, bool enabled)
+{
 	while (*line == ' ') line++;
+	if (strncmp(line, "filter", 6) != 0 || (line[6] != 0 && line[6] != ' ')) return CMD_NOT_OURS;
+	const char* arg = line + 6;
+	while (*arg == ' ') arg++;
+	size_t n = strlen(arg);
+	while (n > 0 && arg[n - 1] == ' ') n--;
 
-	bool is_key = strncmp(line, "idkfa", 5) == 0 && (line[5] == 0 || line[5] == ' ');
-	bool is_filter = strncmp(line, "filter", 6) == 0 && (line[6] == 0 || line[6] == ' ');
-	if (!is_key && !(is_filter && _enabled)) return false;
-
-	char buf[80];
-	if (strlen(line) >= sizeof(buf)) {
-		if (is_key) return false;
-		snprintf(reply, cap, "Err - too long");
-		return true;
+	if (n == 0 || (n == 6 && strncmp(arg, "status", 6) == 0)) {
+		snprintf(reply, cap, "> %s, pairs %d/%d, dead %d, refused req:%u anon:%u, probes %u, timed out %u",
+			 enabled ? "on" : "off", numUsed(), SLOTS, numDead(), (unsigned)_refused_req,
+			 (unsigned)_refused_anon, (unsigned)_probes, (unsigned)_timed_out);
+		return CMD_DONE;
 	}
-	strcpy(buf, line);
-	char* tok[9];
-	int n = 0;
-	for (char* p = strtok(buf, " "); p && n < 9; p = strtok(nullptr, " ")) tok[n++] = p;
-
-	if (is_key) {
-		bool en;
-		if (n == 1) {
-			en = true;
-		} else if (n == 2 && strcmp(tok[1], "off") == 0) {
-			en = false;
-		} else {
-			return false;
-		}
-		*changed = en != _enabled;
-		_enabled = en;
-		snprintf(reply, cap, en ? "OK - filter on" : "OK - filter off");
-		return true;
+	if (n == 2 && strncmp(arg, "on", 2) == 0) {
+		snprintf(reply, cap, "OK - filter on");
+		return CMD_ON;
 	}
-
-	if (n == 1) {
-		snprintf(reply, cap, "> rpt:%d src:%d req.limit:%u/h", _num_rpt, _num_src, (unsigned)_req_limit);
-	} else if (strcmp(tok[1], "rpt") == 0) {
-		cmdRpt(tok, n, reply, cap, changed);
-	} else if (strcmp(tok[1], "src") == 0) {
-		cmdSrc(tok, n, reply, cap, changed);
-	} else if (strcmp(tok[1], "req.limit") == 0 && n == 2) {
-		snprintf(reply, cap, "> %u", (unsigned)_req_limit);
-	} else if (strcmp(tok[1], "req.limit") == 0 && n == 3) {
-		char* end;
-		long v = strtol(tok[2], &end, 10);
-		if (*end != 0 || v < 0 || v > 255) {
-			snprintf(reply, cap, "Err - 0 (off) to 255 per hour");
-		} else {
-			*changed = v != _req_limit;
-			_req_limit = (uint8_t)v;
-			snprintf(reply, cap, "OK");
-		}
-	} else if (strcmp(tok[1], "stats") == 0 && n == 2) {
-		snprintf(reply, cap, "> dropped rpt:%u src:%u limit:%u", (unsigned)_drop_rpt, (unsigned)_drop_src,
-			 (unsigned)_drop_limit);
-	} else if (strcmp(tok[1], "clear") == 0 && n == 2) {
-		clearRules();
-		*changed = true;
+	if (n == 3 && strncmp(arg, "off", 3) == 0) {
+		snprintf(reply, cap, "OK - filter off");
+		return CMD_OFF;
+	}
+	if (n == 4 && strncmp(arg, "dead", 4) == 0) {
+		listDead(reply, cap, now);
+		return CMD_DONE;
+	}
+	if (n == 3 && strncmp(arg, "top", 3) == 0) {
+		listTop(reply, cap);
+		return CMD_DONE;
+	}
+	if (n == 5 && strncmp(arg, "clear", 5) == 0) {
+		clear();
 		snprintf(reply, cap, "OK");
-	} else {
-		snprintf(reply, cap, "Err - filter [rpt|src|req.limit|stats|clear]");
+		return CMD_CLEARED;
 	}
-	return true;
+	snprintf(reply, cap, "Err - filter [on|off|status|dead|top|clear]");
+	return CMD_DONE;
 }

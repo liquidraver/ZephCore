@@ -53,7 +53,7 @@ Shared by both sides (one node):
 
 - the identity (public key), so both sides are the same node to the mesh;
 - the table of packets already seen, so a packet that comes back from the far side is not carried again;
-- logins (ACL), the admin and guest passwords and the wrong-password limit (4 per 180 s for the node, not per radio), the limit on packets that fail their check code, regions and transport keys, the flood blacklist (`filter`),
+- logins (ACL), the admin and guest passwords and the wrong-password limit (4 per 180 s for the node, not per radio), the limit on packets that fail their check code, regions and transport keys, the request filter (`filter`, dead request pairs),
   the twin guard (`twin.guard`, damaged copies of forwarded floods), mesh time sync and the neighbour list (each neighbour is tagged with the side it was heard on).
 
 Separate per side:
@@ -79,9 +79,10 @@ flowchart TD
     E --> F[Side Y waits a slot from its own<br/>listen-before-talk window, then transmits]
 ```
 
-1. **The repeater's own checks run first, unchanged**: flood hop limits, the region map, `loop.detect`, the
-   flood blacklist and the twin guard. A packet these refuse never reaches the `fwd` rules, and is not counted in `fwd stats`.
-   A packet the next two steps refuse is not counted against `req.limit` and is not remembered by the twin guard.
+1. **The repeater's own checks run first, unchanged**: flood hop limits, the region map, `loop.detect` and the
+   twin guard. A packet these refuse never reaches the `fwd` rules, and is not counted in `fwd stats`.
+   A packet the next two steps refuse is not counted by the request filter and is not remembered by the twin
+   guard. After the rules, the request filter (`filter`) can still hold back a flood request of a dead pair.
 2. **Direct packets need the forwarder as their next hop.** A direct packet reaches the rules only when its path
    names the forwarder as the next hop. If the hop after the forwarder is a neighbour heard on the radio the
    packet arrived on, and no neighbour with that hash was heard on the other radio, the packet is not carried: it

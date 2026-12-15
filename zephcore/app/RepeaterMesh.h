@@ -144,7 +144,12 @@ class RepeaterMesh : public mesh::Mesh, public CommonCLICallbacks {
   RateLimiter& login_fail_limiter;  // ZEPHCORE: the node's, in RepeaterShared
   ReplyEchoGuard _reply_echo;      // ZEPHCORE: our last CLI replies, refused as commands
   uint32_t _replay_floor = 0;      // ZEPHCORE: lowest last_timestamp this boot (begin())
-  FwdFilter& _filter;              // ZEPHCORE: flood blacklists, off until unlocked (LLD 07 section 25)
+  FwdFilter& _filter;              // ZEPHCORE: dead-pair filter, the node's (LLD 07 section 35)
+  unsigned long _filter_tick_at = 0;  // ZEPHCORE: next hourly filter tick
+  unsigned long _filter_save_at = 0;  // ZEPHCORE: save soon after a pair died or revived, 0 = none
+  unsigned long _filter_routine_at = 0;  // ZEPHCORE: earliest routine save of other changes
+  int _filter_dump_slot = -1;  // ZEPHCORE: next slot of a paced table dump, -1 = none
+  unsigned long _filter_dump_at = 0;  // ZEPHCORE: when the dump's next lines are due
   uint32_t pending_discover_tag;
   unsigned long pending_discover_until;
   bool region_load_active;
@@ -190,6 +195,17 @@ class RepeaterMesh : public mesh::Mesh, public CommonCLICallbacks {
   bool pathHasSelf(const mesh::Packet* packet);  // ZEPHCORE
   void loadFilter();  // ZEPHCORE
   void saveFilter();  // ZEPHCORE
+  void filterTick();  // ZEPHCORE
+  void filterLogTable();  // ZEPHCORE: packet-logging builds only
+  void filterLogTableStep();  // ZEPHCORE
+  void packetLogRequest(const mesh::Packet* packet, bool refused);  // ZEPHCORE
+  // ZEPHCORE: the filter's 16-bit minute clock, from uptime.
+  static uint16_t filterNow();
+  static constexpr uint32_t FILTER_TICK_MS = 60UL * 60UL * 1000UL;
+  static constexpr uint32_t FILTER_SAVE_SOON_MS = 60UL * 1000UL;
+  static constexpr uint32_t FILTER_SAVE_MS = 6UL * 60UL * 60UL * 1000UL;
+  static constexpr int FILTER_DUMP_LINES = 8;
+  static constexpr uint32_t FILTER_DUMP_GAP_MS = 100;
 
   void timeSyncTick();  // ZEPHCORE
   void handleRegionLoadLine(uint32_t sender_timestamp, char* command, char* reply);  // ZEPHCORE
@@ -217,7 +233,7 @@ protected:
 
   bool allowPacketForward(const mesh::Packet* packet) override;
   // ZEPHCORE: the role's own refusal, asked by allowPacketForward() after its
-  // checks and before it records the packet (request limit, twin guard).
+  // checks and before it records the packet (dead-pair filter, twin guard).
   virtual bool roleAllowsForward(const mesh::Packet* packet) { (void)packet; return true; }
   bool filterRecvFloodPacket(mesh::Packet* packet) override;  // ZEPHCORE
   const char* getLogDateTime() override;

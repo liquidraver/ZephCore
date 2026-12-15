@@ -98,6 +98,7 @@ inline NodePrefs sample() {
     p.v_contact_flags = 0x81; p.wifi_enabled = 0; p.offgrid_home_freq = 869.618f;
     strcpy(p.wifi_ssid, "MyNet"); strcpy(p.wifi_pwd, "secret");
     p.gps_first_fix = 1800; strcpy(p.ble_name, "My Radio"); p.cad_ceiling = 42; p.twin_guard = 0;
+    p.fwd_filter = 0;
     return p;
 }
 

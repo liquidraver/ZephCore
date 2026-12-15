@@ -170,6 +170,34 @@ Regions control which flood packets the repeater forwards. The region tree is hi
 
 ---
 
+## Request Filter (ZephCore only; repeater and forwarder)
+
+Automated tools that poll or log in to a node that never answers (it is gone, or drops the requests) keep
+flooding the whole mesh with requests. The repeater tracks flood requests (REQ) and logins (ANON_REQ) per pair of
+requester and target. When a pair has had **8 requests with no reply over at least 2 hours**, it is *dead*: the
+repeater forwards **one of its requests per hour** and refuses the rest. Any reply from the target to the requester
+(a response, a path return or a message, flooded or direct) makes the pair live again at once. A refused request
+waits at most an hour for the next forwarded one, so a target that comes back is found.
+
+Direct messages, channel messages, ACKs, path returns, adverts, direct-routed packets and requests addressed to
+this repeater are never refused. Requests are matched on what the packet shows: a request's 1-byte source and
+destination hashes, a login's first 4 bytes of the sender key and the destination hash.
+
+| Command | Description |
+|---------|-------------|
+| `filter` / `filter status` | `> on, pairs 43/128, dead 7, refused req:1000 anon:234, probes 56, timed out 3`: the switch, pairs tracked, dead pairs, requests and logins refused, requests of dead pairs forwarded (probes), pairs forgotten after 7 days unheard. Counters since boot, `clear stats` or `filter clear` |
+| `filter on` / `filter off` | Default **on**. Off only stops the refusals: the pairs are still tracked, and switched on again the filter acts on what it has learned. Saved in `prefs.json` |
+| `filter dead` | Dead pairs, most refused first: `> b1>80 r47 5m 3e2fc4ff>af r812 2h`: the pair (requester `>` target; a login shows 4 bytes of the sender key), its refused requests and the time since it was last heard |
+| `filter top` | Pairs by request rate, answered ones included: `> 22>67 40/h dead ec>bc 12/h 5f>80 2/h u5`. `dead`, or `u<n>`: n requests without a reply so far. The rate is an estimate that decays by half every hour; `128+/h` means at least that |
+| `filter clear` | Forgets every pair and zeroes the counters; the switch stays as it is |
+
+A list that does not fit a remote reply ends in `+`. 128 pairs are tracked; when the table is full, a one-off pair
+makes room before a busy or dead one. A pair not heard for 7 days is forgotten. The table is kept in
+`/lfs/repeater/filter`, so a repeater that restarts (a solar node in winter) keeps what it learned; time switched
+off does not count. Packet-logging builds print a `DEAD` line for each refused request and `FLT` lines for every tracked request, every change of a pair and, hourly, the whole table.
+
+---
+
 ## Statistics & Logging
 
 | Command | Description |

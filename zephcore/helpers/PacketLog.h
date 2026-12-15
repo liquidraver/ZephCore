@@ -89,11 +89,26 @@ static inline void packet_log_twin(const mesh::Packet *pkt, int bits)
 	       pkt->getPayloadType(), pkt->payload_len, bits);
 }
 
+/* A flood request the dead-pair filter refused (helpers/FwdFilter.h), with
+ * its pair. Starts with "DEAD ", like the TWIN line. */
+static inline void packet_log_dead(const mesh::Packet *pkt, const char *pair)
+{
+	static uint8_t packet_hash[MAX_HASH_SIZE];
+	static char hash_hex[MAX_HASH_SIZE * 2 + 1];
+
+	zc_console_line_start();
+	pkt->calculatePacketHash(packet_hash);
+	mesh::Utils::toHex(hash_hex, packet_hash, MAX_HASH_SIZE);
+	printk("DEAD t=%u hash=%s type=%d len=%d pair=%s\n", k_uptime_get_32(), hash_hex,
+	       pkt->getPayloadType(), pkt->payload_len, pair);
+}
+
 #else
 
 static inline void packet_log_rx(const char *, const mesh::Packet *, float, float, uint32_t) {}
 static inline void packet_log_tx(const char *, const mesh::Packet *) {}
 static inline void packet_log_twin(const mesh::Packet *, int) {}
+static inline void packet_log_dead(const mesh::Packet *, const char *) {}
 
 #endif
 

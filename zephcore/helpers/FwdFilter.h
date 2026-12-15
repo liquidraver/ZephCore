@@ -1,14 +1,13 @@
 /*
  * SPDX-License-Identifier: MIT
- * FwdFilter - operator blacklists for flood forwarding on a repeater
+ * FwdFilter - dead-pair back-off for flood requests on a repeater
  *
- * Three checks on received flood packets, all inert until unlocked:
- *  - repeater list: a path entry matches a listed hash prefix;
- *  - source list: a flood REQ's source byte (and optionally its destination
- *    byte and first repeater) matches a rule;
- *  - request limit: flood REQs per (source, destination) pair per hour.
- * Pure logic and its text commands, no I/O (devdocs/lld/07-server-roles.md
- * section 25, devdocs/CLI_filter.md).
+ * Tracks flood REQ and ANON_REQ by (requester, target) pair. A pair whose
+ * requests go unanswered DEAD_AFTER times over at least SPAN_MIN is dead: one
+ * request per HOLD_MIN is forwarded, the rest are refused, until a reply from
+ * the target to the requester is heard. Pure logic and its text commands, no
+ * I/O; times are a 16-bit minute clock supplied by the caller
+ * (devdocs/lld/07-server-roles.md section 35).
  */
 
 #pragma once
@@ -19,83 +18,104 @@
 
 class FwdFilter {
 public:
-	static constexpr int MAX_RPT = 16;
-	static constexpr int MAX_SRC = 16;
-	static constexpr int LIMIT_SLOTS = 32;
-	static constexpr uint32_t LIMIT_WINDOW_MS = 60UL * 60UL * 1000UL;
-	static constexpr size_t BLOB_MAX = 6 + MAX_RPT * 4 + MAX_SRC * 7;
+	static constexpr int SLOTS = 128;
+	static constexpr uint8_t DEAD_AFTER = 8;           /* unanswered requests */
+	static constexpr uint16_t SPAN_MIN = 120;          /* ... spread over at least this */
+	static constexpr uint16_t HOLD_MIN = 60;           /* a dead pair: one forward per hold */
+	static constexpr uint16_t TIMEOUT_MIN = 7 * 24 * 60;  /* forgotten when unheard this long */
+	static constexpr uint16_t KEEP_DEAD_MIN = 6 * 60;  /* a dead pair outranks live ones this long */
+	static constexpr uint8_t STREAK_MAX = 31;
 
-	/* A public-key prefix of 1 to 3 bytes; len 0 is "none". */
-	struct Hash {
-		uint8_t len;
-		uint8_t b[3];
+	/* The stored table: 4-byte header, then REC_SIZE bytes per pair. */
+	static constexpr size_t HDR_SIZE = 4;
+	static constexpr size_t REC_SIZE = 15;
+	static constexpr size_t BLOB_MAX = HDR_SIZE + SLOTS * REC_SIZE;
+
+	enum Cmd : uint8_t { CMD_NOT_OURS, CMD_DONE, CMD_CLEARED, CMD_ON, CMD_OFF };
+
+	struct Slot {
+		uint8_t key[4];   /* REQ: source byte, then zeros; ANON_REQ: sender key prefix */
+		uint8_t dst;      /* target hash byte */
+		uint8_t flags;    /* F_* */
+		uint8_t streak;   /* forwarded requests since the last reply, at most STREAK_MAX */
+		uint8_t rate;     /* requests, halved every hour */
+		uint16_t refused;
+		uint16_t t_streak, t_fwd, t_use;  /* minute clock: streak start, last forward, last heard */
 	};
-	struct SrcRule {
-		uint8_t src;
-		bool has_dst;
-		uint8_t dst;
-		Hash from;  /* first repeater in the path, optional */
-	};
+	enum : uint8_t { F_USED = 1, F_ANON = 2, F_DEAD = 4, F_SPAN = 8 };
 
-	bool isEnabled() const { return _enabled; }
-	void setEnabled(bool en) { _enabled = en; }
-	uint8_t reqLimit() const { return _req_limit; }
-	void setReqLimit(uint8_t per_hour) { _req_limit = per_hour; }
-
-	int numRepeaters() const { return _num_rpt; }
-	const Hash& repeater(int i) const { return _rpt[i]; }
-	bool addRepeater(const Hash& h);  /* false: list full */
-	bool delRepeater(const Hash& h);  /* false: not listed */
-
-	int numSources() const { return _num_src; }
-	const SrcRule& source(int i) const { return _src[i]; }
-	int addSource(const SrcRule& r);  /* index, or -1: list full */
-	bool delSource(int idx);
-
-	void clearRules();
+	/* Changes reported to an optional hook (diagnostic logging): a pair died,
+	 * revived, was answered after `streak` unanswered requests, had a probe
+	 * forwarded, was evicted or timed out. The slot is as it was before a
+	 * reset or removal. */
+	enum Event : uint8_t { EV_DEAD, EV_ALIVE, EV_ANSWER, EV_PROBE, EV_EVICT, EV_TIMEOUT };
+	typedef void (*EventFn)(Event ev, const Slot& s, uint16_t now, void* ctx);
+	void setEventHook(EventFn fn, void* ctx) { _hook = fn; _hook_ctx = ctx; }
+	static const char* eventName(Event ev);
+	static void formatPair(char* out, size_t cap, const Slot& s) { fmtPair(out, cap, s); }
 
 	/* True if the packet's first payload byte is `self_hash` on a type that
 	 * starts with a destination hash. */
 	static bool isAddressedTo(const mesh::Packet* pkt, uint8_t self_hash);
 
-	/* True if a list rule drops this flood packet; counts the drop. */
-	bool matches(const mesh::Packet* pkt);
+	/* A flood REQ or ANON_REQ this node would forward: tracks its pair and
+	 * returns true if it is refused (only when `enforce`). Requests addressed to
+	 * this node are not tracked. Call once per distinct packet. */
+	bool onRequest(const mesh::Packet* pkt, uint16_t now, bool enforce, uint8_t self_hash);
 
-	/* True if this flood REQ is over its pair's hourly limit; counts the
-	 * packet against the pair otherwise. Call once per distinct packet. */
-	bool overLimit(const mesh::Packet* pkt, uint32_t now_ms);
+	/* Any received RESPONSE, PATH or TXT_MSG: a reply revives its pairs. */
+	void noteReply(const mesh::Packet* pkt, uint16_t now);
 
-	uint32_t droppedRpt() const { return _drop_rpt; }
-	uint32_t droppedSrc() const { return _drop_src; }
-	uint32_t droppedLimit() const { return _drop_limit; }
+	/* Once an hour: forget pairs unheard for TIMEOUT_MIN, halve the rates. */
+	void hourly(uint16_t now);
 
-	/* The persisted state: enabled, limit and both lists. */
-	size_t save(uint8_t* buf, size_t cap) const;  /* bytes written, 0 if cap is short */
-	bool load(const uint8_t* buf, size_t len);
+	/* Forget every pair and zero the counters. */
+	void clear();
+	void clearCounters();
 
-	/* Runs `idkfa`, `idkfa off` and, when enabled, `filter ...`.
-	 * Returns false if the line is not one of ours (or the filter is locked);
-	 * *changed is set when the persisted state changed. */
-	bool command(const char* line, char* reply, size_t cap, bool* changed);
+	/* Unsaved changes, and changes worth saving soon (a pair died or revived). */
+	bool dirty() const { return _dirty; }
+	bool urgent() const { return _urgent; }
+	void markSaved() { _dirty = _urgent = false; }
+
+	int numUsed() const;
+	int numDead() const;
+	const Slot& slot(int i) const { return _slots[i]; }
+	uint32_t refusedReq() const { return _refused_req; }
+	uint32_t refusedAnon() const { return _refused_anon; }
+	uint32_t probes() const { return _probes; }
+	uint32_t timedOut() const { return _timed_out; }
+
+	/* The pair of the last onRequest() call, or null if it was not tracked. */
+	const Slot* lastSlot() const { return _last < 0 ? nullptr : &_slots[_last]; }
+
+	/* Writes the table through `put`; false if a put failed. */
+	typedef bool (*Put)(const uint8_t* buf, size_t len, void* ctx);
+	bool save(Put put, void* ctx, uint16_t now) const;
+
+	/* Replaces the table with a stored one of `total_len` bytes, read through
+	 * `get` (exactly `len` bytes or false). False if it is not a valid table:
+	 * the table is then empty. Pairs unheard for TIMEOUT_MIN are dropped. */
+	typedef bool (*Get)(uint8_t* buf, size_t len, void* ctx);
+	bool load(Get get, void* ctx, size_t total_len, uint16_t now);
+
+	/* Runs `filter ...`. CMD_NOT_OURS if the line is not a filter command;
+	 * CMD_ON / CMD_OFF ask the caller to store the switch; CMD_CLEARED asks it
+	 * to store the empty table. */
+	Cmd command(const char* line, char* reply, size_t cap, uint16_t now, bool enabled);
 
 private:
-	struct LimitSlot {
-		bool used;
-		uint8_t src, dst;
-		uint8_t count;
-		uint32_t start_ms;
-	};
+	Slot _slots[SLOTS] = {};
+	int _last = -1;
+	EventFn _hook = nullptr;
+	void* _hook_ctx = nullptr;
+	bool _dirty = false, _urgent = false;
+	uint32_t _refused_req = 0, _refused_anon = 0, _probes = 0, _timed_out = 0;
 
-	bool _enabled = false;
-	uint8_t _req_limit = 0;
-	uint8_t _num_rpt = 0, _num_src = 0;
-	Hash _rpt[MAX_RPT] = {};
-	SrcRule _src[MAX_SRC] = {};
-	LimitSlot _slots[LIMIT_SLOTS] = {};
-	uint32_t _drop_rpt = 0, _drop_src = 0, _drop_limit = 0;
-
-	static bool prefixMatch(const Hash& h, const uint8_t* entry, uint8_t entry_size);
-	static bool isFloodReq(const mesh::Packet* pkt);
-	void cmdRpt(char** tok, int n, char* reply, size_t cap, bool* changed);
-	void cmdSrc(char** tok, int n, char* reply, size_t cap, bool* changed);
+	Slot* find(bool anon, const uint8_t* key, uint8_t dst);
+	Slot* allocate(uint16_t now);
+	void emit(Event ev, const Slot& s, uint16_t now) const { if (_hook) _hook(ev, s, now, _hook_ctx); }
+	static void fmtPair(char* out, size_t cap, const Slot& s);
+	void listDead(char* reply, size_t cap, uint16_t now) const;
+	void listTop(char* reply, size_t cap) const;
 };

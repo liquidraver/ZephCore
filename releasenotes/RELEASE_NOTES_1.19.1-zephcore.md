@@ -57,6 +57,21 @@ firmware yet.
 - **Radiacode:** every sensor on a board with Bluetooth can read a Radiacode meter (`set rad on`).
 - It floods only where MeshCore's sensor does: no periodic flood advert by default.
 
+## Repeaters stop relaying requests that never get an answer
+
+Automated tools that poll or log in to a node that never answers keep flooding the whole mesh with the same
+requests, every few seconds to every few minutes, for days. A repeater now notices when a requester's requests to a
+target go unanswered (8 requests over at least 2 hours) and then relays only one of them per hour. The first reply
+from the target switches the pair back to normal. Messages, channel messages, path returns and adverts are never
+held back, and requests to the repeater itself always get through.
+
+- **On by default.** `filter off` stops holding requests back; the repeater keeps learning, so `filter on` acts at
+  once.
+- **`filter dead`** lists the pairs being held back and **`filter top`** the busiest requesters, so an operator can
+  find the tools behind them. `filter` shows the counts, `filter clear` starts over.
+- What the repeater has learned survives a restart; a pair not heard for 7 days is forgotten.
+- Replaces the earlier unannounced repeater filter.
+
 ## Adverts mark ZephCore nodes
 
 Adverts from companions, repeaters and room servers now carry a small ZephCore marker with the firmware version in
