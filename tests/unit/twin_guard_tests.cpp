@@ -74,7 +74,7 @@ TEST(twin_distance, "UNIT-TWIN-004", "1 to 24 bits apart is a twin; 0 and 25 are
     CHECK(g.twinBits(&a, 200) == 0);
     CHECK(bitsOf(g, twinOf(ORIG, 20, 24), 200) == 24);
     CHECK(bitsOf(g, twinOf(ORIG, 20, 25), 200) == 0);
-    Packet body = pkt(ORIG, 20);               /* damage in the body counts too */
+    Packet body = pkt(ORIG, 20);               /* anywhere in the last TAIL bytes counts */
     body.payload[4] ^= 0x11; body.payload[9] ^= 0x80;
     CHECK(g.twinBits(&body, 200) == 3);
 }
@@ -135,4 +135,36 @@ TEST(twin_retry_shape, "UNIT-TWIN-007", "Genuine retries (new MAC and AES block)
         CHECK(g.twinBits(&b, 200) == (bits <= TwinGuard::MAX_BITS ? bits : 0));
     }
     CHECK(nearest > TwinGuard::MAX_BITS);
+}
+
+TEST(twin_tail_only, "UNIT-TWIN-008", "Only the last TAIL bytes are compared; the rest must match exactly") {
+    uint8_t lng[60];
+    for (int i = 0; i < 60; i++) lng[i] = ORIG[i % 20] ^ (uint8_t)i;
+    TwinGuard g;
+    Packet a = pkt(lng, 60);
+    forwardHeardTwice(g, a, 0);
+    Packet edge = pkt(lng, 60);                /* first tail byte */
+    edge.payload[60 - TwinGuard::TAIL] ^= 0x01;
+    CHECK(g.twinBits(&edge, 200) == 1);
+    Packet head = pkt(lng, 60);                /* last byte before the tail */
+    head.payload[59 - TwinGuard::TAIL] ^= 0x01;
+    CHECK(g.twinBits(&head, 200) == 0);
+    Packet both = twinOf(lng, 60, 1);          /* tail twin with a changed head */
+    both.payload[0] ^= 0x80;
+    CHECK(g.twinBits(&both, 200) == 0);
+    TwinGuard h;                               /* a changed head adds no support */
+    Packet hc = pkt(lng, 60);
+    hc.payload[3] ^= 0x04;
+    h.noteReception(&a, false, 0);
+    h.noteForward(&a, false, 0);
+    h.noteReception(&hc, false, 50);
+    CHECK(bitsOf(h, twinOf(lng, 60, 1), 200) == 0);
+    h.noteReception(&a, false, 100);
+    CHECK(bitsOf(h, twinOf(lng, 60, 1), 200) == 1);
+    TwinGuard s;                               /* a payload of TAIL bytes or less is compared whole */
+    Packet small = pkt(lng, TwinGuard::TAIL);
+    forwardHeardTwice(s, small, 0);
+    Packet first = pkt(lng, TwinGuard::TAIL);
+    first.payload[0] ^= 0x03;
+    CHECK(s.twinBits(&first, 200) == 2);
 }

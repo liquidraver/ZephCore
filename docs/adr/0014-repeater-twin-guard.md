@@ -19,7 +19,9 @@ Status: accepted (2026-11-25)
 
 - A ZephCore repeater does not forward a flood of an encrypted payload type (REQ, RESPONSE, TXT_MSG, GRP_TXT,
   GRP_DATA, ANON_REQ, PATH) when a payload it forwarded in the last 60 s has the same type and length, differs in
-  1 to 24 bits, and was received at least twice on paths without its own hash.
+  1 to 24 bits, and was received at least twice on paths without its own hash. Amended 2026-12-16: the bits must lie
+  in the last 20 bytes and the bytes before them must be identical (compared by CRC-32), so a slot does not hold the
+  whole payload.
 - The forwarded version must have been heard twice so that a node whose own first copy was damaged (heard once)
   never refuses the genuine packet.
 - On by default; `set twin.guard off` turns it off. Refusals are counted (`get twin.guard`) and, in packet-logging
@@ -33,7 +35,10 @@ Status: accepted (2026-11-25)
 - A damaged copy dies one hop from where it was made, wherever a ZephCore repeater that heard the original twice
   hears it. Replay of 16 days of station logs: about 430 refusals a day at a busy repeater; on the Public channel
   every refused copy failed its MAC and no genuine message was refused.
-- About 3 KB of RAM in repeater builds (a 16-entry payload ring); nothing in companion, room server or observer.
+- About 510 bytes of RAM in repeater and forwarder builds (a 16-entry ring of a CRC-32 of the payload up to its last
+  20 bytes, plus those 20 bytes; 3 KB with whole payloads until 2026-12-16); nothing in companion, room server or
+  observer.
 - Behaviour differs from upstream MeshCore repeaters, which still flood every damaged copy.
-- Not caught: copies whose length changed, and damage that reached the node before any intact copy and was heard
-  twice. The damage itself still happens; only its spread is cut.
+- Not caught: copies whose length changed, damage that reached the node before any intact copy and was heard twice,
+  and (since 2026-12-16) damage further than 20 bytes from the end of the payload, about 2% of twins in the
+  replay. The damage itself still happens; only its spread is cut.

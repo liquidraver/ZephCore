@@ -4,7 +4,8 @@
  * already forwarded, so the damaged copy is not flooded again as a new packet.
  *
  * A twin has the payload type and length of a payload forwarded in the last
- * WINDOW_MS and differs from it in 1..MAX_BITS bits, and the forwarded version
+ * WINDOW_MS, the same CRC-32 over all but its last TAIL bytes, and differs
+ * from it in 1..MAX_BITS bits within those TAIL bytes; the forwarded version
  * was received at least MIN_SUPPORT times on paths without this node.
  * Encrypted payload types only. Pure logic, no I/O
  * (devdocs/lld/02-core-mesh.md section 30).
@@ -21,6 +22,7 @@ public:
 	static constexpr uint32_t WINDOW_MS = 60000;
 	static constexpr int MAX_BITS = 24;
 	static constexpr uint8_t MIN_SUPPORT = 2;
+	static constexpr int TAIL = 20;
 
 	/* Flood packets of the payload types the rule covers (2-byte MAC and
 	 * AES blocks: two genuine packets are never that close). */
@@ -40,11 +42,15 @@ public:
 private:
 	struct Slot {
 		uint32_t t_ms;
+		uint32_t head_crc; /* CRC-32 of the payload before the tail */
 		uint8_t type;
 		uint8_t len;       /* 0 = empty */
 		uint8_t support;
-		uint8_t payload[MAX_PACKET_PAYLOAD];
+		uint8_t tail[TAIL]; /* the payload's last tailLen(len) bytes */
 	};
+
+	static int tailLen(int len) { return len < TAIL ? len : TAIL; }
+	static uint32_t headCrc(const mesh::Packet* pkt);
 
 	bool live(const Slot& s, uint32_t now_ms) const
 	{

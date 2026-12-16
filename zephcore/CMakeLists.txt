@@ -566,6 +566,7 @@ if(CONFIG_ZEPHCORE_ROLE_REPEATER OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER OR CONFIG_Z
     target_sources(app PRIVATE
       src/main_repeater.cpp
       app/RepeaterMesh.cpp
+      helpers/TwinGuard.cpp
     )
   elseif(CONFIG_ZEPHCORE_ROLE_FORWARDER)
     # Two RepeaterMesh sides on lora0/lora1 (app/ForwarderMesh.h).
@@ -574,6 +575,7 @@ if(CONFIG_ZEPHCORE_ROLE_REPEATER OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER OR CONFIG_Z
       src/main_forwarder.cpp
       app/RepeaterMesh.cpp
       app/ForwarderMesh.cpp
+      helpers/TwinGuard.cpp
       helpers/ForwarderPolicy.cpp
       helpers/ForwarderRules.cpp
     )
@@ -601,7 +603,6 @@ if(CONFIG_ZEPHCORE_ROLE_REPEATER OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER OR CONFIG_Z
     helpers/ClientACL.cpp
     helpers/RegionMap.cpp
     helpers/FwdFilter.cpp
-    helpers/TwinGuard.cpp
     helpers/TransportKeyStore.cpp
     helpers/compat/SHA256.cpp
     helpers/compat/ZephyrFS.cpp
