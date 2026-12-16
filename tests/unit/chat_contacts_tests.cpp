@@ -139,6 +139,26 @@ TEST(zero_key_advert, "UNIT-CHAT-004", "An all-zero-key advert with an all-zero 
     CHECK(f.mesh.getNumContacts() == 0);
     CHECK(f.radio.sent.empty());
 }
+TEST(type_none_advert, "UNIT-CHAT-013", "A signed advert of type NONE is not stored, so repeats cannot take a new slot each; a CHAT advert is") {
+    ChatFixture f;
+    uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+    f.mesh.self_id.fromSeed(seed);
+    f.mesh.begin();
+    mesh::LocalIdentity sender; memset(seed, 9, sizeof(seed)); sender.fromSeed(seed);
+    auto advert = [&](uint8_t type) {
+        uint8_t app[32]; AdvertDataBuilder builder(type, "N"); int app_len = builder.encodeTo(app);
+        f.rtc.now += 10;
+        mesh::Packet *p = f.mesh.createAdvert(sender, app, app_len);
+        uint8_t buf[MAX_TRANS_UNIT]; uint8_t len = p->writeTo(buf);
+        f.pool.free(p);
+        f.radio.incoming.push_back(std::vector<uint8_t>(buf, buf + len));
+        f.mesh.loop();
+    };
+    for (int n = 0; n < 3; ++n) advert(ADV_TYPE_NONE);
+    CHECK(f.mesh.getNumContacts() == 0);
+    advert(ADV_TYPE_CHAT);
+    CHECK(f.mesh.getNumContacts() == 1);
+}
 TEST(anon_req_small_order_sender, "UNIT-CHAT-005", "An ANON_REQ from a small-order sender key is dropped before key exchange and decryption") {
     // Utils::MACThenDecrypt throws in the host build, so reaching decryption shows as an exception.
     auto reachesDecrypt = [](const uint8_t sender[PUB_KEY_SIZE]) {

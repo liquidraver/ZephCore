@@ -95,6 +95,8 @@ oldest non-favourites). Remove contacts you no longer need before upgrading.
 
 ## Other changes
 
+- **Companions:** an advert that claims no node type is ignored. Repeats of such an advert each took a new contact
+  slot until the list was full (as upstream MeshCore).
 - **Repeaters:** the guard against re-flooding damaged copies (`twin.guard`) now needs about 510 bytes of RAM instead
   of 3 KB. It only looks at the last 20 bytes of a packet, where nearly all of the damage is.
 - **New board, build it yourself:** Espressif ESP32-S31-Function-CoreBoard-1 with an SX1262 module, repeater only
