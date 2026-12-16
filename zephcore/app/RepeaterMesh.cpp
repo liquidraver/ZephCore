@@ -110,11 +110,11 @@ static void radio_set_tx_power(uint8_t power_dbm) {
 #endif
 
 #ifndef SERVER_RESPONSE_DELAY
-  #define SERVER_RESPONSE_DELAY 300
+  #define SERVER_RESPONSE_DELAY 0
 #endif
 
 #ifndef TXT_ACK_DELAY
-  #define TXT_ACK_DELAY 200
+  #define TXT_ACK_DELAY 0
 #endif
 
 #define FIRMWARE_VER_LEVEL       2
@@ -132,7 +132,7 @@ static void radio_set_tx_power(uint8_t power_dbm) {
 #define ANON_REQ_TYPE_OWNER        0x02
 #define ANON_REQ_TYPE_BASIC        0x03   // just remote clock
 
-#define CLI_REPLY_DELAY_MILLIS      600
+#define CLI_REPLY_DELAY_MILLIS      0   // the reply queues behind its ACK at the same priority
 
 #define LAZY_CONTACTS_WRITE_DELAY    5000
 #define REPLAY_BOOT_SLACK            10   // seconds below the boot clock where replay marks start

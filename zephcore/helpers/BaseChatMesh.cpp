@@ -10,14 +10,14 @@
 LOG_MODULE_REGISTER(zephcore_basechat, CONFIG_ZEPHCORE_MAIN_LOG_LEVEL);
 
 #ifndef SERVER_RESPONSE_DELAY
-  #define SERVER_RESPONSE_DELAY   300
+  #define SERVER_RESPONSE_DELAY   0  // ZEPHCORE: upstream 300 (LLD 02)
 #endif
 
 #ifndef TXT_ACK_DELAY
-  #define TXT_ACK_DELAY     200
+  #define TXT_ACK_DELAY     0  // ZEPHCORE: upstream 200; channel access is checkSend()'s (LLD 02)
 #endif
 
-#define CLI_REPLY_DELAY_MILLIS      600
+#define CLI_REPLY_DELAY_MILLIS      0  // ZEPHCORE: upstream 600 (LLD 02)
 
 void BaseChatMesh::sendFloodScoped(const ContactInfo& recipient, mesh::Packet* pkt, uint32_t delay_millis) {
   sendFlood(pkt, delay_millis);

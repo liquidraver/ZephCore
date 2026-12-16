@@ -60,11 +60,11 @@ static inline mesh::LoRaRadio& getRadioDriver(mesh::Radio* radio) {
 #endif
 
 #ifndef SERVER_RESPONSE_DELAY
-  #define SERVER_RESPONSE_DELAY   300
+  #define SERVER_RESPONSE_DELAY   0  // ZEPHCORE: upstream 300 (LLD 02)
 #endif
 
 #ifndef TXT_ACK_DELAY
-  #define TXT_ACK_DELAY     200
+  #define TXT_ACK_DELAY     0  // ZEPHCORE: upstream 200; channel access is checkSend()'s (LLD 02)
 #endif
 
 #ifndef SENSOR_READ_INTERVAL_SECS
@@ -88,7 +88,7 @@ static inline mesh::LoRaRadio& getRadioDriver(mesh::Radio* radio) {
 
 #define RESP_SERVER_LOGIN_OK      0   // response to ANON_REQ
 
-#define CLI_REPLY_DELAY_MILLIS  1000
+#define CLI_REPLY_DELAY_MILLIS  0  // ZEPHCORE: upstream 1000 (LLD 02)
 
 #define LAZY_CONTACTS_WRITE_DELAY       5000
 

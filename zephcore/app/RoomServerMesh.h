@@ -42,11 +42,11 @@
 #endif
 
 #ifndef SERVER_RESPONSE_DELAY
-  #define SERVER_RESPONSE_DELAY   300
+  #define SERVER_RESPONSE_DELAY   0
 #endif
 
 #ifndef TXT_ACK_DELAY
-  #define TXT_ACK_DELAY     200
+  #define TXT_ACK_DELAY     0
 #endif
 
 #define FIRMWARE_ROLE "room_server"

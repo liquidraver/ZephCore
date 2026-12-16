@@ -243,7 +243,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
                   if (pkt->isRouteFlood()) {
                     // send a reciprocal return path to sender, but send DIRECTLY!
                     mesh::Packet* rpath = createPathReturn(&src_hash, secret, pkt->path, pkt->path_len, 0, NULL, 0);
-                    if (rpath) sendDirect(rpath, path, path_len, 500);
+                    if (rpath) sendDirect(rpath, path, path_len, 0);  // ZEPHCORE: upstream 500 (LLD 02)
                   }
                 }
               } else {

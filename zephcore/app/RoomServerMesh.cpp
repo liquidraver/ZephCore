@@ -40,11 +40,11 @@ LOG_MODULE_REGISTER(zephcore_room, CONFIG_ZEPHCORE_MAIN_LOG_LEVEL);
 
 #define RESP_SERVER_LOGIN_OK        0
 
-#define CLI_REPLY_DELAY_MILLIS      600
+#define CLI_REPLY_DELAY_MILLIS      0   // the reply queues behind its last ACK at the same priority
 #define LAZY_CONTACTS_WRITE_DELAY   5000
 #define REPLAY_BOOT_SLACK           10    // seconds below the boot clock where replay marks start
-#define SERVER_RESPONSE_DELAY       300
-#define TXT_ACK_DELAY               200
+#define SERVER_RESPONSE_DELAY       0
+#define TXT_ACK_DELAY               0
 
 /* Room server: post push/sync timing. Upstream defaults are conservative
  * (PUSH_NOTIFY 2000, POST_SYNC 6) which adds ~6-7s of delivery lag; lowered
