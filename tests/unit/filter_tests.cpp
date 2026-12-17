@@ -252,14 +252,14 @@ TEST(filter_commands, "UNIT-FILTER-007", "filter status, on, off, dead, top and 
     CHECK(run(f, "get filter", r) == FwdFilter::CMD_NOT_OURS);
     CHECK(run(f, "filters", r) == FwdFilter::CMD_NOT_OURS);
     CHECK(run(f, "filter", r) == FwdFilter::CMD_DONE);
-    CHECK(strcmp(r, "> on, pairs 0/128, dead 0, refused req:0 anon:0, probes 0, timed out 0") == 0);
+    CHECK(strcmp(r, "> on, pairs 0/128, dead 0, refused req:0 anon:0, probes 0, timed out 0, sweepers on 0, refused 0") == 0);
     CHECK(run(f, "filter status", r, 0, false) == FwdFilter::CMD_DONE); CHECK(strncmp(r, "> off,", 6) == 0);
     CHECK(run(f, "filter on", r) == FwdFilter::CMD_ON);
     CHECK(run(f, "filter off ", r) == FwdFilter::CMD_OFF);
     CHECK(run(f, "filter dead", r) == FwdFilter::CMD_DONE); CHECK(strcmp(r, "> (none)") == 0);
     CHECK(run(f, "filter top", r) == FwdFilter::CMD_DONE); CHECK(strcmp(r, "> (none)") == 0);
     CHECK(run(f, "filter rpt add dead", r) == FwdFilter::CMD_DONE);
-    CHECK(strcmp(r, "Err - filter [on|off|status|dead|top|clear]") == 0);
+    CHECK(strcmp(r, "Err - filter [on|off|status|dead|top|clear|sweepers on|off]") == 0);
 
     uint16_t t = 0;
     Packet p = req(0x80, 0xB1);
@@ -273,11 +273,11 @@ TEST(filter_commands, "UNIT-FILTER-007", "filter status, on, off, dead, top and 
     run(f, "filter top", r);
     CHECK(strcmp(r, "> b1>80 6/h dead 3e2fc4ff>af 2/h u3") == 0);
     run(f, "filter", r);
-    CHECK(strcmp(r, "> on, pairs 2/128, dead 1, refused req:3 anon:0, probes 0, timed out 0") == 0);
+    CHECK(strcmp(r, "> on, pairs 2/128, dead 1, refused req:3 anon:0, probes 0, timed out 0, sweepers on 0, refused 0") == 0);
 
-    // A long list stops at the reply size with '+'.
+    // A long list stops at the reply size with '+' (one requester per pair: no sweeper).
     for (int i = 0; i < 40; i++) {
-        Packet q = req((uint8_t)i, 0x55);
+        Packet q = req(0x55, (uint8_t)(0x60 + i));
         uint16_t v = 0;
         burst(f, q, v, 10, 15);
     }
@@ -319,4 +319,127 @@ TEST(filter_events, "UNIT-FILTER-008", "The event hook sees deaths, probes, answ
     f.hourly((uint16_t)(206 + FwdFilter::TIMEOUT_MIN));
     CHECK(g_events.find("timeout:") == 0);
     CHECK(f.numUsed() == 0);
+}
+
+/* One request each to `n` targets from `first`, `gap` minutes apart from `t`; returns how many were refused. */
+static int sweepTargets(FwdFilter& f, uint8_t src, uint8_t first, int n, uint16_t& t, uint16_t gap, bool sweep = true) {
+    int refused = 0;
+    for (int i = 0; i < n; i++, t += gap) {
+        Packet p = req((uint8_t)(first + i), src);
+        refused += f.onRequest(&p, t, true, SELF, sweep) ? 1 : 0;
+    }
+    return refused;
+}
+
+TEST(filter_sweeper, "UNIT-FILTER-009", "A requester unanswered by 8+ targets 16 times over 2 h is held to one request per hour") {
+    FwdFilter f;
+    uint16_t t = 0;
+    // 16 requests to 16 targets reach 150 min: the 17th, at 160, finds a sweeper.
+    CHECK(sweepTargets(f, 0xBF, 0x01, 16, t, 10) == 0);
+    CHECK(f.numSweepers(t) == 1);
+    CHECK(sweepTargets(f, 0xBF, 0x11, 4, t, 10) == 4);             // 160..190, last forward at 150
+    CHECK(f.lastSwept()); CHECK(f.refusedSweep() == 4);
+    CHECK(f.refusedReq() == 0 && f.numDead() == 0);                 // not the pair rule
+    t = 210;
+    CHECK(sweepTargets(f, 0xBF, 0x30, 1, t, 0) == 0);              // the hour's request
+    CHECK(sweepTargets(f, 0xBF, 0x31, 1, t, 10) == 1);
+    // Another requester is not held.
+    CHECK(sweepTargets(f, 0x22, 0x31, 1, t, 0) == 0);
+    // A message to the requester's byte from a node it never asked (another node
+    // with the same hash talking) leaves it a sweeper.
+    Packet chat = reply(PAYLOAD_TYPE_TXT_MSG, 0xBF, 0x38, ROUTE_TYPE_FLOOD);
+    f.noteReply(&chat, t);
+    CHECK(f.numSweepers(t) == 1);
+    CHECK(sweepTargets(f, 0xBF, 0x41, 1, t, 1) == 1);
+    // A reply from a target it asked clears it; it must sweep again to be held.
+    Packet r = reply(PAYLOAD_TYPE_RESPONSE, 0xBF, 0x05);
+    f.noteReply(&r, t);
+    CHECK(f.numSweepers(t) == 0);
+    CHECK(sweepTargets(f, 0xBF, 0x40, 1, t, 1) == 0);
+
+    // Too few targets is the pair rule's business, not a sweep.
+    FwdFilter g;
+    t = 0;
+    for (int i = 0; i < 30; i++, t += 10) {
+        Packet p = req((uint8_t)(0x80 + i % 3), 0xB1);
+        g.onRequest(&p, t, true, SELF);
+    }
+    CHECK(g.numSweepers(t) == 0); CHECK(g.refusedSweep() == 0);
+
+    // Off (switch or whole filter): tracked, nothing held by it.
+    for (int mode = 0; mode < 2; mode++) {
+        FwdFilter h;
+        t = 0;
+        int refused = 0;
+        for (int i = 0; i < 30; i++, t += 10) {
+            Packet p = req((uint8_t)(0x01 + i), 0xBF);
+            refused += h.onRequest(&p, t, mode == 1 ? false : true, SELF, mode == 0 ? false : true) ? 1 : 0;
+        }
+        CHECK(refused == 0); CHECK(h.numSweepers(t) == 1);
+    }
+}
+
+TEST(filter_sweeper_answered, "UNIT-FILTER-010", "A sweeper's answered targets pass; a held probe is not counted as one") {
+    FwdFilter f;
+    uint16_t t = 0;
+    Packet good = req(0x60, 0xBF);
+    f.onRequest(&good, t, true, SELF);
+    Packet r = reply(PAYLOAD_TYPE_RESPONSE, 0xBF, 0x60);
+    f.noteReply(&r, ++t);
+    t = 10;
+    sweepTargets(f, 0xBF, 0x01, 20, t, 10);                         // sweeper from 170
+    CHECK(f.numSweepers(t) == 1);
+    for (int i = 0; i < 5; i++, t++) CHECK(!f.onRequest(&good, t, true, SELF));
+    Packet other = req(0x61, 0xBF);
+    CHECK(f.onRequest(&other, t, true, SELF));
+    // A dead pair of the sweeper: its hourly probe is due, but the requester's hold wins.
+    FwdFilter g;
+    t = 0;
+    Packet dead = req(0x80, 0xBF);
+    burst(g, dead, t, 8, 15);                                       // 0..105, streak 8
+    sweepTargets(g, 0xBF, 0x01, 10, t, 5);                          // 120..165; held from 160, last forward 155
+    CHECK(g.numSweepers(t) == 1);
+    uint32_t held = g.refusedSweep();
+    uint16_t at = (uint16_t)(105 + FwdFilter::HOLD_MIN + 5);        // the pair's hold is over, the requester's is not
+    CHECK(g.onRequest(&dead, at, true, SELF));
+    CHECK(g.numDead() == 1 && g.probes() == 0 && g.refusedSweep() == held + 1 && g.refusedReq() == 0);
+}
+
+TEST(filter_sweeper_table, "UNIT-FILTER-011", "16 requesters: sweepers keep their slot; idle ones go after a day; clear and listing") {
+    FwdFilter f;
+    uint16_t t = 0;
+    sweepTargets(f, 0xBF, 0x01, 20, t, 10);
+    for (int i = 0; i < 40; i++) {                                  // one-off requesters
+        Packet p = req(0x01, (uint8_t)(0x10 + i));
+        f.onRequest(&p, t, true, SELF);
+    }
+    CHECK(f.numSweepers(t) == 1);
+    Packet a = anon(0x20, 0x5FAA2D0B);
+    for (int i = 0; i < 20; i++, t += 10) { a.payload[0] = (uint8_t)(0x20 + i); f.onRequest(&a, t, true, SELF); }
+    CHECK(f.numSweepers(t) == 2);
+    char r[161];
+    run(f, "filter dead", r, t);
+    CHECK(strncmp(r, "> bf>* u", 8) == 0 || strncmp(r, "> 5faa2d0b>* u", 14) == 0);
+    CHECK(strstr(r, "bf>* u") && strstr(r, "5faa2d0b>* u20 10m"));
+    run(f, "filter", r, t);
+    CHECK(strstr(r, ", sweepers on 2, refused ") != nullptr);
+    // Unheard for a day: forgotten at the hourly tick (bf last heard at 190, 5faa2d0b at 390).
+    uint16_t day = (uint16_t)(390 + FwdFilter::RQ_IDLE_MIN - 1);
+    f.hourly(day);
+    CHECK(f.numSweepers(day) == 1);
+    CHECK(strstr((run(f, "filter dead", r, day), r), "bf>*") == nullptr);
+    f.hourly((uint16_t)(day + 1));
+    CHECK(f.numSweepers((uint16_t)(day + 1)) == 0);
+    // filter clear forgets requesters too.
+    FwdFilter g;
+    t = 0;
+    sweepTargets(g, 0xBF, 0x01, 20, t, 10);
+    CHECK(run(g, "filter clear", r, t) == FwdFilter::CMD_CLEARED);
+    CHECK(g.numSweepers(t) == 0 && g.refusedSweep() == 0);
+    CHECK(sweepTargets(g, 0xBF, 0x40, 1, t, 1) == 0);
+    // The switch.
+    CHECK(run(g, "filter sweepers off", r) == FwdFilter::CMD_SWEEP_OFF);
+    CHECK(run(g, "filter  sweepers on ", r) == FwdFilter::CMD_SWEEP_ON);
+    r[0] = 0; g.command("filter status", r, 161, 0, true, false);
+    CHECK(strstr(r, ", sweepers off 0, refused 0") != nullptr);
 }

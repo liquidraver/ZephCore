@@ -80,9 +80,57 @@ FwdFilter::Slot* FwdFilter::allocate(uint16_t now)
 	return &_slots[victim];
 }
 
-bool FwdFilter::onRequest(const Packet* pkt, uint16_t now, bool enforce, uint8_t self_hash)
+/* The requester's entry, a free one, else the one with the shortest streak,
+ * then the longest unheard. */
+FwdFilter::Requester* FwdFilter::requesterFor(bool anon, const uint8_t* key, uint16_t now)
+{
+	for (int i = 0; i < RQ_SLOTS; i++) {
+		Requester& r = _rq[i];
+		if ((r.flags & F_USED) && ((r.flags & F_ANON) != 0) == anon && memcmp(r.key, key, sizeof(r.key)) == 0) {
+			return &r;
+		}
+	}
+	int victim = 0;
+	for (int i = 0; i < RQ_SLOTS; i++) {
+		const Requester& r = _rq[i];
+		const Requester& v = _rq[victim];
+		if (!(r.flags & F_USED)) {
+			victim = i;
+			break;
+		}
+		if (r.streak < v.streak || (r.streak == v.streak && age(now, r.t_use) > age(now, v.t_use))) victim = i;
+	}
+	Requester& r = _rq[victim];
+	memset(&r, 0, sizeof(r));
+	memcpy(r.key, key, sizeof(r.key));
+	r.flags = F_USED | (anon ? F_ANON : 0);
+	r.t_use = now;
+	r.t_fwd = (uint16_t)(now - HOLD_MIN);  /* never forwarded: the first hold is open */
+	return &r;
+}
+
+bool FwdFilter::sweeping(const Requester& r, uint16_t now)
+{
+	if (!(r.flags & F_USED) || r.streak < SWEEP_AFTER) return false;
+	if (!(r.flags & F_SPAN) && age(now, r.t_streak) < SPAN_MIN) return false;
+	int n = 0;
+	for (int i = 0; i < 4; i++) {
+		for (uint8_t b = r.targets[i]; b; b &= (uint8_t)(b - 1)) n++;
+	}
+	return n >= SWEEP_TARGETS;
+}
+
+int FwdFilter::numSweepers(uint16_t now) const
+{
+	int n = 0;
+	for (int i = 0; i < RQ_SLOTS; i++) n += sweeping(_rq[i], now) ? 1 : 0;
+	return n;
+}
+
+bool FwdFilter::onRequest(const Packet* pkt, uint16_t now, bool enforce, uint8_t self_hash, bool sweep)
 {
 	_last = -1;
+	_last_swept = false;
 	if (!pkt->isRouteFlood()) return false;
 	uint8_t type = pkt->getPayloadType();
 	bool anon;
@@ -110,6 +158,20 @@ bool FwdFilter::onRequest(const Packet* pkt, uint16_t now, bool enforce, uint8_t
 	if (s->rate < 255) s->rate++;
 	_dirty = true;
 
+	/* The sweeper rule judges the requester as it was before this request. */
+	Requester* r = requesterFor(anon, key, now);
+	bool swept = enforce && sweep && sweeping(*r, now) &&
+		     ((s->flags & (F_ANSWERED | F_DEAD)) != F_ANSWERED) && age(now, r->t_fwd) < HOLD_MIN;
+	if (r->streak == 0) {
+		r->t_streak = now;
+		r->flags &= ~F_SPAN;
+	} else if (age(now, r->t_streak) >= SPAN_MIN) {
+		r->flags |= F_SPAN;
+	}
+	if (r->streak < 255) r->streak++;
+	r->targets[(dst >> 3) & 3] |= (uint8_t)(1 << (dst & 7));
+	r->t_use = now;
+
 	bool span = (s->flags & F_SPAN) || (s->streak > 0 && age(now, s->t_streak) >= SPAN_MIN);
 	if (span) s->flags |= F_SPAN;  /* latched before the minute clock can wrap past it */
 	if (s->streak >= DEAD_AFTER && span) {
@@ -123,11 +185,17 @@ bool FwdFilter::onRequest(const Packet* pkt, uint16_t now, bool enforce, uint8_t
 			if (anon) _refused_anon++; else _refused_req++;
 			return true;
 		}
-		if (enforce) {
+		if (enforce && !swept) {
 			_probes++;
 			emit(EV_PROBE, *s, now);
 		}
 	}
+	if (swept) {
+		_refused_sweep++;
+		_last_swept = true;
+		return true;
+	}
+	r->t_fwd = now;
 	s->t_fwd = now;
 	if (s->streak == 0) {
 		s->t_streak = now;
@@ -155,9 +223,18 @@ void FwdFilter::noteReply(const Packet* pkt, uint16_t now)
 			emit(EV_ANSWER, s, now);
 		}
 		s.flags &= ~(F_DEAD | F_SPAN);
+		s.flags |= F_ANSWERED;
 		s.streak = 0;
 		s.t_use = now;
 		_dirty = true;
+	}
+	for (int i = 0; i < RQ_SLOTS; i++) {
+		Requester& r = _rq[i];
+		if (!(r.flags & F_USED) || r.key[0] != requester) continue;
+		if (!(r.targets[(target >> 3) & 3] & (uint8_t)(1 << (target & 7)))) continue;  /* not one it asked */
+		r.flags &= ~F_SPAN;
+		r.streak = 0;
+		memset(r.targets, 0, sizeof(r.targets));
 	}
 }
 
@@ -184,20 +261,31 @@ void FwdFilter::hourly(uint16_t now)
 			_dirty = true;
 		}
 	}
+	for (int i = 0; i < RQ_SLOTS; i++) {
+		Requester& r = _rq[i];
+		if (!(r.flags & F_USED)) continue;
+		if (age(now, r.t_use) >= RQ_IDLE_MIN) {
+			memset(&r, 0, sizeof(r));
+		} else if (r.streak > 0 && age(now, r.t_streak) >= SPAN_MIN) {
+			r.flags |= F_SPAN;
+		}
+	}
 	_last = -1;
 }
 
 void FwdFilter::clear()
 {
 	memset(_slots, 0, sizeof(_slots));
+	memset(_rq, 0, sizeof(_rq));
 	_last = -1;
+	_last_swept = false;
 	clearCounters();
 	_dirty = _urgent = false;
 }
 
 void FwdFilter::clearCounters()
 {
-	_refused_req = _refused_anon = _probes = _timed_out = 0;
+	_refused_req = _refused_anon = _probes = _timed_out = _refused_sweep = 0;
 }
 
 int FwdFilter::numUsed() const
@@ -331,12 +419,27 @@ static void fmtAge(char* out, size_t cap, uint16_t minutes)
 	}
 }
 
-/* Dead pairs, most refused first: "b1>80 r47 5m" (refused, last heard). */
+/* Sweepers, "bf>* u212 3m" (unanswered, last heard), then dead pairs, most
+ * refused first: "b1>80 r47 5m" (refused, last heard). */
 void FwdFilter::listDead(char* reply, size_t cap, uint16_t now) const
 {
 	bool shown[SLOTS] = {};
 	size_t len = (size_t)snprintf(reply, cap, ">");
 	int listed = 0;
+	for (int i = 0; i < RQ_SLOTS; i++) {
+		const Requester& r = _rq[i];
+		if (!sweeping(r, now)) continue;
+		char ago[8], item[32];
+		fmtAge(ago, sizeof(ago), age(now, r.t_use));
+		if (r.flags & F_ANON) {
+			snprintf(item, sizeof(item), "%02x%02x%02x%02x>* u%u %s", r.key[0], r.key[1], r.key[2], r.key[3],
+				 (unsigned)r.streak, ago);
+		} else {
+			snprintf(item, sizeof(item), "%02x>* u%u %s", r.key[0], (unsigned)r.streak, ago);
+		}
+		if (!appendItem(reply, cap, &len, item, ' ')) return;
+		listed++;
+	}
 	for (;;) {
 		int best = -1;
 		for (int i = 0; i < SLOTS; i++) {
@@ -387,7 +490,7 @@ void FwdFilter::listTop(char* reply, size_t cap) const
 	if (listed == 0) snprintf(reply, cap, "> (none)");
 }
 
-FwdFilter::Cmd FwdFilter::command(const char* line, char* reply, size_t cap, uint16_t now, bool enabled)
+FwdFilter::Cmd FwdFilter::command(const char* line, char* reply, size_t cap, uint16_t now, bool enabled, bool sweep)
 {
 	while (*line == ' ') line++;
 	if (strncmp(line, "filter", 6) != 0 || (line[6] != 0 && line[6] != ' ')) return CMD_NOT_OURS;
@@ -397,10 +500,20 @@ FwdFilter::Cmd FwdFilter::command(const char* line, char* reply, size_t cap, uin
 	while (n > 0 && arg[n - 1] == ' ') n--;
 
 	if (n == 0 || (n == 6 && strncmp(arg, "status", 6) == 0)) {
-		snprintf(reply, cap, "> %s, pairs %d/%d, dead %d, refused req:%u anon:%u, probes %u, timed out %u",
+		snprintf(reply, cap, "> %s, pairs %d/%d, dead %d, refused req:%u anon:%u, probes %u, timed out %u, "
+			 "sweepers %s %d, refused %u",
 			 enabled ? "on" : "off", numUsed(), SLOTS, numDead(), (unsigned)_refused_req,
-			 (unsigned)_refused_anon, (unsigned)_probes, (unsigned)_timed_out);
+			 (unsigned)_refused_anon, (unsigned)_probes, (unsigned)_timed_out, sweep ? "on" : "off",
+			 numSweepers(now), (unsigned)_refused_sweep);
 		return CMD_DONE;
+	}
+	if (n == 11 && strncmp(arg, "sweepers on", 11) == 0) {
+		snprintf(reply, cap, "OK - sweepers on");
+		return CMD_SWEEP_ON;
+	}
+	if (n == 12 && strncmp(arg, "sweepers off", 12) == 0) {
+		snprintf(reply, cap, "OK - sweepers off");
+		return CMD_SWEEP_OFF;
 	}
 	if (n == 2 && strncmp(arg, "on", 2) == 0) {
 		snprintf(reply, cap, "OK - filter on");
@@ -423,6 +536,6 @@ FwdFilter::Cmd FwdFilter::command(const char* line, char* reply, size_t cap, uin
 		snprintf(reply, cap, "OK");
 		return CMD_CLEARED;
 	}
-	snprintf(reply, cap, "Err - filter [on|off|status|dead|top|clear]");
+	snprintf(reply, cap, "Err - filter [on|off|status|dead|top|clear|sweepers on|off]");
 	return CMD_DONE;
 }

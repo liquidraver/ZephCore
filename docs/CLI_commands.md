@@ -185,16 +185,25 @@ destination hashes, a login's first 4 bytes of the sender key and the destinatio
 
 | Command | Description |
 |---------|-------------|
-| `filter` / `filter status` | `> on, pairs 43/128, dead 7, refused req:1000 anon:234, probes 56, timed out 3`: the switch, pairs tracked, dead pairs, requests and logins refused, requests of dead pairs forwarded (probes), pairs forgotten after 7 days unheard. Counters since boot, `clear stats` or `filter clear` |
-| `filter on` / `filter off` | Default **on**. Off only stops the refusals: the pairs are still tracked, and switched on again the filter acts on what it has learned. Saved in `prefs.json` |
-| `filter dead` | Dead pairs, most refused first: `> b1>80 r47 5m 3e2fc4ff>af r812 2h`: the pair (requester `>` target; a login shows 4 bytes of the sender key), its refused requests and the time since it was last heard |
+| `filter` / `filter status` | `> on, pairs 43/128, dead 7, refused req:1000 anon:234, probes 56, timed out 3, sweepers on 1, refused 87`: the switch, pairs tracked, dead pairs, requests and logins refused, requests of dead pairs forwarded (probes), pairs forgotten after 7 days unheard, then the sweeper switch, sweepers now and their requests refused. Counters since boot, `clear stats` or `filter clear` |
+| `filter on` / `filter off` | Default **on**. Off only stops the refusals (both rules): the pairs and requesters are still tracked, and switched on again the filter acts on what it has learned. Saved in `prefs.json` |
+| `filter sweepers on` / `filter sweepers off` | Default **on**. The sweeper rule alone: off, sweepers are still tracked and shown but only the dead-pair rule refuses. Saved in `prefs.json` |
+| `filter dead` | Sweepers first, then dead pairs, most refused first: `> bf>* u212 3m b1>80 r47 5m 3e2fc4ff>af r812 2h`. A sweeper is the requester `>*`, its requests since the last reply to it and the time since it was last heard; a pair is requester `>` target (a login shows 4 bytes of the sender key), its refused requests and the time since it was last heard |
 | `filter top` | Pairs by request rate, answered ones included: `> 22>67 40/h dead ec>bc 12/h 5f>80 2/h u5`. `dead`, or `u<n>`: n requests without a reply so far. The rate is an estimate that decays by half every hour; `128+/h` means at least that |
-| `filter clear` | Forgets every pair and zeroes the counters; the switch stays as it is |
+| `filter clear` | Forgets every pair and requester and zeroes the counters; the switches stay as they are |
+
+**Sweepers.** A requester that sweeps many targets, asking each only now and then, never builds a dead pair. The
+filter also follows each requester across all its targets: one with 16 requests to at least 8 different targets
+over at least 2 hours and no reply to it in that time is a sweeper. A sweeper gets one request forwarded per hour,
+whatever the target; requests to a target that has answered it still pass. A reply to it (a RESPONSE, PATH or TXT
+to its hash) from one of the targets it asked ends this at once; traffic to another node that shares its hash does
+not. 16 requesters are followed, in RAM only (not kept across a
+restart); one not heard for a day is forgotten, and a full table lets the one with the fewest unanswered requests go.
 
 A list that does not fit a remote reply ends in `+`. 128 pairs are tracked; when the table is full, a one-off pair
 makes room before a busy or dead one. A pair not heard for 7 days is forgotten. The table is kept in
 `/lfs/repeater/filter`, so a repeater that restarts (a solar node in winter) keeps what it learned; time switched
-off does not count. Packet-logging builds print a `DEAD` line for each refused request and `FLT` lines for every tracked request, every change of a pair and, hourly, the whole table.
+off does not count. Packet-logging builds print a `DEAD` line for each refused request and `FLT` lines for every tracked request (`verdict=sweep` when the sweeper rule refused it), every change of a pair and, hourly, the whole table.
 
 ---
 

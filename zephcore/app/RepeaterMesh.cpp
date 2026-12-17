@@ -639,7 +639,7 @@ bool RepeaterMesh::allowPacketForward(const mesh::Packet *packet) {
   }
   if (!roleAllowsForward(packet)) return false;
   if (packet->isRouteFlood()) {
-    bool refused = _filter.onRequest(packet, filterNow(), _prefs.fwd_filter, self_id.pub_key[0]);
+    bool refused = _filter.onRequest(packet, filterNow(), _prefs.fwd_filter, self_id.pub_key[0], _prefs.fwd_sweep);
     packetLogRequest(packet, refused);
     if (refused) return false;
   }
@@ -761,10 +761,12 @@ static void filter_log_event(FwdFilter::Event ev, const FwdFilter::Slot& s, uint
 void RepeaterMesh::filterLogTable() {
 #if IS_ENABLED(CONFIG_ZEPHCORE_PACKET_LOGGING)
   zc_console_line_start();
-  printk("FLT t=%u ev=sum on=%u pairs=%d dead=%d refused_req=%u refused_anon=%u probes=%u timed_out=%u\n",
+  printk("FLT t=%u ev=sum on=%u pairs=%d dead=%d refused_req=%u refused_anon=%u probes=%u timed_out=%u "
+         "sweep=%u sweepers=%d refused_sweep=%u\n",
          k_uptime_get_32(), (unsigned)_prefs.fwd_filter, _filter.numUsed(), _filter.numDead(),
          (unsigned)_filter.refusedReq(), (unsigned)_filter.refusedAnon(), (unsigned)_filter.probes(),
-         (unsigned)_filter.timedOut());
+         (unsigned)_filter.timedOut(), (unsigned)_prefs.fwd_sweep, _filter.numSweepers(filterNow()),
+         (unsigned)_filter.refusedSweep());
   _filter_dump_slot = 0;
   _filter_dump_at = futureMillis(0);
 #endif
@@ -804,7 +806,9 @@ void RepeaterMesh::packetLogRequest(const mesh::Packet* packet, bool refused) {
   char hex[MAX_HASH_SIZE * 2 + 1];
   packet->calculatePacketHash(hash);
   mesh::Utils::toHex(hex, hash, MAX_HASH_SIZE);
-  const char* verdict = refused ? "refuse" : ((s->flags & FwdFilter::F_DEAD) && _prefs.fwd_filter) ? "probe" : "fwd";
+  const char* verdict = _filter.lastSwept() ? "sweep"
+                        : refused ? "refuse"
+                        : ((s->flags & FwdFilter::F_DEAD) && _prefs.fwd_filter) ? "probe" : "fwd";
   zc_console_line_start();
   printk("FLT t=%u ev=req hash=%s pair=%s type=%d hops=%u verdict=%s on=%u dead=%d streak=%u rate=%u\n",
          k_uptime_get_32(), hex, pair, packet->getPayloadType(), (unsigned)packet->getPathHashCount(), verdict,
@@ -1628,11 +1632,17 @@ void RepeaterMesh::handleCommand(uint32_t sender_timestamp, char* command, char*
   // table is kept and grows whether it is on or off.
   {
     FwdFilter::Cmd res = _filter.command(command, reply, CLI_REMOTE_REPLY_SIZE - hdr_used, filterNow(),
-                                         _prefs.fwd_filter);
+                                         _prefs.fwd_filter, _prefs.fwd_sweep);
     if (res == FwdFilter::CMD_ON || res == FwdFilter::CMD_OFF) {
       uint8_t on = res == FwdFilter::CMD_ON ? 1 : 0;
       if (_prefs.fwd_filter != on) {
         _prefs.fwd_filter = on;
+        savePrefs();
+      }
+    } else if (res == FwdFilter::CMD_SWEEP_ON || res == FwdFilter::CMD_SWEEP_OFF) {
+      uint8_t on = res == FwdFilter::CMD_SWEEP_ON ? 1 : 0;
+      if (_prefs.fwd_sweep != on) {
+        _prefs.fwd_sweep = on;
         savePrefs();
       }
     } else if (res == FwdFilter::CMD_CLEARED) {
