@@ -426,6 +426,20 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 #else
 		strcpy(reply, "Err: no DFU bootloader on this chip - flash over SWD");
 #endif
+	} else if (strcmp(command, "start gdfu.proxy") == 0) {
+		/* GDFU Companion Bootloader only: its 0xA8 entry is the proxy. */
+		switch (static_cast<mesh::ZephyrBoard *>(_board)->gdfuBootloader()) {
+		case mesh::ZephyrBoard::GDFU_BL_PROXY:
+			strcpy(reply, "OK - rebooting to GDFU proxy");
+			scheduleReboot(REBOOT_OTA);
+			break;
+		case mesh::ZephyrBoard::GDFU_BL_TARGET:
+			strcpy(reply, "Err: GDFU target bootloader - use start ota");
+			break;
+		default:
+			strcpy(reply, "Err: no GDFU Companion Bootloader");
+			break;
+		}
 	} else if (memcmp(command, "start ota", 9) == 0) {
 #if IS_ENABLED(CONFIG_ZEPHCORE_WIFI_OTA)
 		/* ESP32: Start WiFi AP + HTTP OTA server (no reboot) */

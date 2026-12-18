@@ -24,6 +24,7 @@ __attribute__((weak)) void mesh_set_leds_disabled(bool disabled) { ARG_UNUSED(di
 __attribute__((weak)) void mesh_reboot_to_ota_dfu(void) {}
 __attribute__((weak)) void mesh_ble_ota_open(void) {}
 __attribute__((weak)) uint32_t mesh_ble_ota_remaining_s(void) { return 0; }
+__attribute__((weak)) bool mesh_ota_is_gdfu_proxy(void) { return false; }
 /* Repeater builds persist orientation through RepeaterDataStore in
  * main_repeater.cpp's CLI path, not through the companion action queue. */
 __attribute__((weak)) void mesh_save_display_rotate(bool rotated) { ARG_UNUSED(rotated); }

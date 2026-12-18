@@ -84,7 +84,8 @@ int SystemScreen::render(JoystickDisplay &display)
 		bool dfu_pending = (_dfu_confirm_time != 0 &&
 							(now - _dfu_confirm_time) <= DFU_CONFIRM_WINDOW_MS);
 		snprintf(dfu_label, sizeof(dfu_label), "%s%s",
-			 IS_ENABLED(CONFIG_ZEPHCORE_BLE_OTA) ? "BLE OTA" : "BLE DFU",
+			 IS_ENABLED(CONFIG_ZEPHCORE_BLE_OTA) ? "BLE OTA" :
+			 mesh_ota_is_gdfu_proxy() ? "GDFU proxy" : "BLE DFU",
 			 mesh_ble_ota_remaining_s() > 0 ? " (open)" : dfu_pending ? " (confirm)" : "");
 		const char *items[SYSDEV_COUNT];
 		items[SYSDEV_BUZZER] = buz_label;

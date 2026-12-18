@@ -63,6 +63,8 @@ void mesh_set_offgrid_mode(bool enable);
 bool mesh_offgrid_available(void);
 void mesh_set_leds_disabled(bool disabled);
 void mesh_reboot_to_ota_dfu(void);
+/* True when mesh_reboot_to_ota_dfu() opens the GDFU proxy (Companion Bootloader). */
+bool mesh_ota_is_gdfu_proxy(void);
 /* BLE OTA window (CONFIG_ZEPHCORE_BLE_OTA, ESP32 companions). Opening is
  * deferred to the mesh thread like every other button action that touches
  * the Bluetooth host, so this posts the request and returns immediately --

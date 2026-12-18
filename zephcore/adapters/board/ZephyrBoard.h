@@ -31,6 +31,10 @@ public:
 	void rebootToBootloader();        /* Reboot into UF2 mass storage bootloader */
 	bool getBootloaderVersion(char *version, size_t max_len) override;
 	bool startOTAUpdate(const char *id, char reply[]) override;  /* Reboot into BLE OTA DFU */
+	/* GDFU bootloader in the bootloader partition: none, a radio DFU target, or the
+	 * Companion Bootloader whose 0xA8 entry is the GDFU proxy. */
+	enum GdfuBootloader { GDFU_BL_NONE, GDFU_BL_TARGET, GDFU_BL_PROXY };
+	GdfuBootloader gdfuBootloader();
 	void clearBootloaderMagic();      /* Clear stale GPREGRET values at startup */
 	uint8_t getStartupReason() const override;
 	bool isExternalPowered() override;  /* nRF52: VBUS present (USB/charger); else false */

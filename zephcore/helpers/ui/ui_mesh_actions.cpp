@@ -229,6 +229,11 @@ extern "C" void mesh_ble_ota_open(void)
 	k_event_post(s_mesh_events, s_mesh_event_ui_action);
 }
 
+extern "C" bool mesh_ota_is_gdfu_proxy(void)
+{
+	return s_board->gdfuBootloader() == mesh::ZephyrBoard::GDFU_BL_PROXY;
+}
+
 extern "C" uint32_t mesh_ble_ota_remaining_s(void)
 {
 #if IS_ENABLED(CONFIG_ZEPHCORE_BLE_OTA)
