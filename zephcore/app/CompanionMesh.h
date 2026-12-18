@@ -322,7 +322,7 @@ private:
 	struct AckEntry {
 		uint32_t expected_ack;
 		uint32_t sent_time;
-		int contact_idx;
+		uint8_t peer_key[RouteHold::KEY_LEN];  /* contact slots move while an ACK is pending */
 		bool active;
 		bool direct;      /* sent over the contact's stored route */
 		bool missed;      /* its wait ran out, counted against that route */
@@ -555,9 +555,8 @@ private:
 	/* Chunks `text` into v-contact messages on the offline queue. */
 	void vcontactQueueText(const char *text);
 
-	void addPendingAck(uint32_t expected, int contact_idx, const ContactInfo *direct_to = nullptr,
-			   uint32_t wait_ms = 0);
-	int findAndRemoveAck(uint32_t ack, AckEntry *out = nullptr);
+	void addPendingAck(uint32_t expected, const ContactInfo &peer, bool direct, uint32_t wait_ms);
+	bool findAndRemoveAck(uint32_t ack, AckEntry &out);
 	void countMissedAcks();
 
 	uint8_t _pending_channel_idx[MAX_GROUP_CHANNELS];
