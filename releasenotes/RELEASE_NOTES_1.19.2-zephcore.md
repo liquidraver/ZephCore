@@ -42,3 +42,8 @@ hour, whatever the target.
   **`filter`** shows how many there are and how many of their requests were held back. `filter clear` forgets them
   with the pairs.
 - A repeater follows 16 requesters, in memory only: after a restart it finds a sweeper again within about 2 hours.
+
+## USB console of ESP32 boards
+
+On boards whose console is the ESP32's own USB port, anything sent while the board was starting left the console deaf:
+no command was answered again, not even after a reset. It now answers what arrived during the start.

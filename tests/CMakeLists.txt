@@ -8,8 +8,9 @@ set(SX126X_PATCH "${PRODUCTION}/patches/zephyr/0003-lora-sx126x-native.patch")
 set(LORA_RADIO_ZC "${PRODUCTION}/patches/zephyr-new/drivers/lora/native/common/lora_radio_zc.c")
 set(SX126X_ZC "${PRODUCTION}/patches/zephyr-new/drivers/lora/native/sx126x/sx126x_zc.c")
 set(LBM_PATCH "${PRODUCTION}/patches/zephyr/0022-lora-lbm-rx-header-crc.patch")
+set(SERIAL_ESP32_USB_PATCH "${PRODUCTION}/patches/zephyr/0023-serial-esp32-usb-rx-enable-waiting-data.patch")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${SX126X_PATCH}" "${LORA_RADIO_ZC}" "${SX126X_ZC}" "${LBM_PATCH}"
+  "${SX126X_PATCH}" "${LORA_RADIO_ZC}" "${SX126X_ZC}" "${LBM_PATCH}" "${SERIAL_ESP32_USB_PATCH}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_sx126x_helpers.py")
 execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_sx126x_helpers.py"
@@ -17,6 +18,7 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${LORA_RADIO_ZC}" "${CMAKE_CURRENT_BINARY_DIR}/lora_radio_zc.inc"
   "${SX126X_ZC}" "${CMAKE_CURRENT_BINARY_DIR}/sx126x_zc.inc"
   "${LBM_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/lbm_crc.inc"
+  "${SERIAL_ESP32_USB_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/serial_esp32_usb.inc"
   COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
@@ -44,6 +46,7 @@ add_executable(zephcore_unit
   unit/sx126x_rx_gate_tests.cpp
   unit/sx126x_zc_tests.cpp
   unit/lbm_crc_tests.cpp
+  unit/serial_esp32_usb_tests.cpp
   unit/lora_timing_tests.cpp
   unit/prefs_codec_tests.cpp
   unit/prefs_json_tests.cpp
