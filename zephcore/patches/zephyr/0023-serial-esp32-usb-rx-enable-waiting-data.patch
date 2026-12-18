@@ -1,0 +1,40 @@
+Subject: [PATCH] serial: esp32_usb: serve data that waits when RX is enabled
+
+The receive interrupt is raised once per packet from the host. If a packet
+arrives before uart_irq_rx_enable(), or while RX is disabled, enabling it
+clears that interrupt and leaves the packet in the FIFO. The peripheral then
+refuses further packets, so no interrupt ever comes and the console input is
+dead. A chip reset over RTS does not empty the FIFO.
+
+Enabling RX now calls the application's callback when data is waiting, as
+enabling TX already does.
+
+Sole owner of drivers/serial/serial_esp32_usb.c.
+
+diff --git a/drivers/serial/serial_esp32_usb.c b/drivers/serial/serial_esp32_usb.c
+index f357200..199fe65 100644
+--- a/drivers/serial/serial_esp32_usb.c
++++ b/drivers/serial/serial_esp32_usb.c
+@@ -184,12 +184,21 @@ static int serial_esp32_usb_irq_tx_ready(const struct device *dev)
+ }
+ 
+ static void serial_esp32_usb_irq_rx_enable(const struct device *dev)
+ {
+-	ARG_UNUSED(dev);
++	struct serial_esp32_usb_data *data = dev->data;
+ 
+ 	usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
+ 	usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
++
++	/* Data that arrived before this raises no further interrupt, and the
++	 * host cannot send more until it is read.
++	 */
++	if (data->irq_cb != NULL && usb_serial_jtag_ll_rxfifo_data_available()) {
++		unsigned int key = irq_lock();
++		data->irq_cb(dev, data->irq_cb_data);
++		irq_unlock(key);
++	}
+ }
+ 
+ static void serial_esp32_usb_irq_rx_disable(const struct device *dev)
+ {
