@@ -1293,6 +1293,7 @@ Applied automatically at CMake configure time; a failed patch aborts the configu
 | 0020-sensor-ina219-suspend-power-down | LOW | INA219 PM suspend writes power-down mode (6 uA typ) instead of ADC-off (0.7 mA typ) |
 | 0021-lora-radio-hooks | **HIGH** | Hooks in upstream's shared LoRa operation handling (`lora_radio.c`) for the SX126x, LR11xx and LR20xx, and the build of `lora_radio_zc.c`: exported op primitives, CAD interrupts to the radio, microsecond duty-cycle periods, the early RX re-arm extended to duty cycles and failed receptions, failed receptions delivered, async RX that survives a timeout (ADR 0016) |
 | 0022-lora-lbm-rx-header-crc | LOW | LoRa Basics Modem async RX drops a frame whose received header has the CRC flag off while CRC is configured on (§5.2.3) |
+| 0023-serial-esp32-usb-rx-enable-waiting-data | LOW | ESP32 USB Serial/JTAG console: enabling RX serves a packet that arrived before. Without it, input sent while the board starts leaves the console deaf, also after a reset |
 
 **One patch per file.** No upstream file is touched by more than one patch, so
 apply order is irrelevant and no patch can be anchored inside another's added
