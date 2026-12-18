@@ -208,6 +208,7 @@ extern "C" void zephcore_persist_before_off(void)
  * every frame; a command from any of them is served. */
 static MultiSerialInterface interface_manager;
 static CompanionSerial companion_serial(interface_manager);
+static BaseSerialInterface *contact_dump_client;  /* who asked for the running dump */
 #if IS_ENABLED(CONFIG_BT)
 static ZephyrBLEInterface ble_interface;
 #endif
@@ -345,10 +346,15 @@ static void process_companion_rx(void)
 #ifdef ZEPHCORE_LORA
 		/* A contact dump survives commands in between (the app talks to us
 		 * mid-sync); only CMD_APP_START or a disconnect ends it. */
+		bool was_dumping = companion_mesh_ptr->isContactIterActive();
+
 		if (!companion_mesh_ptr->handleCmdFrame(buf, len)) {
 			LOG_DBG("rx_process: unknown cmd 0x%02x len=%u", buf[0], (unsigned)len);
 			uint8_t err_rsp[] = { 0x01, 0x01 };  /* PACKET_ERROR, ERR_UNSUPPORTED */
 			companion_serial.writeFrame(err_rsp, sizeof(err_rsp));
+		}
+		if (!was_dumping && companion_mesh_ptr->isContactIterActive()) {
+			contact_dump_client = companion_serial.source();
 		}
 #endif
 	}
@@ -370,11 +376,14 @@ static void run_contact_iteration(void)
 	if (!companion_mesh_ptr) {
 		return;
 	}
+	/* The dump follows the client that asked, not the last command's */
+	companion_serial.answer(contact_dump_client);
 	while (companion_serial.isConnected() && !companion_serial.isWriteBusy()) {
 		if (!companion_mesh_ptr->continueContactIteration()) {
 			break;  /* iteration complete */
 		}
 	}
+	companion_serial.answerSource();
 #endif
 }
 
