@@ -85,3 +85,13 @@ TEST(acl_setperm_clears_shared, "UNIT-ACL-005", "setperm on a shared-password lo
     CHECK(acl.applyPermissions(self, key(1).pub_key, PUB_KEY_SIZE, PERM_ACL_READ_WRITE));
     CHECK(!c->shared_login && c->permissions == PERM_ACL_READ_WRITE);
 }
+
+TEST(acl_revoke_shared_role, "UNIT-ACL-006", "Revoking a shared role drops those logins to guest and leaves saved entries alone") {
+    ClientACL acl;
+    ClientInfo *shared = acl.putClient(key(1), PERM_ACL_READ_ONLY, true);
+    ClientInfo *saved = acl.putClient(key(2), PERM_ACL_READ_ONLY);
+    acl.revokeSharedLogins(PERM_ACL_READ_ONLY);
+    CHECK(shared->permissions == PERM_ACL_GUEST && shared->shared_login);
+    CHECK(saved->permissions == PERM_ACL_READ_ONLY);
+    CHECK(acl.getNumClients() == 2);
+}
