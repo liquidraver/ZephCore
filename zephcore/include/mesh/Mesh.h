@@ -62,6 +62,7 @@ protected:
   DispatcherAction onRecvPacket(Packet* pkt) override;
 
   virtual uint32_t getCADFailRetryDelay() const override;
+  uint32_t getLbtWindowMs() const override;  // ZEPHCORE: frozen backoff cap
 
   /**
    * \brief  Decide what to do with received packet, ie. discard, forward, or hold

@@ -82,7 +82,7 @@ LoRaRadio::LoRaRadio(const struct device *lora_dev, MainBoard &board)
 	  _tx_done_cb(nullptr), _tx_done_cb_user_data(nullptr),
 	  _tx_thread_running(false), _tx_len(0),
 	  _packets_recv(0), _packets_sent(0), _packets_recv_errors(0),
-	  _rx_end_seq(0), _rx_end_ms(0), _rx_end_log{}, _rx_end_log_head(0), _rx_end_log_tail(0)
+	  _rx_end_seq(0), _rx_end_ms(0), _rx_last(0), _rx_end_log{}, _rx_end_log_head(0), _rx_end_log_tail(0)
 {
 	k_poll_signal_init(&_tx_signal);
 	k_sem_init(&_tx_start_sem, 0, 1);
@@ -714,6 +714,7 @@ void LoRaRadio::noteRxEnd(uint16_t len, int16_t rssi, int8_t snr)
 	uint32_t now = k_uptime_get_32();
 
 	/* Time before sequence: a reader that sees the new sequence sees its time. */
+	atomic_set(&_rx_last, (atomic_val_t)((now << 8) | (len > 0xFF ? 0U : len)));
 	atomic_set(&_rx_end_ms, (atomic_val_t)(now ? now : 1U));
 	atomic_inc(&_rx_end_seq);
 	if (!IS_ENABLED(CONFIG_ZEPHCORE_LBT_LOGGING)) {
@@ -727,6 +728,23 @@ void LoRaRadio::noteRxEnd(uint16_t len, int16_t rssi, int8_t snr)
 	}
 	_rx_end_log[head] = { now, len, rssi, snr };
 	atomic_set(&_rx_end_log_head, next);
+}
+
+/* Mesh thread: the end recovered from its low 24 bits (unambiguous for 4.6 h),
+ * less the packet's airtime. 0 for an error or nothing received. */
+uint32_t LoRaRadio::getLastRxStartMillis()
+{
+	uint32_t v = (uint32_t)atomic_get(&_rx_last);
+	uint32_t len = v & 0xFFU;
+
+	if (len == 0U) {
+		return 0;
+	}
+	uint32_t now = k_uptime_get_32();
+	uint32_t end = now - ((now - (v >> 8)) & 0xFFFFFFU);
+	uint32_t start = end - getEstAirtimeFor((int)len);
+
+	return start ? start : 1U;
 }
 
 extern "C" void zc_console_line_start(void);

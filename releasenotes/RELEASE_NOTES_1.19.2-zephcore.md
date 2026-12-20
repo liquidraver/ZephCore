@@ -15,6 +15,13 @@ responses (0.3 s), CLI replies to a remote admin (0.6 s, 1 s on a sensor) and th
 (0.5 s) are queued at once; listen-before-talk and the transmit queue decide when each goes on air, as for any other
 packet. A CLI reply still goes out after its ACK. This applies to companions, repeaters, room servers and sensors.
 
+## Repeaters waiting in a crowd keep their place
+
+When a repeater waits for a quiet moment to forward and another node starts sending first, it no longer starts its
+wait over from scratch. It keeps the part it had left and continues once the channel is free again, so a repeater
+that has already waited through several packets goes before nodes that have just started waiting. In busy areas
+this shortens typical forwarding delays. It still never transmits over a packet it can hear.
+
 ## GDFU proxy from the running firmware
 
 On an nRF52 board with the GDFU Companion Bootloader, `start gdfu.proxy` reboots into its GDFU proxy, so the board can update other nodes over the radio from the GDFU app without a button press. The proxy returns to ZephCore on its own. On the Wio Tracker L1 the System > Device item reads "GDFU proxy" and does the same. Other bootloaders refuse the command and nothing reboots.

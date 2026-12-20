@@ -160,6 +160,7 @@ public:
 	int formatLastTxAttempt(char *buf, int cap) override;
 	uint32_t getRxEndSeq() override { return (uint32_t)atomic_get(&_rx_end_seq); }
 	uint32_t getLastRxEndMillis() override { return (uint32_t)atomic_get(&_rx_end_ms); }
+	uint32_t getLastRxStartMillis() override;
 
 private:
 	/* ── The radio family (LoRaRadioOps.h): the Zephyr LoRa API plus the
@@ -437,6 +438,10 @@ private:
 	/* Receptions ended (packet or error), for the dispatcher's wait. */
 	atomic_t _rx_end_seq;
 	atomic_t _rx_end_ms;   /* k_uptime_get_32() of the last end, 0 = none */
+	/* The last reception in one word, so a reader never pairs one packet's end
+	 * with another's length: end time (low 24 bits of uptime ms) << 8 | length,
+	 * length 0 for a CRC/header error. */
+	atomic_t _rx_last;
 	/* CONFIG_ZEPHCORE_LBT_LOGGING: reception ends with their uptime, written
 	 * by the RX callback, printed by the mesh thread (SPSC, drop when full). */
 	struct RxEndEvt { uint32_t t; uint16_t len; int16_t rssi; int8_t snr; };

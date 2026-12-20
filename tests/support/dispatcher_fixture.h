@@ -64,12 +64,16 @@ struct Radio : mesh::Radio {
     uint32_t msUntilNextMaintenance() override { return maintenance; }
     uint32_t getRxEndSeq() override { return rx_end_seq; }
     uint32_t getLastRxEndMillis() override { return rx_end_ms; }
+    uint32_t rx_start_ms = 0;  // 0 = start unknown (an error, or none)
+    uint32_t getLastRxStartMillis() override { return rx_start_ms; }
 };
 struct Dispatcher : mesh::Dispatcher {
     uint8_t duty = 0;
     uint32_t window = 1000;
     uint32_t ceiling = 0;
     uint32_t getLbtCeilingMs() const override { return ceiling; }
+    uint32_t lbt_window = 0;  // 0 = no cap on a frozen remainder
+    uint32_t getLbtWindowMs() const override { return lbt_window; }
     std::string lbtStats() { char b[128]; formatLbtStatus(b, sizeof(b)); return b; }
     mesh::DispatcherAction action = ACTION_RELEASE;
     std::vector<mesh::Packet> received;

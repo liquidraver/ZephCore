@@ -417,3 +417,74 @@ TEST(dispatch_peer_hold, "UNIT-DISPATCH-029", "A hold for another radio defers T
     CHECK(radio.attempts == 1);
     radio.completion = true; d.loop(); CHECK(pool.getFreeCount() == 32);
 }
+TEST(dispatch_freeze_resume, "UNIT-DISPATCH-030", "A busy channel freezes the backoff: the retry resumes the unspent part, not a fresh draw") {
+    Fixture f; f.begin(); f.radio.rx_end_ms = 100;                     // the count runs from 100
+    f.dispatcher.sendPacket(f.packet(), 0, 300);                       // due 400
+    f.radio.receiving = true; f.clock.now = 400; f.dispatcher.loop();  // stopped at 400
+    CHECK(f.radio.attempts == 0);
+    f.radio.receiving = false; f.radio.rx_end_seq = 1;
+    f.radio.rx_start_ms = 350; f.radio.rx_end_ms = 480;                // began 50 ms before the stop
+    f.clock.now = 480; f.dispatcher.loop();
+    CHECK(f.radio.attempts == 0 && f.dispatcher.wakes.back() == 51);  // 50 left, from the end
+    f.clock.now = 529; f.dispatcher.loop(); CHECK(f.radio.attempts == 0);
+    f.clock.now = 530; f.dispatcher.loop(); CHECK(f.radio.attempts == 1);
+    f.complete();
+}
+TEST(dispatch_freeze_bounds, "UNIT-DISPATCH-031", "A frozen remainder is whole slots, capped by the window, and unknown starts draw afresh") {
+    auto run = [](uint32_t start, uint32_t window, uint32_t count_end) {
+        Fixture f; f.begin(); f.dispatcher.lbt_window = window; f.radio.rx_end_ms = count_end;
+        f.dispatcher.sendPacket(f.packet(), 0, 300);
+        f.radio.receiving = true; f.clock.now = 400; f.dispatcher.loop();
+        f.radio.receiving = false; f.radio.rx_end_seq = 1;
+        f.radio.rx_start_ms = start; f.radio.rx_end_ms = 480;
+        f.clock.now = 480; f.dispatcher.loop();
+        return f.dispatcher.wakes.back() - 1;                          // ms to the retry
+    };
+    CHECK(run(50, 0, 100) == 300);    // began before the count: none of it was spent
+    CHECK(run(50, 200, 100) == 200);  // capped by the window
+    CHECK(run(355, 0, 100) == 50);    // 45 ms rounds up to whole 10 ms slots
+    CHECK(run(400, 0, 100) == 10);    // stopped right at the start: one slot
+    CHECK(run(0, 0, 100) == 100);     // undecoded reception: fresh draw
+    CHECK(run(450, 0, 100) == 100);   // began after the stop: not what stopped it
+    CHECK(run(350, 0, 0) == 100);     // count start unknown: fresh draw
+}
+TEST(dispatch_freeze_refusal, "UNIT-DISPATCH-032", "An LBT refusal freezes the count like a hold, and a transmit clears it") {
+    Fixture f; f.begin(); f.radio.rx_end_ms = 100; f.radio.accept = false;
+    f.dispatcher.sendPacket(f.packet(), 0, 300);
+    f.clock.now = 400; f.dispatcher.loop(); CHECK(f.radio.attempts == 1);  // CAD busy
+    f.radio.accept = true; f.radio.rx_end_seq = 1;
+    f.radio.rx_start_ms = 380; f.radio.rx_end_ms = 600;
+    f.clock.now = 600; f.dispatcher.loop(); CHECK(f.dispatcher.wakes.back() == 21);
+    f.clock.now = 620; f.dispatcher.loop(); CHECK(f.radio.attempts == 2);
+    f.complete();
+    // Nothing frozen now: the next deferral's reception end draws afresh.
+    f.radio.receiving = true; f.dispatcher.sendPacket(f.packet(), 0);
+    f.clock.now = 700; f.dispatcher.loop();
+    f.radio.receiving = false; f.radio.rx_end_seq = 2; f.radio.rx_start_ms = 0; f.radio.rx_end_ms = 750;
+    f.clock.now = 750; f.dispatcher.loop(); CHECK(f.dispatcher.wakes.back() == 101);
+}
+TEST(dispatch_freeze_first_stop, "UNIT-DISPATCH-034", "Repeated holds inside one reception keep the first stop, not the last") {
+    Fixture f; f.begin(); f.radio.rx_end_ms = 100;
+    f.dispatcher.sendPacket(f.packet(), 0, 300);                       // due 400
+    f.radio.receiving = true; f.clock.now = 400; f.dispatcher.loop();  // stop at 400, fallback 500
+    f.clock.now = 500; f.dispatcher.loop();                            // fallback ends mid-reception
+    f.clock.now = 600; f.dispatcher.loop();
+    CHECK(f.radio.attempts == 0);
+    f.radio.receiving = false; f.radio.rx_end_seq = 1;
+    f.radio.rx_start_ms = 350; f.radio.rx_end_ms = 650;
+    f.clock.now = 650; f.dispatcher.loop();
+    CHECK(f.dispatcher.wakes.back() == 51);                            // 400 - 350, not 600 - 350
+}
+TEST(dispatch_freeze_late_wake, "UNIT-DISPATCH-035", "A remainder never outgrows the hold it came from, even after a late wake") {
+    Fixture f; f.begin(); f.radio.rx_end_ms = 100;
+    f.dispatcher.sendPacket(f.packet(), 0, 300);
+    f.radio.receiving = true; f.clock.now = 400; f.dispatcher.loop();
+    f.radio.receiving = false; f.radio.rx_end_seq = 1;
+    f.radio.rx_start_ms = 350; f.radio.rx_end_ms = 480;
+    f.clock.now = 480; f.dispatcher.loop();                            // hold 50, due 530
+    f.radio.receiving = true; f.clock.now = 545; f.dispatcher.loop();  // noticed 15 ms late
+    f.radio.receiving = false; f.radio.rx_end_seq = 2;
+    f.radio.rx_start_ms = 470; f.radio.rx_end_ms = 800;                // start estimate before the count
+    f.clock.now = 800; f.dispatcher.loop();
+    CHECK(f.dispatcher.wakes.back() == 51);                            // 530 - 480, not 545 - 480
+}

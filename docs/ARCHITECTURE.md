@@ -267,12 +267,15 @@ loop():
      - Busy: if `isReceiving()` is true or the radio is not ready, or the
             driver's LBT refuses, wait for the reception to end
             (`Radio::getRxEndSeq()` moves on every packet or RX error), then
-            a random backoff from that moment (`getLastRxEndMillis()`, the
+            a backoff from that moment (`getLastRxEndMillis()`, the
             stamp taken in the RX callback; `mesh/LbtBackoff.h`: whole slots
-            of one LBT CAD + turnaround, fixed window of 10 slots, 120 ms at
-            SF7/62.5; it does not widen with refusals). The
-            backoff drawn at the hold is the fallback when no reception
-            ends. Nothing transmits before the retry time. After 10 s (or 3
+            of one LBT CAD + turnaround, window sized by the contention
+            estimate, see below; it does not widen with refusals). The
+            backoff is the part of the interrupted count still unspent when
+            the reception that stopped it began (frozen backoff,
+            `Radio::getLastRxStartMillis()`), or a fresh draw when that start
+            is unknown (an RX error). The backoff drawn at the hold is the
+            fallback when no reception ends. Nothing transmits before the retry time. After 10 s (or 3
             max-length packets) of `isReceiving()` with no reception ending,
             call `_radio->recoverRxState()` (cancel + restart, clears IRQ +
             latch + grace timestamp) and try the transmit, which still has to
@@ -306,9 +309,11 @@ Replaces Arduino MeshCore's static `txdelay`/`rxdelay` (ADR 0007). Every forward
 
 `lbtBackoffSlots(est)` (`include/mesh/LbtBackoff.h`): `2·est + 2` slots, clamped to 10..64, and 10 before warmup. A slot is about one CAD plus the RX→TX turnaround (`getLbtSlotMs()`, 12 ms at SF7/62.5 kHz). `Mesh::getCADFailRetryDelay()` draws a whole number of slots in the window (devdocs LLD 02 §18-§21).
 
+**Frozen backoff.** A busy verdict (RX hold, final gate, LBT refusal) stops the count rather than discarding it: at the next reception end the node waits only the part of its count that was still to run when that reception began, in whole slots, at least one, at most the window (`Dispatcher::frozenRetry()`, `Mesh::getLbtWindowMs()`). The remainder only shrinks, so a node that loses several gaps in a burst goes early in a later one instead of drawing the whole window again. A reception whose length is unknown (RX error) or that began after the stop gets a fresh draw. Always on ([ADR 0019](adr/0019-frozen-lbt-backoff.md)).
+
 **Forwards**
 
-Flood and direct forwards (repeater, room server, companion off-grid repeat) wait `Mesh::computeForwardDelay()`: one slot draw less the time since the reception ended (`Dispatcher::msSinceRxEnd()`), at least 1 ms. Then CAD: clear → transmit; busy → wait for that reception to end and draw again from its end (ADR 0006). A repeater's discover response is the exception: it waits upstream's `4 × rand(0, 2.5 airtimes)`, since every repeater in range answers the same request.
+Flood and direct forwards (repeater, room server, companion off-grid repeat) wait `Mesh::computeForwardDelay()`: one slot draw less the time since the reception ended (`Dispatcher::msSinceRxEnd()`), at least 1 ms. Then CAD: clear → transmit; busy → wait for that reception to end and resume the frozen count from its end (ADR 0006). A repeater's discover response is the exception: it waits upstream's `4 × rand(0, 2.5 airtimes)`, since every repeater in range answers the same request.
 
 **Initial-Flood Jitter (companion-only)**
 

@@ -37,6 +37,13 @@ uint32_t Mesh::computeForwardDelay() {
   return d > lag ? d - lag : 1;
 }
 
+// ZEPHCORE: the slot window in ms, which caps a frozen backoff remainder (LLD 02 §35).
+uint32_t Mesh::getLbtWindowMs() const {
+  uint32_t slot = _radio->getLbtSlotMs();
+  if (slot == 0) slot = LBT_BACKOFF_SLOT_FALLBACK_MS;
+  return slot * lbtWindowSlots();
+}
+
 uint32_t Mesh::lbtWindowSlots() const {
   return lbtBackoffSlots(_contention.isWarmedUp() ? _contention.getContentionEstimate() : -1.0f);
 }
