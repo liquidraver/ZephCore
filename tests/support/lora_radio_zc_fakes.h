@@ -235,7 +235,6 @@ inline const lora_radio_ops *radio_ops(const device *) { return &fake_radio_ops;
 inline int lora_radio_op_begin(const device *dev, lora_radio_op op)
 {
 	if (dev->data->common.op != LORA_RADIO_OP_NONE) return -EBUSY;
-	chip.note("wake");
 	dev->data->common.op = op;
 	return 0;
 }
@@ -243,7 +242,7 @@ inline void lora_radio_op_end(const device *dev, int)
 {
 	lora_radio_data &c = dev->data->common;
 	c.rx_cb = nullptr; c.rx_cb_user_data = nullptr; c.waiter = nullptr; c.tx_async_signal = nullptr;
-	chip.note("sleep");
+	chip.note("idle");
 	c.op = LORA_RADIO_OP_NONE;
 }
 inline void lora_radio_op_abort(const device *dev, int status) { chip.note("abort"); lora_radio_op_end(dev, status); }

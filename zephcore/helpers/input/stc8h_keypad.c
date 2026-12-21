@@ -63,6 +63,7 @@ struct stc8h_config {
 };
 
 struct stc8h_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct gpio_callback irq_cb;
 	struct k_work_delayable work;
@@ -138,15 +139,17 @@ static void stc8h_report(const struct device *dev, uint8_t raw)
 	if (raw >= 0x20 && raw <= 0x7E) {
 		uint16_t code = ZEPHCORE_INPUT_ASCII_BASE + raw;
 
-		input_report_key(dev, code, 1, false, K_NO_WAIT);
-		input_report_key(dev, code, 0, true, K_NO_WAIT);
+		input_report_key(dev, code, 1);
+		input_report_key(dev, code, 0);
+		input_sync(dev);
 		return;
 	}
 
 	for (size_t i = 0; i < ARRAY_SIZE(key_map); i++) {
 		if (key_map[i].raw == raw) {
-			input_report_key(dev, key_map[i].code, 1, false, K_NO_WAIT);
-			input_report_key(dev, key_map[i].code, 0, true, K_NO_WAIT);
+			input_report_key(dev, key_map[i].code, 1);
+			input_report_key(dev, key_map[i].code, 0);
+			input_sync(dev);
 			return;
 		}
 	}

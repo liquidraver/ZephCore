@@ -33,6 +33,7 @@ struct multi_tap_config {
 };
 
 struct multi_tap_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work_delayable work;
 	uint8_t tap_count;
@@ -47,8 +48,10 @@ static void multi_tap_emit(struct multi_tap_data *data)
 		uint16_t code = cfg->tap_codes[data->tap_count - 1];
 
 		LOG_DBG("multi-tap: %u tap(s) -> emit code %u", data->tap_count, code);
-		input_report_key(dev, code, 1, true, K_FOREVER);
-		input_report_key(dev, code, 0, true, K_FOREVER);
+		input_report_key(dev, code, 1);
+		input_sync(dev);
+		input_report_key(dev, code, 0);
+		input_sync(dev);
 	}
 	data->tap_count = 0;
 }

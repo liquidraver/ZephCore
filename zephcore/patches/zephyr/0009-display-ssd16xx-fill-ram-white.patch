@@ -1,8 +1,8 @@
 diff --git a/drivers/display/ssd16xx.c b/drivers/display/ssd16xx.c
-index fe3dad88f45..b03338bd3c6 100644
+index 35e6a3fa581..790651641bf 100644
 --- a/drivers/display/ssd16xx.c
 +++ b/drivers/display/ssd16xx.c
-@@ -78,6 +78,7 @@ struct ssd16xx_data {
+@@ -80,6 +80,7 @@ struct ssd16xx_data {
  	bool blanking_on;
  	enum ssd16xx_profile_type profile;
  	enum display_orientation orientation;
@@ -10,7 +10,7 @@ index fe3dad88f45..b03338bd3c6 100644
  };
  
  struct ssd16xx_dt_array {
-@@ -286,10 +287,64 @@ static int ssd16xx_update_display(const struct device *dev)
+@@ -295,10 +296,64 @@ static int ssd16xx_update_display(const struct device *dev)
  	return ssd16xx_activate(dev, update_cmd);
  }
  
@@ -75,7 +75,7 @@ index fe3dad88f45..b03338bd3c6 100644
  	if (data->blanking_on) {
  		data->blanking_on = false;
  		return ssd16xx_update_display(dev);
-@@ -302,6 +357,10 @@ static int ssd16xx_blanking_on(const struct device *dev)
+@@ -311,6 +366,10 @@ static int ssd16xx_blanking_on(const struct device *dev)
  {
  	struct ssd16xx_data *data = dev->data;
  
@@ -86,7 +86,7 @@ index fe3dad88f45..b03338bd3c6 100644
  	if (!data->blanking_on) {
  		if (ssd16xx_set_profile(dev, SSD16XX_PROFILE_FULL)) {
  			return -EIO;
-@@ -441,6 +500,10 @@ static int ssd16xx_write(const struct device *dev, const uint16_t x,
+@@ -460,6 +519,10 @@ static int ssd16xx_write(const struct device *dev, const uint16_t x,
  		return -EINVAL;
  	}
  
@@ -97,7 +97,7 @@ index fe3dad88f45..b03338bd3c6 100644
  	if (partial_refresh) {
  		/*
  		 * Request the partial profile. This operation becomes
-@@ -539,6 +602,10 @@ int ssd16xx_read_ram(const struct device *dev, enum ssd16xx_ram ram_type,
+@@ -558,6 +621,10 @@ int ssd16xx_read_ram(const struct device *dev, enum ssd16xx_ram ram_type,
  		return -EINVAL;
  	}
  
@@ -108,8 +108,8 @@ index fe3dad88f45..b03338bd3c6 100644
  	err = ssd16xx_set_window(dev, x, y, desc);
  	if (err < 0) {
  		return err;
-@@ -605,6 +672,10 @@ static int ssd16xx_set_orientation(const struct device *dev,
- 	struct ssd16xx_data *data = dev->data;
+@@ -631,6 +698,10 @@ static int ssd16xx_set_orientation(const struct device *dev,
+ 	uint8_t scan_mode;
  	int err;
  
 +	if (ssd16xx_wake(dev) < 0) {
@@ -117,9 +117,9 @@ index fe3dad88f45..b03338bd3c6 100644
 +	}
 +
  	if (orientation == DISPLAY_ORIENTATION_NORMAL) {
- 		data->scan_mode = SSD16XX_DATA_ENTRY_XDYIY;
+ 		scan_mode = SSD16XX_DATA_ENTRY_XDYIY;
  	} else if (orientation == DISPLAY_ORIENTATION_ROTATED_90) {
-@@ -686,6 +757,32 @@ static int ssd16xx_clear_cntlr_mem(const struct device *dev, uint8_t ram_cmd)
+@@ -726,6 +797,32 @@ static int ssd16xx_clear_cntlr_mem(const struct device *dev, uint8_t ram_cmd)
  	return 0;
  }
  
@@ -152,7 +152,7 @@ index fe3dad88f45..b03338bd3c6 100644
  static inline int ssd16xx_load_ws_from_otp_tssv(const struct device *dev)
  {
  	const struct ssd16xx_config *config = dev->config;
-@@ -896,6 +993,7 @@ static int ssd16xx_controller_init(const struct device *dev)
+@@ -936,6 +1033,7 @@ static int ssd16xx_controller_init(const struct device *dev)
  	LOG_DBG("");
  
  	data->blanking_on = false;

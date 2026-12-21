@@ -405,12 +405,11 @@ static int lr11xx_wake(const struct device *dev)
 }
 
 /* At rest the chip stays in STDBY_RC, where every operation leaves it */
-static int lr11xx_sleep(const struct device *dev)
+static void lr11xx_idle(const struct device *dev)
 {
 	struct lr11xx_data *data = dev->data;
 
 	data->in_standby = true;
-	return 0;
 }
 
 static int lr11xx_stop(const struct device *dev, enum lora_radio_op op)
@@ -1277,11 +1276,10 @@ static const struct lora_radio_ops lr11xx_radio_ops = {
 	.irq_rx_done = LR11XX_SYSTEM_IRQ_RX_DONE | LR11XX_SYSTEM_IRQ_CRC_ERROR |
 		       LR11XX_SYSTEM_IRQ_HEADER_ERROR,
 	.irq_timeout = LR11XX_SYSTEM_IRQ_TIMEOUT,
-	.sleeps = false,
 	.rx_rearm_before_callback = true,
 	.rx_errors = true,
 	.wake = lr11xx_wake,
-	.sleep = lr11xx_sleep,
+	.idle = lr11xx_idle,
 	.stop = lr11xx_stop,
 	.irq_get = lr11xx_irq_get,
 	.irq_rearm = lr11xx_irq_rearm,

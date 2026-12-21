@@ -1328,10 +1328,9 @@ static int lr20xx_wake(const struct device *dev)
 }
 
 /* At rest the chip stays in STDBY_RC, where every operation leaves it */
-static int lr20xx_sleep(const struct device *dev)
+static void lr20xx_idle(const struct device *dev)
 {
 	ARG_UNUSED(dev);
-	return 0;
 }
 
 /* Standby ends any operation. Out of a duty cycle, also clear the CMD_PERR the
@@ -2343,11 +2342,10 @@ static const struct lora_radio_ops lr20xx_radio_ops = {
 	.irq_rx_done = LR20XX_SYSTEM_IRQ_RX_DONE | LR20XX_SYSTEM_IRQ_CRC_ERROR |
 		       LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR,
 	.irq_timeout = LR20XX_SYSTEM_IRQ_TIMEOUT,
-	.sleeps = false,
 	.rx_rearm_before_callback = true,
 	.rx_errors = true,
 	.wake = lr20xx_wake,
-	.sleep = lr20xx_sleep,
+	.idle = lr20xx_idle,
 	.stop = lr20xx_stop,
 	.irq_get = lr20xx_irq_get,
 	.irq_rearm = lr20xx_irq_rearm,

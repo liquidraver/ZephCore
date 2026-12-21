@@ -396,10 +396,12 @@ mesh::Radio (abstract interface)
 Compile-time selection via the `CONFIG_ZEPHCORE_RADIO_NATIVE` / `_LR1110` / `_LR2021` / `_SX127X` Kconfig options, resolved in `RadioIncludes.h`. The native SX126x path is the default and covers SX1261/62/68, LLCC68, and the STM32WL integrated sub-GHz radio.
 
 The three native radios run on upstream's shared operation handling, `drivers/lora/native/common/lora_radio.c` (ADR 0016): one
-mutex and one operation in flight (`LORA_RADIO_OP_*`), interrupt work dispatched by the operation, the radio woken
-when an operation claims it and put to rest when it ends. Each radio runs the interrupt work on its own queue
+mutex and one operation in flight (`LORA_RADIO_OP_*`), interrupt work dispatched by the operation, a device runtime
+PM reference held from an operation's claim to its end and `idle()` called at the end. No ZephCore build enables
+`CONFIG_PM_DEVICE_RUNTIME`, so between operations the radios rest in standby. Each radio runs the interrupt work on its own queue
 (upstream's `irq_workq`) and re-arms an async reception before the callback (upstream's `rx_rearm_before_callback`).
-Patch `0021` adds the rest ZephCore needs: exported op primitives, CAD interrupts handed to the radio
+Patch `0021` adds the rest ZephCore needs: exported op primitives, a `wake()` hook for an operation that takes the
+radio over from a running reception, CAD interrupts handed to the radio
 (`irq_other`; upstream's own CAD handling would end the operation on the verdict), microsecond duty-cycle periods,
 the early re-arm extended to duty cycles and failed receptions, failed receptions delivered. A transmit gives the
 radio twice its airtime plus 100 ms, as upstream's `lora_radio_tx_start()` does. The ZephCore operations live beside it in
@@ -1296,7 +1298,7 @@ Applied automatically at CMake configure time; a failed patch aborts the configu
 | 0010-uarte-pm-suspend-bounded-rxto-wait | MEDIUM | Bounds the nRF UARTE STOPRX/RXTO spin on PM suspend; unbounded upstream, wedges the mesh thread |
 | 0019-usb-cdc-acm-poll-out-flush | MEDIUM | USB CDC ACM: a full TX buffer is handed to the stack from `poll_out()`. Without it console bursts are cut at 64 bytes. (The `fifo_fill()` hang it also fixed is upstream's since 15f0ee7fcf3) |
 | 0020-sensor-ina219-suspend-power-down | LOW | INA219 PM suspend writes power-down mode (6 uA typ) instead of ADC-off (0.7 mA typ) |
-| 0021-lora-radio-hooks | **HIGH** | Hooks in upstream's shared LoRa operation handling (`lora_radio.c`) for the SX126x, LR11xx and LR20xx, and the build of `lora_radio_zc.c`: exported op primitives, CAD interrupts to the radio, microsecond duty-cycle periods, the early RX re-arm extended to duty cycles and failed receptions, failed receptions delivered, async RX that survives a timeout (ADR 0016) |
+| 0021-lora-radio-hooks | **HIGH** | Hooks in upstream's shared LoRa operation handling (`lora_radio.c`) for the SX126x, LR11xx and LR20xx, and the build of `lora_radio_zc.c`: exported op primitives, the `wake()` hook for taking the radio from a reception, CAD interrupts to the radio, microsecond duty-cycle periods, the early RX re-arm extended to duty cycles and failed receptions, failed receptions delivered, async RX that survives a timeout (ADR 0016) |
 | 0022-lora-lbm-rx-header-crc | LOW | LoRa Basics Modem async RX drops a frame whose received header has the CRC flag off while CRC is configured on (§5.2.3) |
 | 0023-serial-esp32-usb-rx-enable-waiting-data | LOW | ESP32 USB Serial/JTAG console: enabling RX serves a packet that arrived before. Without it, input sent while the board starts leaves the console deaf, also after a reset |
 
