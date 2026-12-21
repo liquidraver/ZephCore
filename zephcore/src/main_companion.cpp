@@ -83,6 +83,19 @@ LOG_MODULE_REGISTER(zephcore_main, CONFIG_ZEPHCORE_MAIN_LOG_LEVEL);
 extern "C" void zc_console_line_start(void) {}
 #endif
 
+/* The console is the companion port, picked as adapters/usb/ZephyrCompanionUSB.cpp
+ * picks it: its printk text would reach the app inside the binary frames. */
+#if DT_HAS_CHOSEN(zephyr_console) && DT_HAS_CHOSEN(zephcore_companion_uart)
+#define COMPANION_PORT_IS_CONSOLE \
+	DT_SAME_NODE(DT_CHOSEN(zephyr_console), DT_CHOSEN(zephcore_companion_uart))
+#elif DT_HAS_CHOSEN(zephyr_console) && DT_HAS_COMPAT_STATUS_OKAY(zephyr_cdc_acm_uart) && \
+	(IS_ENABLED(CONFIG_USB_CDC_ACM) || IS_ENABLED(CONFIG_USBD_CDC_ACM_CLASS))
+#define COMPANION_PORT_IS_CONSOLE \
+	DT_SAME_NODE(DT_CHOSEN(zephyr_console), DT_COMPAT_GET_ANY_STATUS_OKAY(zephyr_cdc_acm_uart))
+#else
+#define COMPANION_PORT_IS_CONSOLE 0
+#endif
+
 /* Without this a BLE controller assert freezes the CPU at top IRQ priority
  * with no output; log the location and reboot. */
 #if IS_ENABLED(CONFIG_BT_CTLR_ASSERT_HANDLER)
@@ -1058,9 +1071,11 @@ int main(void)
 		LOG_INF("Added default Public channel");
 	}
 
-	/* First boot generates the identity (ZephyrRNG::generateFirstBootIdentity). */
+	/* First boot generates the identity (ZephyrRNG::generateFirstBootIdentity).
+	 * Its seed report stays off the console when that is the companion port. */
 	mesh::LocalIdentity self_identity;
 	if (!data_store.loadMainIdentity(self_identity)) {
+		mesh::ZephyrRNG::setSeedHealthQuiet(COMPANION_PORT_IS_CONSOLE);
 		mesh::ZephyrRNG::generateFirstBootIdentity(self_identity);
 		data_store.saveMainIdentity(self_identity);
 	}

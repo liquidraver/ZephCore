@@ -47,3 +47,9 @@ hour, whatever the target.
 
 On boards whose console is the ESP32's own USB port, anything sent while the board was starting left the console deaf:
 no command was answered again, not even after a reset. It now answers what arrived during the start.
+
+## First connection over USB after a fresh install
+
+On a companion's first start, an app that opened the USB port right away could hang waiting for the node: the
+start-up random-number report was printed into the same port and looked like a broken message to the app. The
+report is no longer printed on boards where the console and the app share that port.
