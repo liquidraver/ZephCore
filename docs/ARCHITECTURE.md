@@ -307,7 +307,7 @@ Replaces Arduino MeshCore's static `txdelay`/`rxdelay` (ADR 0007). Every forward
 
 **LBT slot window**
 
-`lbtBackoffSlots(est)` (`include/mesh/LbtBackoff.h`): `2·est + 2` slots, clamped to 10..64, and 10 before warmup. A slot is about one CAD plus the RX→TX turnaround (`getLbtSlotMs()`, 12 ms at SF7/62.5 kHz). `Mesh::getCADFailRetryDelay()` draws a whole number of slots in the window (devdocs LLD 02 §18-§21).
+`lbtBackoffSlots(est)` (`include/mesh/LbtBackoff.h`): `2·est + 2` slots, clamped to 16..64, and 16 before warmup (the floor keeps a tie between two forwarders, which collide at every common neighbour, at 1 in 16). A slot is about one CAD plus the RX→TX turnaround (`getLbtSlotMs()`, 12 ms at SF7/62.5 kHz). `Mesh::getCADFailRetryDelay()` draws a whole number of slots in the window (devdocs LLD 02 §18-§21).
 
 **Frozen backoff.** A busy verdict (RX hold, final gate, LBT refusal) stops the count rather than discarding it: at the next reception end the node waits only the part of its count that was still to run when that reception began, in whole slots, at least one, at most the window (`Dispatcher::frozenRetry()`, `Mesh::getLbtWindowMs()`). The remainder only shrinks, so a node that loses several gaps in a burst goes early in a later one instead of drawing the whole window again. A reception whose length is unknown (RX error) or that began after the stop gets a fresh draw. Always on ([ADR 0019](adr/0019-frozen-lbt-backoff.md)).
 

@@ -27,7 +27,7 @@ TEST(contention_lbt_window, "UNIT-CONTENTION-003", "Contention estimate sizes th
         CHECK(c.extractDupeCount(hash) == 4);
     }
     CHECK(c.isWarmedUp() && c.getContentionEstimate() == 4.0f);
-    CHECK(lbtBackoffSlots(c.getContentionEstimate()) == LBT_BACKOFF_SLOTS);  // busy site: 10
+    CHECK(lbtBackoffSlots(c.getContentionEstimate()) == LBT_BACKOFF_SLOTS);  // 2 * 4 + 2 is under the floor
     ContentionTracker d;
     for (unsigned hash = 0; hash < 4; ++hash) {
         d.trackRetransmit(hash, 100);
@@ -35,8 +35,9 @@ TEST(contention_lbt_window, "UNIT-CONTENTION-003", "Contention estimate sizes th
         d.extractDupeCount(hash);
     }
     CHECK(lbtBackoffSlots(d.getContentionEstimate()) == LBT_BACKOFF_SLOTS_MAX);
-    CHECK(lbtBackoffSlots(-1.0f) == 10 && lbtBackoffSlots(0.0f) == 10);       // unknown, idle
-    CHECK(lbtBackoffSlots(4.5f) == 11 && lbtBackoffSlots(15.0f) == 32);       // 2 * est + 2
+    CHECK(lbtBackoffSlots(-1.0f) == 16 && lbtBackoffSlots(0.0f) == 16);       // unknown, idle
+    CHECK(lbtBackoffSlots(6.9f) == 16 && lbtBackoffSlots(7.5f) == 17);       // floor, then 2 * est + 2
+    CHECK(lbtBackoffSlots(15.0f) == 32);
     CHECK(lbtBackoffSlots(31.0f) == 64 && lbtBackoffSlots(1e9f) == 64);       // capped
 }
 TEST(contention_decay, "UNIT-CONTENTION-004", "Warmup eviction and decay independent of tick frequency") {

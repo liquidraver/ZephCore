@@ -537,7 +537,7 @@ The observer role (ESP32, `boards/common/observer.conf`) has its own CLI and, ap
 | `get lon` | Stored longitude |
 | `get dutycycle` | Duty cycle as percentage (e.g. "50.0%") |
 | `get af` | Raw airtime factor value |
-| `get txdelay` | *(ZephCore)* Contention estimate (copies heard per forward) and the LBT slot window it sizes, e.g. `> slots (est=4.2 win=10)`. Forwards and retries after a busy channel wait a random number of slots from the window; it is 10 slots, more on dense sites (up to 64) |
+| `get txdelay` | *(ZephCore)* Contention estimate (copies heard per forward) and the LBT slot window it sizes, e.g. `> slots (est=4.2 win=16)`. Forwards and retries after a busy channel wait a random number of slots from the window; it is 16 slots, more on dense sites (up to 64) |
 | `get rxdelay` | *(deprecated)* Always returns "adaptive (rxdelay deprecated)" |
 | `get direct.txdelay` | *(deprecated)* Always returns "adaptive (direct.txdelay deprecated)" |
 | `get flood.max` | Max flood retransmit hops |

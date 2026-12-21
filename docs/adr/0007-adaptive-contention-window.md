@@ -67,3 +67,11 @@ keep their 20-150 ms jitter. `get txdelay` shows `slots (est=… win=…)`.
 A slot is one LBT CAD plus the turnaround, and the decision assumes a 4-symbol CAD. On SX126x the driver ran 16
 symbols until build 20261110f (a mis-encoded `cadSymbolNum`), so every slot above was shorter than the CAD. Fixed,
 and a 4/8/16 trial on BlueLake (LLD 03 §20) kept 4: fastest at every load, RX errors unchanged.
+
+## Amendment (2026-12-21): window floor 16 slots
+
+The smallest window rises from 10 to 16 slots. Two forwarders that heard the same packet count from the same reception
+end; if they draw the same slot both CADs run before either transmits, both send, and a node that hears only those
+two loses the flood (issue 137). 1 in 10 at the old floor, 1 in 16 now; the mean first wait grows by 3 slots (36 ms at
+SF7/62.5 kHz) only on nodes whose estimate is below 7. Upstream's continuous 0-5 x (airtime x 0.5) delay ties about 2%
+of the time at a median wait about ten times longer.

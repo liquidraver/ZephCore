@@ -22,6 +22,14 @@ wait over from scratch. It keeps the part it had left and continues once the cha
 that has already waited through several packets goes before nodes that have just started waiting. In busy areas
 this shortens typical forwarding delays. It still never transmits over a packet it can hear.
 
+## Fewer lost floods where two repeaters relay for a node
+
+When two repeaters forward the same packet, each waits a random number of short slots first. If both picked the same
+slot they sent at once, and a node that can only hear those two lost the packet: about one flood in ten. The
+smallest choice of slots is now wider, which makes this one in sixteen, at the cost of a few tens of milliseconds per
+forward on quiet repeaters. Busy repeaters already used a wider choice and are unchanged.
+Thanks to [@xejarque](https://github.com/xejarque) for the report and the reproduction ([#137](https://github.com/liquidraver/ZephCore/issues/137)).
+
 ## GDFU proxy from the running firmware
 
 On an nRF52 board with the GDFU Companion Bootloader, `start gdfu.proxy` reboots into its GDFU proxy, so the board can update other nodes over the radio from the GDFU app without a button press. The proxy returns to ZephCore on its own. On the Wio Tracker L1 the System > Device item reads "GDFU proxy" and does the same. Other bootloaders refuse the command and nothing reboots.
@@ -46,10 +54,13 @@ hour, whatever the target.
 ## USB console of ESP32 boards
 
 On boards whose console is the ESP32's own USB port, anything sent while the board was starting left the console deaf:
-no command was answered again, not even after a reset. It now answers what arrived during the start.
+no command was answered again, not even after a reset. It now answers what arrived during the start. On the same
+boards a KISS modem could also hang for good once its receive buffer filled up; that is fixed too.
+Thanks to [@xejarque](https://github.com/xejarque) for the cause, the fix and the hardware reproduction ([#136](https://github.com/liquidraver/ZephCore/pull/136)).
 
 ## First connection over USB after a fresh install
 
 On a companion's first start, an app that opened the USB port right away could hang waiting for the node: the
 start-up random-number report was printed into the same port and looked like a broken message to the app. The
 report is no longer printed on boards where the console and the app share that port.
+Thanks to [@xejarque](https://github.com/xejarque) for the report ([#138](https://github.com/liquidraver/ZephCore/issues/138)).
