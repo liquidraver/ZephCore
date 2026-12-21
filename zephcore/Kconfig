@@ -763,7 +763,6 @@ config ZEPHCORE_RADIO_SX127X
 	    - Instantaneous RSSI (hwGetCurrentRSSI returns -80 dBm sentinel)
 	    - Preamble detection (always false — TX won't abort mid-preamble)
 	    - RX boost (no-op — SX127x has no dedicated boost register)
-	    - AGC reset (no-op — the backend manages AGC internally)
 	    - BUSY pin (false — SX127x has no BUSY signal)
 
 	  Used by: TTGO LoRa32, Heltec LoRa32 V1/V2, and any board with
@@ -795,7 +794,7 @@ config ZEPHCORE_SX126X_HELTEC_REG_PATCH
 	default y if DT_HAS_SEMTECH_SX1262_ENABLED
 	help
 	  Sets bit 0 of undocumented register 0x8B5 while awake during radio
-	  configuration and retains it across warm sleep and AGC recalibration.
+	  configuration and retains it across warm sleep.
 	  It prevents an AGC lockup under strong off-channel interference. On by
 	  default on every SX1262, as upstream MeshCore (SX126X_REGISTER_PATCH,
 	  first described by Heltec in MeshCore PR#1398); a board may set it to n.
@@ -920,8 +919,7 @@ config ZEPHCORE_LORA_RX_DUTY_CYCLE
 	  Floods are usually re-heard via updated repeaters; direct
 	  messages from legacy nodes are the real exposure.
 
-	  Duty cycle mode also resets AGC state on entry via
-	  Calibrate(ALL), pins the boosted RX gain into the warm-start
+	  Duty cycle mode also pins the boosted RX gain into the warm-start
 	  retention list (datasheet sec 9.6, mandatory for SetRxDutyCycle),
 	  and runs a parked-RX watchdog that re-arms the cycle after a
 	  false preamble detect (inspect via CLI "get dc.restarts").
@@ -966,12 +964,10 @@ config ZEPHCORE_LORA_DC_MARGIN_PCT
 	  shared by every radio (SX126x / LR11xx / LR20xx).  Set to 0 to
 	  restore the old zero-margin behaviour.
 
-	  Lowered from 15% to 5% on 2026-08-21.  What justifies it: the clock
-	  half of the error is bounded, not open-ended.  RC64k is recalibrated
-	  by Calibrate(ALL) (SX126X_CALIBRATE_RC64K is bit 0 of 0x7F) whenever
-	  agcMaintenance() sees the chip temperature move AGC_RECAL_TEMP_DELTA_C
-	  (5 C), so the drift this must absorb is what accrues inside a 5 C
-	  window, not across the whole operating range since boot.
+	  Lowered from 15% to 5% on 2026-08-21.  The sleep timer is
+	  recalibrated every 5 C (IMAGE_CAL_TEMP_DELTA_C) on boards with an MCU
+	  temperature sensor.  On the others this margin has to absorb its
+	  drift since boot (LLD 03 sec 37).
 
 	  What it costs, at SF7/BW62.5/P=32 on a 5 ms-TCXO board: absolute slack
 	  against the catch budget falls from 4608 us (15%) to 1536 us (5%), and
@@ -980,7 +976,7 @@ config ZEPHCORE_LORA_DC_MARGIN_PCT
 	  percentage, because the derate applies to the whole budget while the
 	  clock error acts only on the sleep portion.
 
-	  The part NOT bounded by the temperature recalibration is the
+	  No recalibration bounds the other part of the error, the
 	  wake-transition estimate in hwWakeupTimeUs() -- a programmed TCXO delay
 	  (deterministic) plus ~1 ms of context restore and PLL lock that the
 	  datasheet itself calls "not accurate and may vary".  At 5% that term

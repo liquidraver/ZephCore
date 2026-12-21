@@ -294,8 +294,7 @@ Called every ~5 seconds from the main event loop:
 
 1. **Noise floor calibration**: EMA with alpha=1/8, jitter, threshold filtering, warmup
 2. **RX mode watchdog**: Flags error if radio stuck outside RX for >8 seconds
-3. **AGC reset** (`agcIdleMaintenance()`): warm sleep + recalibration, **SX126x only** — gated on `hwNeedsAgcReset()`, which only that family declares. Semtech prescribe it for a jammed AGC on the SX126x; neither the LR11xx UM nor the LR2021 DS describes such a fault, and running it there cost packets (T1000-E, 2026-08-24: 7.4% miss rate in the 60 s after a fire vs 0.6% elsewhere). Triggered by long silence **and** corroborating evidence — a frozen noise-floor reading — never by silence alone, which is a normal condition rather than a fault.
-4. **Image-calibration drift** (`imageCalMaintenance()`): unrelated to the AGC despite the shared hook — LR11xx/LR2021 only, where the datasheets give a temperature threshold. Temperature is read from the **board** (`Board::getMCUTemperature()`), never from the radio; only the delta matters and the die sensor tracks the same ambient without costing the radio an SPI command. Polled hourly, deferred after TX so PA self-heating is not read as ambient drift, and confirmed by a second reading before recalibrating.
+3. **Calibration drift** (`imageCalMaintenance()`): every family except SX127x, on a 5 °C change. The SX126x redoes RC64k (the duty-cycle sleep timer) and the image calibration and resumes its reception, deaf for about 20 ms with a 5 ms TCXO delay and 35 ms with a 10 ms one; the LR11xx/LR2021 redo all their blocks. Temperature is read from the **board** (`Board::getMCUTemperature()`), never from the radio; only the delta matters and the die sensor tracks the same ambient without costing the radio an SPI command. Polled hourly and confirmed by a second reading before recalibrating. Never while a packet is received or sent: a driver that finds the radio in use answers `-EBUSY` and the adapter tries again. A board without an MCU temperature sensor in its devicetree (classic ESP32, LoRa-E5) calibrates at chip init only.
 
 ### 4.7 Contention Window
 
@@ -504,9 +503,10 @@ One register or command read per received LoRa frame. GFSK and a CRC-off configu
 
 With `CONFIG_ZEPHCORE_SX126X_HELTEC_REG_PATCH` (default y wherever the devicetree has a `semtech,sx1262`, as
 upstream's `SX126X_REGISTER_PATCH` since 1.19; a board may set it to n), the driver sets register `0x08B5` bit 0 while awake under its
-configuration lock, before configuration ends in warm sleep. The register joins RX gain and TX modulation in
-the retention list and is reapplied after AGC recalibration. There is no post-RX adapter write. Configuration
-and initialization propagate SPI/retention errors; the void AGC path logs them and completes its normal cleanup.
+configuration lock. The register joins RX gain and TX modulation in the retention list. There is no post-RX
+adapter write. Configuration and initialization propagate SPI/retention errors. The fix replaces the AGC reset
+(warm sleep + recalibration): there is none in any role, and a duty-cycle entry does not recalibrate the chip. The
+STM32WL (LoRa-E5) has neither: the fix is limited to the SX1262, as upstream's.
 
 ### 5.3 Noise Floor EMA
 
@@ -910,7 +910,7 @@ Build with `boards/common/sensor.conf` (compile-only in CI, not yet in a release
 
 ### 6.5 ObserverMesh
 
-Listen-only node (ESP32 only): receives LoRa packets and publishes them to an MQTT broker over WiFi STA (`adapters/mqtt/`, `adapters/wifi/`). Never transmits. Configured at runtime via serial CLI (credentials in `observer_creds.cpp`); build with `boards/common/observer.conf`. Its event loop runs the Dispatcher's deadline-driven radio maintenance (noise floor, AGC watchdog, image recalibration; no CAD probing) on a one-shot timer, as the servers do.
+Listen-only node (ESP32 only): receives LoRa packets and publishes them to an MQTT broker over WiFi STA (`adapters/mqtt/`, `adapters/wifi/`). Never transmits. Configured at runtime via serial CLI (credentials in `observer_creds.cpp`); build with `boards/common/observer.conf`. Its event loop runs the Dispatcher's deadline-driven radio maintenance (noise floor, image recalibration; no CAD probing) on a one-shot timer, as the servers do.
 
 The observer and the repeater uplink publish the same status JSON (`helpers/MeshcoreJson.h`): `stats` carries `battery_mv`, `uptime_secs`, `debug_flags`, `queue_len`, `noise_floor`, `tx_air_secs`, `rx_air_secs`, `recv_errors`, `packets_recv` and `packets_sent`; `repeat` is top-level. CoreScope derives airtime percentages and the receive-error rate from the deltas of these counters.
 
@@ -919,7 +919,7 @@ The observer and the repeater uplink publish the same status JSON (`helpers/Mesh
 Upstream's `examples/kiss_modem` (protocol: [kiss_modem_protocol.md](kiss_modem_protocol.md)). `app/KissModem.cpp/h`
 keep upstream's text, with ZephCore changes fenced; `src/main_kiss_modem.cpp` is the composition root. No `Mesh`
 or `Dispatcher`: the modem drives `LoRaRadio` directly, and the main loop runs the radio's maintenance (noise floor,
-CAD, AGC/drift) as the Dispatcher would. The host serial is the chosen `zephcore,kiss-uart` node (upstream's
+CAD, drift recalibration) as the Dispatcher would. The host serial is the chosen `zephcore,kiss-uart` node (upstream's
 `KISS_UART_RX/TX`: header pins to an SBC, baud rate from its `current-speed`), else the CDC-ACM port, else the
 console UART, through `adapters/transport/ZephyrUartStream` (an Arduino `Stream` over interrupt-driven RX/TX rings).
 USB is brought up in every case, so the CDC port keeps the 1200-baud DFU touch. The console driver is off in this
@@ -931,7 +931,7 @@ deadline. Differences from upstream:
   airtime of a 255-byte packet from the start of CSMA), then reports TX failed; upstream reports it at once.
 - A transmit times out only once the radio has concluded it, as in `Dispatcher::loop()`.
 - `SetRadio` outside the `ZC_RADIO_*` ranges (NodePrefs.h) is refused with `HW_ERR_INVALID_PARAM`.
-- No periodic AGC reset: the radio's own deaf-aware maintenance replaces it, as in every role. Protocol v2's AGC
+- No AGC reset, as in every role (§5.2.4). Protocol v2's AGC
   interval commands answer `Unsupported` and GetCapabilities leaves bit 0 clear.
 - Protocol v2 FEM control is RX gain only, where the board wires `lna-bypass-gpios` (answered by `KissBoard` in
   `main_kiss_modem.cpp`, as upstream's board CLI would); boosted RX gain on SX126x, LR11xx and LR2021, not SX127x.

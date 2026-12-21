@@ -147,7 +147,7 @@ bool Dispatcher::isAdminPacket(const Packet* pkt) {
 }
 
 void Dispatcher::loop() {
-  // ZEPHCORE: noise-floor sampling, the radio stall watchdog and AGC hygiene run
+  // ZEPHCORE: noise-floor sampling, the radio stall watchdog and drift recal run
   // from maintenanceLoop() on their own deadlines, not on every loop() pass.
 
   if (outbound) {  // waiting for outbound send to be completed
@@ -217,7 +217,7 @@ void Dispatcher::maintenanceLoop() {
   }
 
   _radio->cadMaintenance();    // adaptive CAD probing + staircase
-  _radio->radioMaintenance();  // AGC unstick + temperature-drift recal (sleeps the chip)
+  _radio->radioMaintenance();  // temperature-drift recal (sleeps the chip)
 
   // Surface CAD offset changes so the role persists them.
   int8_t cad_off = _radio->getCadOffset();

@@ -229,7 +229,7 @@ All values little-endian.
 
 The modem recalibrates the noise floor every 2 seconds. AGC resets follow the configured AGC reset interval (default 32 seconds).
 
-**ZephCore:** no periodic AGC reset. As in every ZephCore role, the radio resets a stuck SX126x AGC only after a long silence with a frozen noise floor; GetCapabilities never sets bit 0 and both AGC reset interval commands reply `Unsupported`.
+**ZephCore:** no AGC reset. The radio driver prevents the AGC lockup on the SX1262 (register `0x08B5`); GetCapabilities never sets bit 0 and both AGC reset interval commands reply `Unsupported`.
 
 ### Capabilities (Capabilities response)
 

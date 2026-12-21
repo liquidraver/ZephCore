@@ -65,8 +65,9 @@ int lr20xx_configure_side_detectors(const struct device *dev,
 				    const uint8_t *sfs, uint8_t num);
 
 /* Redo the frequency-dependent calibrations after temperature drift. Ends the
- * reception: the caller must restart it. */
-void lr20xx_recalibrate(const struct device *dev);
+ * reception: the caller must restart it. -EBUSY: not done,
+ * the radio was in use. */
+int lr20xx_recalibrate(const struct device *dev);
 
 /* Adaptive CAD. The offset is added to the base detPeak (DS Table 6-19) on
  * every LBT CAD from the next one on, clamped to [lr20xx_cad_peak_min(),

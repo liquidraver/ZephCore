@@ -989,7 +989,7 @@ bool CommonCLI::handleRadioCmd(uint32_t sender_timestamp, const char* command, c
 		} else if (memcmp(config, "int.thresh", 10) == 0) {
 			snprintf(reply, CLI_REPLY_SIZE, "> %u", (uint32_t)_prefs->interference_threshold);
 		} else if (memcmp(config, "agc.reset.interval", 18) == 0) {
-			strcpy(reply, "Removed - Automatic AGC reset is on");
+			strcpy(reply, "Removed - AGC reset not needed");
 		} else if (memcmp(config, "multi.acks", 10) == 0) {
 			snprintf(reply, CLI_REPLY_SIZE, "> %u", (uint32_t)_prefs->multi_acks);
 		} else if (memcmp(config, "radio.fem.rxgain", 16) == 0) {
@@ -1088,7 +1088,7 @@ bool CommonCLI::handleRadioCmd(uint32_t sender_timestamp, const char* command, c
 			}
 		} else if (memcmp(config, "agc.reset.interval ", 19) == 0) {
 			/* Removed. The prefs byte is kept for the legacy on-disk layout. */
-			strcpy(reply, "Removed - Automatic AGC reset is on");
+			strcpy(reply, "Removed - AGC reset not needed");
 		} else if (memcmp(config, "multi.acks ", 11) == 0) {
 			long val;
 			if (cliNum(&config[11], cliDefaults()->multi_acks, &val) &&

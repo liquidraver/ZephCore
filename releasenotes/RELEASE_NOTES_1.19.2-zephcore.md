@@ -30,6 +30,21 @@ smallest choice of slots is now wider, which makes this one in sixteen, at the c
 forward on quiet repeaters. Busy repeaters already used a wider choice and are unchanged.
 Thanks to [@xejarque](https://github.com/xejarque) for the report and the reproduction ([#137](https://github.com/liquidraver/ZephCore/issues/137)).
 
+## No more receiver resets on SX1262 boards
+
+Since 1.19.0 every SX1262 board carries the fix that keeps strong signals on nearby frequencies from locking up the
+receiver. The older workaround, which recalibrated the radio after a long silence and each time power-saving
+reception (`set rxduty 1`) started, is no longer needed and is gone. `get agc.reset.interval` now answers
+`Removed - AGC reset not needed`.
+
+## Radio calibration follows the temperature on SX1262 boards
+
+When the board's temperature has moved by 5 °C, SX1262 nodes now recalibrate the receiver's image rejection and the
+timer behind power-saving reception (`set rxduty 1`). Before, that happened only at boot or when the radio settings
+changed. It pauses reception for a few hundredths of a second and never interrupts a packet. LR1110 and LR2021 boards
+already did this, but skipped it for as long as they transmitted at least once a minute; that is fixed. Boards without
+a temperature sensor in the processor, such as the classic ESP32 ones and the LoRa-E5, still calibrate only at boot.
+
 ## GDFU proxy from the running firmware
 
 On an nRF52 board with the GDFU Companion Bootloader, `start gdfu.proxy` reboots into its GDFU proxy, so the board can update other nodes over the radio from the GDFU app without a button press. The proxy returns to ZephCore on its own. On the Wio Tracker L1 the System > Device item reads "GDFU proxy" and does the same. Other bootloaders refuse the command and nothing reboots.

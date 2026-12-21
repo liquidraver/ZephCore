@@ -265,9 +265,9 @@ void KissModem::loop() {
   queuePendingBusyError();
 }
 
-// ZEPHCORE: no timed AGC reset. LoRaRadio::radioMaintenance() resets a stuck SX126x
-// AGC only after silence and a frozen noise floor, as in every role (LLD 03), and
-// mesh::Radio has no resetAGC(). The AGC interval commands answer Unsupported.
+// ZEPHCORE: no AGC reset. The SX1262 driver prevents the lockup (register 0x08B5,
+// LLD 03 §36) and mesh::Radio has no resetAGC(). The AGC interval commands answer
+// Unsupported.
 void KissModem::maybeResetAgc() {
 }
 

@@ -105,14 +105,14 @@ TEST(heltec_bit_and_spi_errors, "UNIT-HELTEC-001", "Heltec bit preserves other b
 	d.awake = false;
 	CHECK(enabled::sx126x_apply_heltec_rx_patch(&dev) == -EAGAIN);
 }
-TEST(heltec_sleep_and_reapply, "UNIT-HELTEC-002", "Heltec workaround survives warm sleep and calibration-style reapply") {
+TEST(heltec_sleep_and_reapply, "UNIT-HELTEC-002", "Heltec workaround survives warm sleep and a list reinstall") {
 	sx126x_data d; device dev{&d};
 	for (int i = 0; i < 10; ++i) {
 		CHECK(enabled::sx126x_install_retention_list(&dev) == 0);
 		warm_sleep(d); CHECK(d.heltec == 0x05);
 		CHECK(d.retained == std::vector<uint16_t>({0x08AC, 0x0889, 0x08B5}));
 	}
-	// Model calibration disturbing the workaround and list, then run real restore code.
+	// Lose the workaround and the list, as a chip reset does, then run the init code again.
 	d.heltec = 0x04; d.retained.clear();
 	CHECK(enabled::sx126x_install_retention_list(&dev) == 0);
 	warm_sleep(d); CHECK(d.heltec == 0x05 && d.warnings == 0);

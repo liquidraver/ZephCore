@@ -490,7 +490,7 @@ int main(void)
 			observer_mesh.loop();
 		}
 
-		/* Radio maintenance (noise floor, AGC watchdog, image recal) on
+		/* Radio maintenance (noise floor, image recal) on
 		 * every pass, then sleep until its soonest deadline. */
 		observer_mesh.maintenanceLoop();
 		uint32_t next = observer_mesh.msUntilNextMaintenance();

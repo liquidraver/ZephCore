@@ -40,8 +40,9 @@ uint32_t lr11xx_get_dc_timeout_restarts(const struct device *dev);
 void lr11xx_reset_dc_timeout_restarts(const struct device *dev);
 
 /* Redo the frequency-dependent calibrations after temperature drift. Leaves the
- * driver out of RX: the caller must restart it. */
-void lr11xx_recalibrate(const struct device *dev);
+ * driver out of RX: the caller must restart it. -EBUSY: not done,
+ * the radio was in use. */
+int lr11xx_recalibrate(const struct device *dev);
 
 /* SNR of the last received packet in quarter dB (the RX callback carries
  * whole dB). Valid inside that callback, for the packet it is delivering. */

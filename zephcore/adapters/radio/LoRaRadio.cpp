@@ -60,15 +60,12 @@ LoRaRadio::LoRaRadio(const struct device *lora_dev, MainBoard &board)
 	  _cad_symbols(LBT_CAD_SYMBOLS),
 	  _rx_boost_enabled(kLoRaRadioOps.set_rx_boost != nullptr),
 	  _dc_last_rx_us(0), _dc_last_sleep_us(0),
-	  _agc_rx_count_shadow(0), _agc_last_activity_ms(0),
-	  _agc_rssi_last(0), _agc_rssi_frozen(0),
 	  _rssi_reads_ok(0), _rssi_reads_busy(0), _rssi_bursts_abandoned(0),
 	  _rssi_dc_blocked(0), _rssi_confirms(0), _rssi_below_min(0),
-	  _silence_last_report_ms(0),
+	  _silence_rx_count(0), _silence_since_ms(0), _silence_last_report_ms(0),
 	  _image_cal_last_temp_c(INT16_MIN),
 	  _image_cal_last_ms(0), _image_cal_wait_ms(0),
 	  _image_cal_started(false), _image_cal_confirming(false),
-	  _last_tx_start_ms(0),
 	  _lbt_clear(0), _lbt_busy(0), _lbt_err(0), _lbt_gate(0),
 	  _lbt_busy_rx(0), _lbt_busy_until(0),
 	  _last_tx(LAST_NONE), _last_tx_err(0), _last_busy_rssi{},
@@ -858,7 +855,6 @@ bool LoRaRadio::sendRaw(const uint8_t *bytes, int len, bool lbt)
 	 * Released on every path. No-op without CONFIG_PM. */
 	zc_pm_block_sleep();
 	_board->onBeforeTransmit();
-	_last_tx_start_ms = k_uptime_get_32();
 
 	/* LBT: stay in RX (no cancel) so the driver's send_async takes its
 	 * RX->TX entry and restores RX itself on CAD-busy. Without LBT,
@@ -1205,17 +1201,6 @@ void LoRaRadio::triggerNoiseFloorCalibrate(int threshold)
 	_sample_channel_quiet = _floor_est.isQuiet(rssi);
 	_sample_fresh = true;
 
-	/* Stuck-AGC evidence for agcIdleMaintenance(): a live front end
-	 * dithers; a desensitised one reads the same value forever. */
-	if (rssi == _agc_rssi_last) {
-		if (_agc_rssi_frozen < 0xFF) {
-			_agc_rssi_frozen++;
-		}
-	} else {
-		_agc_rssi_last = rssi;
-		_agc_rssi_frozen = 0;
-	}
-
 	/* floor_min tracks the active bandwidth (thermal noise is
 	 * 10*log10(BW)); a fixed rail would pin narrow presets high. */
 	switch (_floor_est.update(rssi, floor_min)) {
@@ -1255,55 +1240,42 @@ bool LoRaRadio::isReceivingPacket()
 
 /* ── Receiver hygiene ─────────────────────────────────────────────────
  *
- * Two unrelated faults, neither handled on the packet path (rationale and
- * measurements: LLD 03 §13):
- * 1. Stuck AGC (SX126x): reset only after long silence AND a frozen
- *    noise-floor reading; the reset costs an RX window, so silence alone
- *    is not proof. The noise floor is deliberately not reset.
- * 2. Calibration drift (LR families): recalibrate once the board
- *    temperature has moved IMAGE_CAL_TEMP_DELTA_C, confirmed twice,
- *    outside the post-TX window. */
-/* Ten minutes: at 60 s it fired 4-8 times per quarter hour on a healthy
- * node, and a genuinely deaf receiver stays deaf. */
-#define AGC_IDLE_RESET_MS        600000U
-
-/* Consecutive identical noise-floor readings before silence is believed.  At
- * the default 15 s sampler interval this is two minutes of a frozen front end. */
-#define AGC_STUCK_RSSI_SAMPLES   8U
-
+ * Calibration drift: recalibrate once the board temperature has moved
+ * IMAGE_CAL_TEMP_DELTA_C, confirmed twice, never on the packet path
+ * (LLD 03 §13, §37). */
 /* How often to report an ongoing RX silence.  Diagnostic only. */
 #define SILENCE_REPORT_MS        120000U
 
-/* Half the datasheet's 10 C (SX126x DS §9.2.1, LR11xx UM), so drift is
- * corrected before the calibration is stale. */
+/* Half the 10 C of the LR11xx UM §2.1.3, so drift is corrected before the
+ * calibration is stale. The SX126x datasheet gives no figure. */
 #define IMAGE_CAL_TEMP_DELTA_C   5
 
 /* Temperature is read hourly: it cannot move IMAGE_CAL_TEMP_DELTA_C in
  * minutes, and each chip command risks a duty-cycle sleep collision. */
 #define IMAGE_CAL_POLL_MS        3600000U   /* 1 h between routine reads */
 #define IMAGE_CAL_CONFIRM_MS       15000U   /* re-read before acting on a delta */
-#define IMAGE_CAL_TX_QUIET_MS      60000U   /* let PA self-heating decay first */
 
-/* Two unrelated jobs that share one precondition (chip idle) and one
- * cadence; kept in separate functions. */
 void LoRaRadio::radioMaintenance()
 {
-	/* Never mid-TX or mid-RX: both jobs warm-sleep the chip. The RX counters
-	 * cannot see a packet landing now; isReceiving() can. */
+	/* Never mid-TX or mid-RX: the recalibration warm-sleeps the chip. The RX
+	 * counters cannot see a packet landing now; isReceiving() can. */
 	if (atomic_get(&_tx_active) || isReceiving()) {
 		return;
 	}
 
 	uint32_t now = (uint32_t)k_uptime_get_32();
 
-	/* Silence telemetry on every family (diagnostic only). */
+	/* Silence telemetry on every family (diagnostic only). Errored frames
+	 * count as activity: RF reached the demodulator. */
 	uint32_t rx_now = (uint32_t)atomic_get(&_packets_recv) +
 			  (uint32_t)atomic_get(&_packets_recv_errors);
 
-	if (rx_now != _agc_rx_count_shadow || _agc_last_activity_ms == 0) {
+	if (rx_now != _silence_rx_count || _silence_since_ms == 0) {
+		_silence_rx_count = rx_now;
+		_silence_since_ms = now ? now : 1;
 		_silence_last_report_ms = 0;   /* traffic — reset the reporter */
 	} else {
-		uint32_t silent_ms = now - _agc_last_activity_ms;
+		uint32_t silent_ms = now - _silence_since_ms;
 
 		if (silent_ms >= SILENCE_REPORT_MS &&
 		    (_silence_last_report_ms == 0 ||
@@ -1321,39 +1293,10 @@ void LoRaRadio::radioMaintenance()
 		}
 	}
 
-	agcIdleMaintenance(now);
 	imageCalMaintenance(now);
 }
 
-/* Receiver watchdog: a stuck AGC shows up as total silence. */
-void LoRaRadio::agcIdleMaintenance(uint32_t now)
-{
-	if (!hwNeedsAgcReset()) {
-		return;
-	}
-
-	/* Errored frames count as proof of life: RF reached the demodulator.
-	 * Counting only good packets would reset a node that is out of range. */
-	uint32_t rx_total = (uint32_t)atomic_get(&_packets_recv) +
-			    (uint32_t)atomic_get(&_packets_recv_errors);
-
-	if (rx_total != _agc_rx_count_shadow || _agc_last_activity_ms == 0) {
-		_agc_rx_count_shadow = rx_total;
-		_agc_last_activity_ms = now ? now : 1;
-	} else if ((now - _agc_last_activity_ms) >= AGC_IDLE_RESET_MS &&
-		   _agc_rssi_frozen >= AGC_STUCK_RSSI_SAMPLES) {
-		LOG_INF("agc: %u ms silent AND %u frozen floor samples at %d dBm — resetting AGC",
-			(unsigned)(now - _agc_last_activity_ms),
-			(unsigned)_agc_rssi_frozen, (int)_agc_rssi_last);
-		hwResetAgc();
-		/* hwResetAgc() leaves the chip out of RX by contract, so this is
-		 * a genuine re-entry and re-arms the duty cycle if one is set. */
-		startReceive();
-		_agc_last_activity_ms = now ? now : 1;
-	}
-}
-
-/* Front-end image calibration against temperature drift. */
+/* The drivers' temperature-dependent calibrations. */
 void LoRaRadio::imageCalMaintenance(uint32_t now)
 {
 	if (!hwHasDriftRecal()) {
@@ -1362,13 +1305,6 @@ void LoRaRadio::imageCalMaintenance(uint32_t now)
 
 	/* Own slow cadence, see IMAGE_CAL_POLL_MS. */
 	if (_image_cal_started && (now - _image_cal_last_ms) < _image_cal_wait_ms) {
-		return;
-	}
-
-	/* Wait out our own PA self-heating. Returns without stamping, so the
-	 * retry is the next pass, not the next poll window. */
-	if (_last_tx_start_ms != 0 &&
-	    (now - _last_tx_start_ms) < IMAGE_CAL_TX_QUIET_MS) {
 		return;
 	}
 
@@ -1411,11 +1347,19 @@ void LoRaRadio::imageCalMaintenance(uint32_t now)
 		return;
 	}
 
-	_image_cal_confirming = false;
-	LOG_INF("imagecal: chip temp moved %d C (%d -> %d) — recalibrating",
-		delta, (int)_image_cal_last_temp_c, (int)temp_c);
-	hwRecalibrate();
+	int ret = hwRecalibrate();
+
 	startReceive();
+	if (ret < 0) {
+		/* The radio was in use: still confirmed, try again shortly */
+		_image_cal_wait_ms = IMAGE_CAL_CONFIRM_MS;
+		LOG_DBG("imagecal: deferred (%d)", ret);
+		return;
+	}
+
+	_image_cal_confirming = false;
+	LOG_INF("imagecal: board temp moved %d C (%d -> %d), recalibrated",
+		delta, (int)_image_cal_last_temp_c, (int)temp_c);
 	_image_cal_last_temp_c = temp_c;
 }
 

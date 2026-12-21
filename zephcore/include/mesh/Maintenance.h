@@ -4,7 +4,7 @@
  *
  * maintenanceLoop() used to be driven by a fixed periodic tick (the 5 s
  * "housekeeping" timer).  Every item inside it is really either a deadline
- * (AGC reset, CAD probe, advert timers, tempradio revert) or a sampler with
+ * (CAD probe, advert timers, tempradio revert) or a sampler with
  * its own interval (noise floor) — nothing needs a poll.  The msUntilNext*()
  * queries below let the event loop ask "when does maintenance next have work?"
  * and arm a single one-shot wake for exactly that moment, so an otherwise idle

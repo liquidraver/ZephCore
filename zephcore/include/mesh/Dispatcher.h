@@ -75,7 +75,7 @@ public:
   virtual void triggerNoiseFloorCalibrate(int threshold) { }
 
   // ZEPHCORE: no setCADEnabled() (CAD is always LBT inside the driver) and no
-  // resetAGC() (the AGC unstick is part of radioMaintenance()). Left out so a
+  // resetAGC() (the 0x08B5 fix prevents the lockup, LLD 03 §36). Left out so a
   // port calling them fails to compile instead of silently doing nothing.
 
   virtual bool isInRecvMode() const = 0;
@@ -143,8 +143,8 @@ public:
   // airtime), same time base; 0 = unknown (a CRC/header error, or none).
   virtual uint32_t getLastRxStartMillis() { return 0; }
 
-  // Receiver hygiene (deaf-aware AGC unstick, temperature-drift recal). Both
-  // sleep the radio, so called only from the maintenance tick.
+  // Receiver hygiene (temperature-drift recal). It sleeps the radio, so
+  // called only from the maintenance tick.
   virtual void radioMaintenance() { }
   // Milliseconds until this radio's periodic work next needs a call, or
   // MAINTENANCE_IDLE when nothing is pending.

@@ -40,7 +40,7 @@ index 06708438c..746c79470 100644
  
  zephyr_library_sources_ifdef(CONFIG_LORA_GFSK
 diff --git a/drivers/lora/native/sx126x/sx126x.c b/drivers/lora/native/sx126x/sx126x.c
-index 39d7cd469..f93ddcd4b 100644
+index 39d7cd469..af0e60b4a 100644
 --- a/drivers/lora/native/sx126x/sx126x.c
 +++ b/drivers/lora/native/sx126x/sx126x.c
 @@ -6,16 +6,55 @@
@@ -304,10 +304,10 @@ index 39d7cd469..f93ddcd4b 100644
  {
 -	uint8_t val = boosted ? SX126X_RX_GAIN_BOOSTED : SX126X_RX_GAIN_POWER_SAVING;
 +	struct sx126x_data *data = dev->data;
-+
+ 
 +	return SX126X_RX_GAIN_VAL(data->agc_sensi_adjust, boosted);
 +}
- 
++
 +int sx126x_set_rx_gain(const struct device *dev, bool boosted)
 +{
 +	uint8_t val = sx126x_rx_gain_byte(dev, boosted);
@@ -792,7 +792,7 @@ index 39d7cd469..f93ddcd4b 100644
  	/* Clear handled IRQs */
  	ret = sx126x_clear_irq_status(dev, irq_status);
  	if (ret < 0) {
-@@ -849,6 +1295,72 @@ static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
+@@ -849,6 +1295,70 @@ static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
  	return 0;
  }
  
@@ -834,9 +834,7 @@ index 39d7cd469..f93ddcd4b 100644
 +	return sx126x_reapply_rx_gain(dev);
 +}
 +
-+/* (Re)arm the RX duty cycle.  No Calibrate(ALL) here: the jammed-AGC remedy
-+ * runs from sx126x_reset_agc() on silence, and a fresh entry calibrates in
-+ * sx126x_rx_prepare().  No retention-list write either: the list lives in
++/* (Re)arm the RX duty cycle.  No retention-list write: the list lives in
 + * retention memory and survives the chip's own sleep->RX wakes, so it is
 + * installed once at init.  StopTimerOnPreamble is re-issued with
 + * SetRxDutyCycle as insurance against preambles clipped at the window tail.
@@ -865,7 +863,7 @@ index 39d7cd469..f93ddcd4b 100644
  static int sx126x_set_configured_packet_params(const struct device *dev, uint8_t payload_len,
  					       bool adjust_len_implicit)
  {
-@@ -893,7 +1405,7 @@ int sx126x_config_carrier(const struct device *dev, uint32_t frequency, int8_t t
+@@ -893,7 +1403,7 @@ int sx126x_config_carrier(const struct device *dev, uint32_t frequency, int8_t t
  		return ret;
  	}
  
@@ -874,7 +872,7 @@ index 39d7cd469..f93ddcd4b 100644
  }
  
  static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
-@@ -938,6 +1450,15 @@ static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
+@@ -938,6 +1448,15 @@ static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
  		return ret;
  	}
  
@@ -890,7 +888,7 @@ index 39d7cd469..f93ddcd4b 100644
  	/* Set modulation parameters */
  	ret = bandwidth_to_reg(config->bandwidth, &bw_reg);
  	__ASSERT_NO_MSG(ret == 0);
-@@ -948,6 +1469,12 @@ static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
+@@ -948,6 +1467,12 @@ static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
  		return ret;
  	}
  
@@ -903,7 +901,7 @@ index 39d7cd469..f93ddcd4b 100644
  	/* Set sync word */
  	ret = sx126x_set_sync_word(dev, config);
  	if (ret < 0) {
-@@ -960,6 +1487,12 @@ static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
+@@ -960,6 +1485,12 @@ static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
  		return ret;
  	}
  
@@ -916,7 +914,7 @@ index 39d7cd469..f93ddcd4b 100644
  	data->gfsk = false;
  	LOG_DBG("Config: freq=%u, SF=%d, BW=%d, CR=%d, power=%d",
  		config->frequency, config->datarate, config->bandwidth,
-@@ -1025,6 +1558,37 @@ static int sx126x_send_packet(const struct device *dev, const uint8_t *data_buf,
+@@ -1025,6 +1556,37 @@ static int sx126x_send_packet(const struct device *dev, const uint8_t *data_buf,
  	/* Enable antenna and set TX path */
  	sx126x_set_rf_path(dev, true, true);
  
@@ -954,51 +952,7 @@ index 39d7cd469..f93ddcd4b 100644
  	/* Start transmission */
  	return sx126x_set_tx(dev, timeout_ms);
  }
-@@ -1032,8 +1596,43 @@ static int sx126x_send_packet(const struct device *dev, const uint8_t *data_buf,
- /* Set the radio up for the receptions that follow */
- static int sx126x_rx_prepare(const struct device *dev)
- {
-+	struct sx126x_data *data = dev->data;
-+	const struct sx126x_hal_config *hal_cfg = dev->config;
- 	int ret;
- 
-+	/* A fresh duty-cycle entry starts the receiver from a clean AGC state:
-+	 * Calibrate(ALL) re-initialises the analog front end, which the cycle's
-+	 * own wakes never do.  It reverts image calibration to the 902-928 MHz
-+	 * default and resets the DIO2 RF-switch role, so both are restored, and
-+	 * the AGC band calibration is re-installed as insurance.  ~5 ms, paid
-+	 * once per entry.
-+	 */
-+	if (data->common.op == LORA_RADIO_OP_RX_DUTY_CYCLE) {
-+		ret = sx126x_calibrate(dev, SX126X_CALIBRATE_ALL);
-+		if (ret < 0) {
-+			return ret;
-+		}
-+		k_busy_wait(5000);
-+		ret = sx126x_hal_wait_busy(dev, 50);
-+		if (ret < 0) {
-+			return ret;
-+		}
-+		ret = sx126x_calibrate_image(dev, data->config.frequency);
-+		if (ret < 0) {
-+			return ret;
-+		}
-+		ret = sx126x_apply_agc_band_cal(dev, data->config.frequency);
-+		if (ret < 0) {
-+			return ret;
-+		}
-+		if (hal_cfg->dio2_tx_enable) {
-+			ret = sx126x_set_dio2_as_rf_switch(dev, true);
-+			if (ret < 0) {
-+				return ret;
-+			}
-+		}
-+	}
-+
- 	ret = sx126x_set_configured_packet_params(dev, SX126X_MAX_PAYLOAD_LEN, true);
- 	if (ret < 0) {
- 		return ret;
-@@ -1065,7 +1664,7 @@ static uint32_t sx126x_airtime(const struct device *dev, uint32_t data_len)
+@@ -1065,7 +1627,7 @@ static uint32_t sx126x_airtime(const struct device *dev, uint32_t data_len)
  					!data->config.packet_crc_disable, data_len);
  }
  
@@ -1007,7 +961,7 @@ index 39d7cd469..f93ddcd4b 100644
  {
  	uint8_t buf[1];
  	int ret;
-@@ -1091,7 +1690,7 @@ static int sx126x_start_cw(const struct device *dev, uint32_t frequency, int8_t
+@@ -1091,7 +1653,7 @@ static int sx126x_start_cw(const struct device *dev, uint32_t frequency, int8_t
  
  	/* Set PA config and TX power */
  	ret = sx126x_hal_configure_tx_params(dev, tx_power, frequency,
@@ -1016,7 +970,7 @@ index 39d7cd469..f93ddcd4b 100644
  	if (ret < 0) {
  		return ret;
  	}
-@@ -1107,21 +1706,23 @@ static const struct lora_radio_ops sx126x_radio_ops = {
+@@ -1107,21 +1669,23 @@ static const struct lora_radio_ops sx126x_radio_ops = {
  	.irq_tx_done = SX126X_IRQ_TX_DONE,
  	.irq_rx_done = SX126X_IRQ_RX_DONE,
  	.irq_timeout = SX126X_IRQ_RX_TX_TIMEOUT,
@@ -1045,7 +999,7 @@ index 39d7cd469..f93ddcd4b 100644
  };
  
  static DEVICE_API(lora, sx126x_lora_api) = {
-@@ -1130,16 +1731,492 @@ static DEVICE_API(lora, sx126x_lora_api) = {
+@@ -1130,16 +1694,432 @@ static DEVICE_API(lora, sx126x_lora_api) = {
  	.config_gfsk = sx126x_lora_config_gfsk,
  #endif
  	.send = lora_radio_send,
@@ -1102,6 +1056,40 @@ index 39d7cd469..f93ddcd4b 100644
 +	return -((int16_t)buf[0] >> 1);
 +}
 +
++int sx126x_recalibrate(const struct device *dev)
++{
++	struct sx126x_data *data = dev->data;
++	enum lora_radio_op op;
++	int ret;
++
++	if (k_mutex_lock(&data->common.lock, K_NO_WAIT) != 0) {
++		return -EBUSY;
++	}
++
++	op = data->common.op;
++	if ((op != LORA_RADIO_OP_RX && op != LORA_RADIO_OP_RX_DUTY_CYCLE) ||
++	    data->common.waiter != NULL || SX126X_IS_GFSK(data) || sx126x_is_receiving(dev)) {
++		k_mutex_unlock(&data->common.lock);
++		return -EBUSY;
++	}
++
++	/* Calibrate is specified from STDBY_RC only (DS sec 13.1.12) */
++	ret = sx126x_stop(dev, op);
++	sx126x_set_rf_path(dev, false, false);
++	if (ret == 0) {
++		ret = sx126x_calibrate(dev, SX126X_CALIBRATE_RC64K);
++	}
++	if (ret == 0) {
++		ret = sx126x_calibrate_image(dev, data->config.frequency);
++	}
++
++	sx126x_set_rf_path(dev, true, false);
++	lora_radio_rx_restart(dev);
++
++	k_mutex_unlock(&data->common.lock);
++	return ret;
++}
++
 +void sx126x_set_rx_boost(const struct device *dev, bool enable)
 +{
 +	struct sx126x_data *data = dev->data;
@@ -1155,100 +1143,6 @@ index 39d7cd469..f93ddcd4b 100644
 +	k_mutex_unlock(&data->common.lock);
 +
 +	return true;
-+}
-+
-+void sx126x_reset_agc(const struct device *dev)
-+{
-+	struct sx126x_data *data = dev->data;
-+	const struct sx126x_hal_config *config = dev->config;
-+	uint8_t sleep_cfg = SX126X_SLEEP_WARM_START;
-+	int ret;
-+
-+	/* Bounded wait: a long packet holds the lock for its airtime, and the
-+	 * caller (the mesh thread) retries on its next maintenance pass. */
-+	if (k_mutex_lock(&data->common.lock, K_MSEC(50)) != 0) {
-+		LOG_WRN("reset_agc: mutex busy, skipping this cycle");
-+		return;
-+	}
-+
-+	/* Ends the reception; the caller re-enters it afterwards */
-+	lora_radio_zc_recv_async(dev, NULL, NULL);
-+
-+	ret = lora_radio_op_begin(dev, LORA_RADIO_OP_CONFIG);
-+	if (ret < 0) {
-+		LOG_WRN("reset_agc: radio busy (%d), skipping this cycle", ret);
-+		goto unlock;
-+	}
-+
-+	/* Out of RX first: SetSleep is specified from STDBY only (DS sec
-+	 * 13.1.1) and Calibrate from STDBY_RC only (DS sec 13.1.12). */
-+	ret = sx126x_set_standby(dev, SX126X_STANDBY_RC);
-+	if (ret < 0) {
-+		goto end;
-+	}
-+
-+	/* Warm sleep powers the analog front end down, which resets the AGC,
-+	 * and keeps the register configuration. */
-+	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_SLEEP, &sleep_cfg, 1);
-+	if (ret < 0) {
-+		goto end;
-+	}
-+	k_busy_wait(500);
-+
-+	/* Wake to STDBY_RC with a raw NSS edge: in sleep BUSY is high, and a
-+	 * command would wait out the HAL's 1000 ms BUSY timeout first. */
-+	ret = sx126x_hal_wakeup(dev);
-+	if (ret < 0) {
-+		goto end;
-+	}
-+
-+	/* Full recalibration: ADC, PLL, image, RC oscillators */
-+	ret = sx126x_calibrate(dev, SX126X_CALIBRATE_ALL);
-+	if (ret < 0) {
-+		goto end;
-+	}
-+	k_busy_wait(5000);
-+	ret = sx126x_hal_wait_busy(dev, 50);
-+	if (ret < 0) {
-+		goto end;
-+	}
-+
-+	/* Calibrate(0x7F) defaults image cal to the 902-928 MHz band */
-+	if (data->common.configured) {
-+		ret = sx126x_calibrate_image(dev, data->config.frequency);
-+		if (ret < 0) {
-+			goto end;
-+		}
-+	}
-+
-+	/* Calibrate(ALL) is the one operation that might disturb the retention
-+	 * list, and it is off the packet path: re-assert it here. Idempotent. */
-+	ret = sx126x_install_retention_list(dev);
-+	if (ret < 0) {
-+		LOG_ERR("AGC reset: retention/workaround restore failed: %d", ret);
-+		goto end;
-+	}
-+
-+	/* Calibrate resets the DIO2 RF-switch role */
-+	if (config->dio2_tx_enable) {
-+		ret = sx126x_set_dio2_as_rf_switch(dev, true);
-+		if (ret < 0) {
-+			goto end;
-+		}
-+	}
-+
-+	if (data->rx_boost_enabled) {
-+		ret = sx126x_set_rx_gain(dev, true);
-+	}
-+
-+end:
-+	if (ret < 0) {
-+		LOG_ERR("AGC reset failed: %d", ret);
-+	}
-+	/* Back to rest: sleeps the chip and frees the radio */
-+	lora_radio_op_end(dev, ret);
-+unlock:
-+	k_mutex_unlock(&data->common.lock);
 +}
 +
 +uint32_t sx126x_get_wakeup_time_us(const struct device *dev)
@@ -1541,7 +1435,7 @@ index 39d7cd469..f93ddcd4b 100644
  #ifdef CONFIG_PM_DEVICE
  static int sx126x_pm_action(const struct device *dev,
  			    enum pm_device_action action)
-@@ -1162,12 +2239,28 @@ static int sx126x_pm_action(const struct device *dev,
+@@ -1162,12 +2142,28 @@ static int sx126x_pm_action(const struct device *dev,
  }
  #endif
  
@@ -1570,7 +1464,7 @@ index 39d7cd469..f93ddcd4b 100644
  
  	/* Initialize HAL */
  	ret = sx126x_hal_init(dev);
-@@ -1209,6 +2302,7 @@ static int sx126x_init(const struct device *dev)
+@@ -1209,6 +2205,7 @@ static int sx126x_init(const struct device *dev)
  
  #define SX126X_INIT(node_id, variant_in)							\
  	static struct sx126x_data sx126x_data_##node_id;					\
@@ -1578,7 +1472,7 @@ index 39d7cd469..f93ddcd4b 100644
  												\
  	static const struct sx126x_hal_config sx126x_config_##node_id = {			\
  		.common = { .ops = &sx126x_radio_ops },						\
-@@ -1220,6 +2314,7 @@ static int sx126x_init(const struct device *dev)
+@@ -1220,6 +2217,7 @@ static int sx126x_init(const struct device *dev)
  		.antenna_enable = GPIO_DT_SPEC_GET_OR(node_id, antenna_enable_gpios, {0}),	\
  		.tx_enable = GPIO_DT_SPEC_GET_OR(node_id, tx_enable_gpios, {0}),		\
  		.rx_enable = GPIO_DT_SPEC_GET_OR(node_id, rx_enable_gpios, {0}),		\
@@ -1586,7 +1480,7 @@ index 39d7cd469..f93ddcd4b 100644
  		.dio2_tx_enable = DT_PROP(node_id, dio2_tx_enable),				\
  		.dio3_tcxo_enable = DT_NODE_HAS_PROP(node_id, dio3_tcxo_voltage),		\
  		.dio3_tcxo_voltage = DT_PROP_OR(node_id, dio3_tcxo_voltage, 0),			\
-@@ -1227,6 +2322,7 @@ static int sx126x_init(const struct device *dev)
+@@ -1227,6 +2225,7 @@ static int sx126x_init(const struct device *dev)
  		.rx_boosted = DT_PROP(node_id, rx_boosted),					\
  		.regulator_ldo = DT_PROP(node_id, regulator_ldo),				\
  		.force_ldro = DT_PROP(node_id, force_ldro),					\
@@ -1594,7 +1488,7 @@ index 39d7cd469..f93ddcd4b 100644
  	};											\
  												\
  	PM_DEVICE_DT_DEFINE(node_id, sx126x_pm_action);						\
-@@ -1254,6 +2350,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
+@@ -1254,6 +2253,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
  
  #define SX126X_STM32WL_INIT(inst)						\
  	static struct sx126x_data sx126x_stm32wl_data_##inst;			\
@@ -1603,7 +1497,7 @@ index 39d7cd469..f93ddcd4b 100644
  										\
  	static const struct sx126x_hal_config sx126x_stm32wl_config_##inst = {	\
  		.common = { .ops = &sx126x_radio_ops },				\
-@@ -1270,6 +2368,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
+@@ -1270,6 +2271,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
  						      {0}),			\
  		.rx_enable = GPIO_DT_SPEC_INST_GET_OR(inst, rx_enable_gpios,	\
  						      {0}),			\
@@ -1612,7 +1506,7 @@ index 39d7cd469..f93ddcd4b 100644
  		.dio2_tx_enable = DT_INST_PROP(inst, dio2_tx_enable),		\
  		.dio3_tcxo_enable = DT_INST_NODE_HAS_PROP(inst, dio3_tcxo_voltage), \
  		.dio3_tcxo_voltage = DT_INST_PROP_OR(inst, dio3_tcxo_voltage, 0), \
-@@ -1278,6 +2378,7 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
+@@ -1278,6 +2281,7 @@ DT_FOREACH_STATUS_OKAY_VARGS(semtech_llcc68, SX126X_INIT, SX126X_LLCC68)
  		.rx_boosted = DT_INST_PROP(inst, rx_boosted),			\
  		.regulator_ldo = DT_INST_PROP(inst, regulator_ldo),		\
  		.force_ldro = DT_INST_PROP(inst, force_ldro),			\

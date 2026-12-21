@@ -11,9 +11,6 @@ extern "C" {
 
 namespace mesh {
 
-/* The one family with the jammed-AGC fault, so reset_agc is set (the remedy
- * re-issues CalibrateImage itself); drift recalibration is not specified by
- * the datasheet, so recalibrate stays NULL. */
 const LoRaRadioOps kLoRaRadioOps = {
 	.sx127x = false,
 	.rssi_inst = sx126x_get_rssi_inst,
@@ -25,8 +22,7 @@ const LoRaRadioOps kLoRaRadioOps = {
 	.wakeup_time_us = sx126x_get_wakeup_time_us,
 	.dc_restarts = sx126x_get_dc_timeout_restarts,
 	.reset_dc_restarts = sx126x_reset_dc_timeout_restarts,
-	.reset_agc = sx126x_reset_agc,
-	.recalibrate = nullptr,
+	.recalibrate = sx126x_recalibrate,
 	.cad_probe = sx126x_cad_probe,
 	.cad_rx_outcome = sx126x_cad_rx_outcome,
 	.cad_rx_timeout_ms = sx126x_cad_rx_timeout_ms,

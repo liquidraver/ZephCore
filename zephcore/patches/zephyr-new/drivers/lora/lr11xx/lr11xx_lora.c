@@ -1103,28 +1103,26 @@ static void lr11xx_recalibrate_locked(struct lr11xx_data *data)
 	data->in_standby = true;
 }
 
-/* Redo the frequency-dependent calibrations after temperature drift. Not
- * an AGC reset: that is an SX126x remedy, and on this part it cost packets.
+/* Redo the frequency-dependent calibrations after temperature drift.
  * Ends the reception; the caller re-enters it with startReceive(). */
-void lr11xx_recalibrate(const struct device *dev)
+int lr11xx_recalibrate(const struct device *dev)
 {
 	struct lr11xx_data *data = dev->data;
 
 	if (!data->common.configured) {
-		return;
+		return -EBUSY;
 	}
 
-	/* Bounded, for the same reason sx126x_reset_agc() bounds its own: a long
-	 * packet holds this lock for its full airtime, and K_FOREVER would stall
-	 * the dispatcher thread for all of it. */
+	/* Bounded: a long packet holds this lock for its full airtime, and
+	 * K_FOREVER would stall the dispatcher thread for all of it. */
 	if (k_mutex_lock(&data->common.lock, K_MSEC(50)) != 0) {
 		LOG_DBG("recalibrate: lock busy, deferring");
-		return;
+		return -EBUSY;
 	}
 	if (lr11xx_dc_rx_in_flight(dev)) {
 		LOG_DBG("recalibrate: reception in flight, deferring");
 		k_mutex_unlock(&data->common.lock);
-		return;
+		return -EBUSY;
 	}
 
 	lora_radio_zc_recv_async(dev, NULL, NULL);
@@ -1132,13 +1130,14 @@ void lr11xx_recalibrate(const struct device *dev)
 	if (lora_radio_op_begin(dev, LORA_RADIO_OP_CONFIG) < 0) {
 		LOG_DBG("recalibrate: radio busy, deferring");
 		k_mutex_unlock(&data->common.lock);
-		return;
+		return -EBUSY;
 	}
 
 	lr11xx_recalibrate_locked(data);
 
 	lora_radio_op_end(dev, 0);
 	k_mutex_unlock(&data->common.lock);
+	return 0;
 }
 
 uint8_t lr11xx_cad_peak_min(void)

@@ -136,13 +136,11 @@ public:
 			  uint8_t stored_base = 0) override;
 	uint8_t cadBasePeak() override;
 	void cadMaintenance() override;
-	/** Deaf-aware AGC unstick + temperature-drift recalibration.
+	/** RX-silence report + temperature-drift recalibration.
 	 *  Called from Dispatcher::maintenanceLoop(); never on the packet path. */
 	void radioMaintenance() override;
 
 private:
-	/* The two unrelated jobs radioMaintenance() drives; see its comment. */
-	void agcIdleMaintenance(uint32_t now);
 	void imageCalMaintenance(uint32_t now);
 public:
 	uint32_t msUntilNextMaintenance() override;
@@ -223,13 +221,11 @@ private:
 	uint8_t hwCadPeakMin() override { return _ops.cad_peak_min ? _ops.cad_peak_min() : 0; }
 	uint8_t hwCadPeakMax() override { return _ops.cad_peak_max ? _ops.cad_peak_max() : 0; }
 
-	/* Receiver hygiene (radioMaintenance()). Both leave the driver out of RX,
-	 * so the caller's startReceive() is a real re-entry. Only the SX126x has
-	 * the jammed-AGC fault; only the LR families specify drift recalibration. */
-	bool hwNeedsAgcReset() const { return _ops.reset_agc != nullptr; }
-	void hwResetAgc() { if (_ops.reset_agc) { _ops.reset_agc(_dev); } }
+	/* Drift recalibration (radioMaintenance()); only the LR families specify
+	 * it. Leaves the driver out of RX, so the caller's startReceive() is a
+	 * real re-entry. */
 	bool hwHasDriftRecal() const { return _ops.recalibrate != nullptr; }
-	void hwRecalibrate() { if (_ops.recalibrate) { _ops.recalibrate(_dev); } }
+	int hwRecalibrate() { return _ops.recalibrate(_dev); }
 
 	/* Deaf time per duty-cycle wake (context restore + PLL + TCXO start), in
 	 * us, counted against the catch budget (DS §13.1.7). 1500 suits XTAL
@@ -321,18 +317,6 @@ private:
 	uint32_t _dc_last_rx_us;
 	uint32_t _dc_last_sleep_us;
 
-	/* agcIdleMaintenance() bookkeeping.  RX activity is inferred by sampling the
-	 * existing packet counters rather than timestamping in the RX callback,
-	 * so nothing is added to the ISR path. */
-	uint32_t _agc_rx_count_shadow;
-	uint32_t _agc_last_activity_ms;
-
-	/* Stuck-AGC corroboration.  The noise-floor sampler already produces an
-	 * RSSI every interval; a desensitised front end reports a frozen one.
-	 * Free evidence — no extra command, no extra wake. */
-	int16_t  _agc_rssi_last;
-	uint8_t  _agc_rssi_frozen;
-
 	/* Sampler diagnostics for `get cad` (no behaviour depends on them): reads
 	 * ok/busy, bursts abandoned, and attempts refused before a burst started
 	 * (duty-cycle sleep), without which "refused" and "fine" both read b0/a0;
@@ -345,8 +329,11 @@ private:
 	uint32_t _rssi_confirms;
 	uint32_t _rssi_below_min;
 
-	/* Silence tracking for deafness hunting.  Reports only; the recovery
-	 * decision lives in agcIdleMaintenance() and is family-gated. */
+	/* Silence tracking for deafness hunting.  Reports only.  RX activity is
+	 * inferred by sampling the existing packet counters rather than
+	 * timestamping in the RX callback, so nothing is added to the ISR path. */
+	uint32_t _silence_rx_count;
+	uint32_t _silence_since_ms;
 	uint32_t _silence_last_report_ms;
 	int16_t  _image_cal_last_temp_c;
 
@@ -356,10 +343,6 @@ private:
 	uint32_t _image_cal_wait_ms;
 	bool     _image_cal_started;
 	bool     _image_cal_confirming;
-
-	/* Start of the last TX, for the drift poll's post-TX quiet window
-	 * (start-referenced: one stamp site; seconds against a minute). */
-	uint32_t _last_tx_start_ms;
 
 	/* LBT outcome per startSendRaw() (mesh thread): CAD clear and TX started,
 	 * CAD busy, any other driver error, refused before the driver (not ready,

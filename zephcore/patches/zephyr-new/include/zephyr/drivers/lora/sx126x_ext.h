@@ -54,6 +54,18 @@ bool sx126x_is_receiving(const struct device *dev);
 int8_t sx126x_get_last_snr_x4(const struct device *dev);
 
 /**
+ * @brief Redo the calibrations that drift with temperature
+ *
+ * RC64k (the duty-cycle sleep timer) and the image rejection.  The running
+ * reception is interrupted and resumed; nothing else is touched.
+ *
+ * @param dev LoRa device
+ * @return 0 when done, -EBUSY (nothing done) unless the radio is in RX with no
+ *         packet arriving, another negative errno on a bus error
+ */
+int sx126x_recalibrate(const struct device *dev);
+
+/**
  * @brief Enable/disable RX boosted mode
  *
  * Boosted mode increases LNA gain for +3dB sensitivity at +2mA cost.
@@ -100,19 +112,6 @@ bool sx126x_set_fem_rx_enable(const struct device *dev, bool enable);
  * @return true if BUSY pin is high (chip sleeping / processing)
  */
 bool sx126x_is_chip_busy(const struct device *dev);
-
-/**
- * @brief Reset AGC by performing warm sleep + full recalibration
- *
- * Warm sleep powers down the analog frontend (resets AGC gain state),
- * then Calibrate(0x7F) refreshes all blocks (ADC, PLL, image, oscillators).
- * Re-applies DIO2 RF switch, RX boosted gain, and image calibration afterward.
- *
- * Must be called while NOT actively receiving a packet.
- *
- * @param dev LoRa device
- */
-void sx126x_reset_agc(const struct device *dev);
 
 /**
  * @brief Radio deaf time per duty-cycle wake transition, in microseconds

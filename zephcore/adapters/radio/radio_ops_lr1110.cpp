@@ -11,9 +11,8 @@ extern "C" {
 
 namespace mesh {
 
-/* No AGC reset: this part has no jammed-AGC fault, and running the SX126x
- * remedy anyway cost packets (LLD 03 §13). Drift recalibration is specified
- * (UM: image cal after > 10 C), with the temperature from the board. */
+/* Drift recalibration is specified (UM: image cal after > 10 C), with the
+ * temperature from the board. */
 const LoRaRadioOps kLoRaRadioOps = {
 	.sx127x = false,
 	.rssi_inst = lr11xx_get_rssi_inst,
@@ -25,7 +24,6 @@ const LoRaRadioOps kLoRaRadioOps = {
 	.wakeup_time_us = lr11xx_get_wakeup_time_us,
 	.dc_restarts = lr11xx_get_dc_timeout_restarts,
 	.reset_dc_restarts = lr11xx_reset_dc_timeout_restarts,
-	.reset_agc = nullptr,
 	.recalibrate = lr11xx_recalibrate,
 	.cad_probe = lr11xx_cad_probe,
 	.cad_rx_outcome = lr11xx_cad_rx_outcome,

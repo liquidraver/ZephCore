@@ -1014,7 +1014,7 @@ static void lr20xx_set_pkt_params(struct lr20xx_data *data, uint8_t pld_len)
 
 	lr20xx_radio_lora_set_packet_params(&data->hal_ctx, &pkt);
 }
-/* Warm sleep + Calibrate (Semtech's AGC remedy shape). No CalibFE after it:
+/* Warm sleep + Calibrate. No CalibFE after it:
  * Calibrate here excludes image/front end (DS Table 6-28) and CalibFE
  * survives retention. No post-Calibrate delay: BUSY covers it. Caller
  * holds spi_mutex. */
@@ -1050,9 +1050,7 @@ static void lr20xx_recalibrate_locked(struct lr20xx_data *data)
 	/* Front end only on the drift path.  Image/FE calibration is valid for a
 	 * temperature range rather than forever (DS: "necessary if there is a
 	 * frequency change > 10MHz, or a temperature change > 10 C"), so it is
-	 * exactly what a temperature swing invalidates.  (This used to be
-	 * conditional, skipped by an "AGC reset" caller that no longer exists —
-	 * that fault belongs to the SX126x, not to this part.) */
+	 * exactly what a temperature swing invalidates. */
 	if (data->common.configured) {
 		lr20xx_calibrate_front_end(ctx, data->modem_cfg.frequency);
 	}
@@ -1101,26 +1099,26 @@ static bool lr20xx_dc_rx_in_flight(const struct device *dev)
 }
 
 /* Redo the frequency-dependent calibrations after temperature drift (warm
- * sleep, Calibrate, RX-boost re-apply, CalibFE). Not an AGC reset. Ends the
- * reception; the caller re-enters it with startReceive(). */
-void lr20xx_recalibrate(const struct device *dev)
+ * sleep, Calibrate, RX-boost re-apply, CalibFE). Ends the reception; the
+ * caller re-enters it with startReceive(). */
+int lr20xx_recalibrate(const struct device *dev)
 {
 	struct lr20xx_data *data = dev->data;
 
 	if (!data->common.configured) {
-		return;
+		return -EBUSY;
 	}
 
 	/* Bounded: a long packet holds this lock for its full airtime, and
 	 * K_FOREVER would stall the dispatcher thread for all of it. */
 	if (k_mutex_lock(&data->common.lock, K_MSEC(50)) != 0) {
 		LOG_DBG("recalibrate: lock busy, deferring");
-		return;
+		return -EBUSY;
 	}
 	if (lr20xx_dc_rx_in_flight(dev)) {
 		LOG_DBG("recalibrate: reception in flight, deferring");
 		k_mutex_unlock(&data->common.lock);
-		return;
+		return -EBUSY;
 	}
 
 	lora_radio_zc_recv_async(dev, NULL, NULL);
@@ -1128,13 +1126,14 @@ void lr20xx_recalibrate(const struct device *dev)
 	if (lora_radio_op_begin(dev, LORA_RADIO_OP_CONFIG) < 0) {
 		LOG_DBG("recalibrate: radio busy, deferring");
 		k_mutex_unlock(&data->common.lock);
-		return;
+		return -EBUSY;
 	}
 
 	lr20xx_recalibrate_locked(data);
 
 	lora_radio_op_end(dev, 0);
 	k_mutex_unlock(&data->common.lock);
+	return 0;
 }
 
 /* Is the receiver still live?  Conservative: true (leave it alone) whenever it

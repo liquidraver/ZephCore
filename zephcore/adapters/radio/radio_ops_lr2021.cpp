@@ -26,7 +26,7 @@ static int lr2021_format_freq_error(const struct device *dev, char *buf, int cap
 			st.mean_hz, st.min_hz, st.max_hz, (unsigned)st.count);
 }
 
-/* No AGC reset (no such fault on this part). Drift recalibration is specified.
+/* Drift recalibration is specified.
  * Adaptive CAD probing runs CAD_ONLY plus an explicit SetRx in the driver,
  * so the 524 ms cad_timeout never bounds it; not yet hardware-verified on an
  * LR2021 (LLD 05). */
@@ -41,7 +41,6 @@ const LoRaRadioOps kLoRaRadioOps = {
 	.wakeup_time_us = lr20xx_get_wakeup_time_us,
 	.dc_restarts = lr20xx_get_dc_timeout_restarts,
 	.reset_dc_restarts = lr20xx_reset_dc_timeout_restarts,
-	.reset_agc = nullptr,
 	.recalibrate = lr20xx_recalibrate,
 	.cad_probe = lr20xx_cad_probe,
 	.cad_rx_outcome = lr20xx_cad_rx_outcome,
