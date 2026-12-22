@@ -97,7 +97,7 @@ static uint32_t store_size(void)
 /* The block the MCUboot trailer starts in, up to the end of the slot */
 static uint32_t end_blocks(void)
 {
-	return ROUND_DOWN(store_size(), GDFU_ERASE_BLOCK);
+	return ROUND_DOWN(slot->fa_off + store_size(), GDFU_ERASE_BLOCK) - slot->fa_off;
 }
 
 static int op_begin(uint32_t size)
@@ -122,7 +122,7 @@ static int op_erase(uint32_t offset, uint32_t len)
 	if (offset >= end_blocks()) {
 		return 0;   /* op_begin() did */
 	}
-	ret = flash_area_erase(slot, offset, len);
+	ret = flash_area_erase(slot, offset, MIN(len, end_blocks() - offset));
 	if (ret != 0) {
 		LOG_ERR("slot erase failed: %d", ret);
 	}
@@ -263,7 +263,8 @@ void gdfu_target_run(void)
 	    op_set_tx_power(GDFU_DEFAULT_TX_POWER_DBM) != 0) {
 		return;
 	}
-	gdfu_session_init(&session, &ops, inflate, gdfu_target_id(), ZEPHCORE_GDFU_FWID, profile);
+	gdfu_session_init(&session, &ops, inflate, gdfu_target_id(), ZEPHCORE_GDFU_FWID, profile,
+			  slot->fa_off);
 	LOG_INF("GDFU target 0x%08x, %u Hz", session.target_id,
 		gdfu_profile_frequency(profile));
 

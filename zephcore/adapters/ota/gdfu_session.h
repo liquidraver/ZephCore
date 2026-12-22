@@ -32,6 +32,7 @@ extern "C" {
 #define GDFU_CAP_FAST_LINK 0x01
 #define GDFU_FLAG_MORE     0x01   /* another DATA frame of the burst follows */
 
+/* The flash erases these far faster than sectors, at aligned addresses only */
 #define GDFU_ERASE_BLOCK 65536U
 
 #define GDFU_DEFAULT_TX_POWER_DBM 10
@@ -81,7 +82,7 @@ struct gdfu_session_ops {
 	int64_t (*uptime_ms)(void);
 	/* Clear the end of the store; -EFBIG when size bytes do not fit. */
 	int (*begin)(uint32_t size);
-	/* Erase, as far as the store reaches. offset and len are whole blocks. */
+	/* Erase, as far as the store reaches */
 	int (*erase)(uint32_t offset, uint32_t len);
 	/* -EFBIG past the end of the store */
 	int (*write)(uint32_t offset, const uint8_t *data, uint16_t len);
@@ -116,6 +117,7 @@ struct gdfu_session {
 	uint16_t rx_crc;           /* of the app_size bytes as received */
 	uint32_t stored;           /* image bytes written, and their CRC-32 */
 	uint32_t stored_crc;
+	uint32_t store_addr;       /* flash address of the store */
 	uint32_t erased;           /* the store is erased up to here */
 	bool compressed;
 	bool fast;                 /* fast link agreed for this session */
@@ -124,7 +126,7 @@ struct gdfu_session {
 
 void gdfu_session_init(struct gdfu_session *s, const struct gdfu_session_ops *ops,
 		       struct gdfu_inflate *inflate, uint32_t target_id, uint16_t fwid,
-		       uint8_t profile);
+		       uint8_t profile, uint32_t store_addr);
 
 /* Apply the timeouts and return the state. */
 enum gdfu_state gdfu_session_poll(struct gdfu_session *s);
