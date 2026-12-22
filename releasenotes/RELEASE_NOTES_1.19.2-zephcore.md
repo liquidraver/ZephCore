@@ -63,11 +63,11 @@ On an nRF52 board with the GDFU Companion Bootloader, `start gdfu.proxy` reboots
 
 ## ESP32 nodes can be updated by radio
 
-`start gdfu` puts an ESP32 repeater (S3 or C-series with an SX126x), or a companion that has Bluetooth updates, into a
-mode that receives new firmware over radio from a GDFU proxy, as nRF52 boards with the GDFU bootloader do. Use the
-`-gdfu.zip` file for your board; a file for another board is refused. The mesh is off meanwhile, and an interrupted
-update leaves the current firmware in place. As with the other update methods the file is not signed, so use it only
-when you are ready to send the update. `start ota` works as before.
+`start gdfu` puts an ESP32 repeater (S3 or C-series with an SX126x) into a mode that receives new firmware
+over radio from a GDFU proxy, as nRF52 boards with the GDFU bootloader do. Use the `-gdfu.zip` file for your board; a
+file for another board is refused. The mesh is off meanwhile, and an interrupted update leaves the current firmware in
+place. As with the other update methods the file is not signed, so use it only when you are ready to send the update.
+`start ota` works as before, and companions still update over Bluetooth.
 
 ## Repeaters also hold back sweepers
 
