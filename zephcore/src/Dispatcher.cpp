@@ -187,6 +187,7 @@ void Dispatcher::loop() {
 
       // ZEPHCORE: the radio did not send it: back to the queue, once, with a
       // fresh channel check (upstream drops it). LLD 03 §38.
+      noteTxAttempt(outbound, outbound->_zc_tx_retried ? "txfail-drop" : "txfail", 0);
       if (!outbound->_zc_tx_retried) {
         outbound->_zc_tx_retried = true;
         outbound->_zc_lbt_since = 0;
