@@ -77,6 +77,9 @@ extern "C" void bt_ctlr_assert_handle(char *file, uint32_t line)
 #if IS_ENABLED(CONFIG_ZEPHCORE_WIFI_OTA)
 #include "wifi_ota.h"
 #endif
+#if IS_ENABLED(CONFIG_ZEPHCORE_GDFU)
+#include "gdfu_target.h"
+#endif
 
 /* LED configuration */
 /* With a PWM LED, led0 is the same pin and belongs to the PWM driver. */
@@ -711,6 +714,23 @@ int server_main(const ServerRole &role)
 #if DT_NODE_HAS_PROP(DT_ALIAS(led1), gpios)
 	if (gpio_is_ready_dt(&led1)) {
 		gpio_pin_configure_dt(&led1, GPIO_OUTPUT_INACTIVE);
+	}
+#endif
+
+#if IS_ENABLED(CONFIG_ZEPHCORE_GDFU)
+	/* `start gdfu` asked for this boot: no mesh, display dark, GPS off. */
+	if (gdfu_target_take_request()) {
+#if IS_ENABLED(CONFIG_ZEPHCORE_UI_DISPLAY)
+		if (mc_display_init() == 0) {
+			mc_display_off();
+		}
+#else
+		oled_sleep();
+#endif
+		gps_ensure_power_state(false);
+		gdfu_target_run();
+		(void)rtc_clock.getCurrentTime();  /* backs the time up for the next boot */
+		sys_reboot(SYS_REBOOT_COLD);
 	}
 #endif
 

@@ -71,6 +71,9 @@ add_executable(zephcore_unit
   unit/client_acl_tests.cpp
   unit/env_sensor_tests.cpp
   unit/radiacode_tests.cpp
+  unit/gdfu_tests.cpp
+  ${PRODUCTION}/adapters/ota/gdfu_session.c
+  ${PRODUCTION}/adapters/ota/gdfu_inflate.c
   support/hash_capture.cpp
   support/identity_utils_boundary.cpp
   ${PRODUCTION}/src/Dispatcher.cpp
@@ -108,6 +111,7 @@ target_include_directories(zephcore_unit PRIVATE
   ${PRODUCTION}/lib/monocypher
   ${PRODUCTION}/adapters/radio
   ${PRODUCTION}/adapters/sensors
+  ${PRODUCTION}/adapters/ota
   ${PRODUCTION}/patches/zephyr-new/include ${PRODUCTION}/patches/zephyr-new/drivers/lora/lr11xx)
 function(zephcore_test_options target)
   if(MSVC)
