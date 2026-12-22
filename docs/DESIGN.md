@@ -138,7 +138,7 @@ flowchart TB
         MAIN["construct objects, wire callbacks, run the event loop"]
     end
     subgraph L4["L4 Roles and app policy — app/"]
-        ROLES["CompanionMesh · RepeaterMesh · RoomServerMesh · SensorMesh · ObserverMesh · KissModem · PowerPolicy"]
+        ROLES["CompanionMesh · RepeaterMesh · RoomServerMesh · SensorMesh · ObserverMesh · KissModem · PowerPolicy · LowBattery"]
     end
     subgraph UI["Presentation — helpers/ui*"]
         UIX["display, button UI, joystick UI, buzzer, LEDs"]
@@ -211,6 +211,7 @@ flowchart TB
 | ZephyrSensorManager | L3 | upstream `SensorManager`: telemetry (`querySensors`), the `gps` setting |
 | Radiacode reader | L3 | optional (`radiacode.conf`, servers): BLE central reading a Radiacode meter into telemetry; main-thread state machine like the GPS manager |
 | PowerPolicy | L4 | low-battery auto-shutdown and battery alert, every companion |
+| LowBattery | L4 | eco and hibernate on a low battery, every server role, off by default |
 | UI (display, button UI, joystick UI) | Presentation | local interaction |
 
 ---
@@ -302,11 +303,14 @@ it polls external state. Repeater, room server and sensor share one loop (`serve
   hardware RTC when the board has one.
 
 ### 8.3 Power
-- The radio never sleeps (RX 24/7; optional RX duty-cycle sniff inside the driver).
+- The radio never sleeps (RX 24/7; optional RX duty-cycle sniff inside the driver), except in a server's low-battery
+  hibernate.
 - One power-off path (`zephcore_power_off()`: loads off, LoRa in reset, wake button armed, power latch last),
   reached by `poweroff`, the UI and the low-battery policy.
 - Low-battery policy for every companion (`PowerPolicy`): three low readings 30 s apart, never on external power,
   never on a reading under 2000 mV (no battery).
+- Low-battery mode for every server role, off by default (`LowBattery`, ADR 0020): eco by RAM override, then a reboot
+  into a wait with the radio off until the battery recovers. The check adds no wake of its own.
 - GPS: duty-cycled; holds the SoC light-sleep lock only while acquiring.
 - ESP32 companions on boards that declare it can light-sleep after `powersaving on` (off by default): never
   while a USB host is attached, the display is on or a BLE link is not yet encrypted.

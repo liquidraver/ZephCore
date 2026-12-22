@@ -25,6 +25,9 @@ extern "C" void power_diag_line(int n, char *out, size_t cap);  /* TEMPORARY: he
 #ifdef CONFIG_ZEPHCORE_RADIACODE
 #include <adapters/sensors/ZephyrRadiacode.h>
 #endif
+#ifdef CONFIG_ZEPHCORE_LOW_BATTERY
+#include <app/LowBattery.h>
+#endif
 #ifdef ZEPHCORE_COMPANION
 #include <adapters/ble/ZephyrBLE.h>  /* ZEPHCORE_BLE_NAME_PREFIX */
 #endif
@@ -1285,6 +1288,16 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, const char* command, cha
 #endif
 #if defined(CONFIG_ZEPHCORE_ROLE_REPEATER) || defined(CONFIG_ZEPHCORE_ROLE_FORWARDER)
 	/* Repeater and forwarder: nothing else forwards floods. */
+#ifdef CONFIG_ZEPHCORE_LOW_BATTERY
+	} else if (strcmp(config, "lowbatt") == 0) {
+		snprintf(reply, CLI_REPLY_SIZE, "> %s, eco %u sleep %u resume %u mV, now %u mV%s",
+			 _prefs->lowbatt_on ? "on" : "off", _prefs->lowbatt_eco_mv,
+			 _prefs->lowbatt_sleep_mv, _prefs->lowbatt_resume_mv,
+			 _board->getBattMilliVolts(), low_battery_auto_eco() ? ", eco" : "");
+	} else if (strcmp(config, "eco") == 0) {
+		snprintf(reply, CLI_REPLY_SIZE, "> %s", _prefs->eco_on ? "on" :
+			 low_battery_auto_eco() ? "on (low battery)" : "off");
+#endif
 	} else if (memcmp(config, "twin.guard", 10) == 0) {
 		snprintf(reply, CLI_REPLY_SIZE, "> %s, %u refused", _prefs->twin_guard ? "on" : "off",
 			 (unsigned)_callbacks->getTwinsRefused());
@@ -1754,6 +1767,50 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, const char* command, cha
 #endif
 #if defined(CONFIG_ZEPHCORE_ROLE_REPEATER) || defined(CONFIG_ZEPHCORE_ROLE_FORWARDER)
 	/* See the matching guard on the `get` side. */
+#ifdef CONFIG_ZEPHCORE_LOW_BATTERY
+	} else if (memcmp(config, "lowbatt ", 8) == 0) {
+		int on = cliOnOff(&config[8], cliDefaults()->lowbatt_on);
+		if (on < 0) {
+			strcpy(reply, "Error: must be on or off");
+		} else if (on && _board->getBattMilliVolts() == 0) {
+			strcpy(reply, "Error: this board has no battery reading");
+		} else {
+			_prefs->lowbatt_on = (uint8_t)on;
+			savePrefs();
+			snprintf(reply, CLI_REPLY_SIZE, "OK - lowbatt is now %s", on ? "ON" : "OFF");
+		}
+	} else if (memcmp(config, "lowbatt.mv ", 11) == 0) {
+		long eco = cliDefaults()->lowbatt_eco_mv;
+		long sleep = cliDefaults()->lowbatt_sleep_mv;
+		long resume = cliDefaults()->lowbatt_resume_mv;
+		char* end = nullptr;
+		if (!cliIsDefault(&config[11])) {
+			/* A missing number parses as 0, which the limits refuse. */
+			eco = strtol(&config[11], &end, 10);
+			sleep = strtol(end, &end, 10);
+			resume = strtol(end, &end, 10);
+		}
+		if ((end && *cliSkipSpace(end) != '\0') || !lowbattLimitsValid(eco, sleep, resume)) {
+			snprintf(reply, CLI_REPLY_SIZE, "Error: <eco> <sleep> <resume> mV, %d-%d, sleep < eco < resume",
+				 LOWBATT_MV_MIN, LOWBATT_MV_MAX);
+		} else {
+			_prefs->lowbatt_eco_mv = (uint16_t)eco;
+			_prefs->lowbatt_sleep_mv = (uint16_t)sleep;
+			_prefs->lowbatt_resume_mv = (uint16_t)resume;
+			savePrefs();
+			snprintf(reply, CLI_REPLY_SIZE, "OK - eco %ld sleep %ld resume %ld mV", eco, sleep, resume);
+		}
+	} else if (memcmp(config, "eco ", 4) == 0) {
+		int on = cliOnOff(&config[4], cliDefaults()->eco_on);
+		if (on < 0) {
+			strcpy(reply, "Error: must be on or off");
+		} else {
+			_prefs->eco_on = (uint8_t)on;  /* the event loop applies it */
+			savePrefs();
+			strcpy(reply, on ? "OK - eco is now ON" :
+			       low_battery_auto_eco() ? "OK - eco stays on: low battery" : "OK - eco is now OFF");
+		}
+#endif
 	} else if (memcmp(config, "twin.guard ", 11) == 0) {
 		int on = cliOnOff(&config[11], cliDefaults()->twin_guard);
 		if (on >= 0) {

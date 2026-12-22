@@ -834,11 +834,13 @@ external power, and treat anything under 2000 mV as "no battery" (a board withou
 a cell reads 0). A shutdown with an app connected sends a v-contact notice and
 waits 1 s; otherwise it stores the reason (`Low Voltage`) for the next boot. The
 UI only draws the warning (`ui_show_low_battery()`). A stored 3300 mV (the old
-default) is migrated to 3200 once (`zc.aoff_set`).
+default) is migrated to 3200 once (`zc.aoff_set`). The server roles have their
+own mode (6.3).
 
 ### 6.3 RepeaterMesh
 
 Autonomous operation features:
+- **Low-battery mode** (every server role; `set lowbatt`, `set lowbatt.mv`, `set eco`; default off; ADR 0020): `app/LowBattery.cpp` acts on the decisions of `helpers/LowBattPolicy.h` (host tests `UNIT-LOWB-*`). Eco is a RAM override: GPS, LEDs and Radiacode reads off, `RepeaterMesh::repeatOff()` true; `_prefs` keeps the user's settings. Hibernate reboots with the `Low Voltage` marker and waits in `low_battery_boot()`, after the prefs are loaded and before the radio starts, with `zephcore_loads_off()` applied; the way out is another reboot. The battery is read at the end of an event-loop pass, at most once per 30 s, so the mode adds no wake; it reads nothing while both settings are off
 - **Authentication**: Password-based login; replay protection by each client's newest accepted timestamp (`ClientInfo::last_timestamp`, RAM only: logins and CLI must be newer; requests have their own mark, `last_req_timestamp`, and must be newer than it too (repeater and room server); every login resets to its timestamp; a blank-password re-login of a known client moves only that one). At boot every client starts at the node's clock less 10 s (`REPLAY_BOOT_SLACK`), so frames recorded before a reboot do not run again, as long as the clock survives the reboot (RTC chip, or a warm reboot). A CLI text or room post is taken only if it is valid UTF-8 (lead bytes and continuation bytes as upstream's `isValidUtf8TextAndPadding`) with no control character but tab, LF, CR, followed by nothing but zero padding, or, for a plain text, by its attempt number and the `0x5A` padding hint of zcpfs builds (`StrHelper::isTextThenPadding`); anything else is dropped before the timestamp check and sets `ERR_EVENT_DIAG1` (0x100) in the stats error flags, as upstream. A text that is one of the node's own last 16 CLI replies is dropped too (`ReplyEchoGuard`). A login's password follows the same rule, a blank-password login at or below the client's mark gets no reply, and a login never lowers a saved client's role (repeater and room server). **ACL slots:** a repeater's guest and read-only (`ro.password`) logins are shared-password logins (`ClientInfo::shared_login`, RAM only, never saved); a full table gives a new client the least active unsaved slot (permissions 0 or shared), else, for a password login only, the least active non-admin; a table of admins refuses the login (`ClientACL::putClient` returns NULL, upstream 1.19). A room keep-alive is 9 bytes then zero padding. A path return is taken only with extra type RESPONSE, ACK or the 0xFF filler (`Mesh::onRecvPacket`, every role). Chat nodes apply the same rule to every received text (`BaseChatMesh::onPeerDataRecv`)
 - **Permission levels**: GUEST(0), READ_ONLY(1), READ_WRITE(2), ADMIN(3)
 - **Region filtering**: `RegionMap` with transport key matching per flood packet. Un-scoped floods (`mesh::isUnscopedFlood()`: plain floods, and transport floods with code 0 as upstream 1.18.0) go to the wildcard `*`, whose deny-flood flag and `flood.max.unscoped` apply to both, as upstream since `bd882a2a` (LLD 02 sections 16-17)
@@ -945,7 +947,7 @@ and xiao_esp32c3. Build with `boards/common/kiss_modem.conf`.
 
 System: `ver`, `board`, `reboot`, `start dfu`, `start ota`, `erase`
 Config: `set name/freq/radio/tx/flood.max/password/...`, corresponding getters
-System (power): `poweroff`/`shutdown`, `get pwrmgt.support/source/bootreason/bootmv`
+System (power): `poweroff`/`shutdown`, `get pwrmgt.support/source/bootreason/bootmv`; server roles `get|set lowbatt`, `set lowbatt.mv`, `get|set eco`
 GPS: `gps`, `gps on/off/sync/setloc/advert`, `gps fix/once/period/fix_stats/diag` (upstream's 1.18 GPS CLI, helpers/gps_cli_text.cpp), `gps guard [on|off|accept]`, `gps fence`, `gps ref` (`CONFIG_ZEPHCORE_GPS_GUARD` builds), `get gps`, `set gps duty <sec>`, `get|set advert.loc`
 Sensors: `sensor get/set/list` (upstream's `SensorManager` settings: `gps`)
 Companion extras: `get|set autoshutdown`, `get|set v.contact`, `get|set v.batteryalert`, `help`
@@ -1083,7 +1085,7 @@ Repeaters and room servers default to `CONFIG_ZEPHCORE_REPEATER_GPS_INTERVAL_SEC
 - TX LED bracketing for LoRa transmissions (gated by the LED master switch below)
 - Bootloader version detection via flash memory scan
 - Battery reading cached 10 s for every caller (UI, telemetry, stats, alerts), under a mutex
-- `powerOff()` (CLI `poweroff`/`shutdown`, UI power-off, low-battery shutdown all end in `zephcore_power_off()`, `board/zephyr_poweroff.c`): UI hook (heartbeat, display), GPS/sensor/buzzer rails off, LoRa held in reset, sw0 SENSE armed (nRF), then the board's `zephcore,poweroff-gpios` driven inactive (a soft-power latch, or a GPIO-enabled rail the latch would keep on: RAK4631 P1.05 + WB_IO2, RAK3401 1W FEM enable + WB_IO2), System OFF
+- `powerOff()` (CLI `poweroff`/`shutdown`, UI power-off, low-battery shutdown all end in `zephcore_power_off()`, `board/zephyr_poweroff.c`): `zephcore_loads_off()` (UI hook for heartbeat and display, GPS/sensor/buzzer rails off, every LoRa radio held in reset; also used by the servers' hibernate), sw0 SENSE armed (nRF), then the board's `zephcore,poweroff-gpios` driven inactive (a soft-power latch, or a GPIO-enabled rail the latch would keep on: RAK4631 P1.05 + WB_IO2, RAK3401 1W FEM enable + WB_IO2), System OFF
 - User I/O (`MainBoard::getGpio()/setGpio()`, the sensor's `io`): the lines of a `zephcore,user-io` node, one bit each (`bit`, `input`); outputs driven inactive at boot (`SYS_INIT`, every role), written output bits kept, inputs read live, as upstream's HT-CT62 board. No node: 0 / no-op, no code. No board in the tree has one yet
 - Upstream's pwrmgt getters: reset cause from `boot_info`, the last fatal error from `fatal_reboot.c`'s `__noinit` record (reason, pc, lr, thread; resolve pc with `addr2line` on the same build), shutdown reason from the `/lfs/shutdn` marker, battery voltage at boot
 

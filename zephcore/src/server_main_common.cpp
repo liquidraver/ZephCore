@@ -47,6 +47,7 @@ extern "C" void bt_ctlr_assert_handle(char *file, uint32_t line)
 
 #include "server_main_common.h"
 #include "mesh_events.h"
+#include <app/LowBattery.h>
 #include "../adapters/datastore/ZephyrFsFormat.h"
 #include <helpers/LoopWakeStats.h>
 #include <helpers/pm_sleep_guard.h>
@@ -560,6 +561,9 @@ static void server_event_loop(void)
 	cli_print(server_role->name);
 	cli_print(" ===\r\n");
 
+	/* Eco kept from the last run applies before the first wait. */
+	low_battery_tick();
+
 	/* Arm the first maintenance wake; every pass below re-arms it. */
 	arm_maintenance_wake();
 
@@ -661,6 +665,9 @@ static void server_event_loop(void)
 #endif
 #endif /* ZEPHCORE_HAS_UI */
 		}
+
+		/* Rides on whatever woke the loop. */
+		low_battery_tick();
 
 		/* Re-arm for the soonest deadline this pass left behind.  Done for
 		 * every wake, not just maintenance ones: a CLI command, an inbound
@@ -812,6 +819,7 @@ int server_main(const ServerRole &role)
 	 * settings: CLI readback looked correct but the hardware stayed on EU.
 	 * Every role binds this way; begin() refuses to start without it. */
 	data_store.loadPrefs(*role.prefs);
+	low_battery_boot(zephyr_board, rtc_clock, *role.prefs, *role.callbacks);
 	lora_radio.setPrefs(role.prefs);
 #if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
 	/* Side b: prefs_b.json over a copy of side a, so a missing file (first

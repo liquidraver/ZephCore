@@ -31,7 +31,11 @@ uint8_t zephcore_shutdown_reason(void);
 
 const char *zephcore_shutdown_reason_str(uint8_t reason);
 
-/* Every load down, LoRa held in reset, the wake button armed, the power latch
+/* Every load down while the SoC stays on: UI, GPS, sensor and buzzer rails, LoRa
+ * held in reset. Only a reboot brings them back. */
+void zephcore_loads_off(void);
+
+/* zephcore_loads_off(), then the wake button armed, the power latch
  * released last, then System OFF. Does not return. */
 FUNC_NORETURN void zephcore_power_off(void);
 

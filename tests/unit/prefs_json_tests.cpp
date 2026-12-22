@@ -42,6 +42,7 @@ TEST(pjson_companion_roundtrip, "UNIT-PJSON-001", "Companion prefs survive prefs
 TEST(pjson_server_roundtrip, "UNIT-PJSON-002", "Server prefs survive prefs.json field for field") {
     NodePrefs p = sample();
     strcpy(p.ro_password, "ropw");
+    p.lowbatt_on = 1; p.lowbatt_eco_mv = 3000; p.lowbatt_sleep_mv = 2900; p.lowbatt_resume_mv = 3250; p.eco_on = 1;
     MemStream s;
     CHECK(serverPrefsToJson(p, s));
     CHECK(s.data.find("ro_pass:\"ropw\"") != std::string::npos);   // upstream's key
@@ -55,6 +56,14 @@ TEST(pjson_server_roundtrip, "UNIT-PJSON-002", "Server prefs survive prefs.json 
     CHECK(q.twin_guard == 0);
     CHECK(q.fwd_filter == 0);
     CHECK(q.fwd_sweep == 0);
+    CHECK(q.lowbatt_on == 1 && q.eco_on == 1);
+    CHECK(q.lowbatt_eco_mv == 3000 && q.lowbatt_sleep_mv == 2900 && q.lowbatt_resume_mv == 3250);
+    // Limits out of order: all three defaults. Absent: off.
+    MemStream order("{zc:{lb_eco:3300,lb_sleep:3400,lb_resume:3600}}");
+    NodePrefs o = defaults();
+    CHECK(serverPrefsFromJson(o, order));
+    CHECK(o.lowbatt_eco_mv == 3300 && o.lowbatt_sleep_mv == 3200 && o.lowbatt_resume_mv == 3600);
+    CHECK(o.lowbatt_on == 0 && o.eco_on == 0);
     // Out of range in the file: the default, not a boundary.
     MemStream bad("{zc:{cad_ceil:200}}");
     NodePrefs r = defaults();

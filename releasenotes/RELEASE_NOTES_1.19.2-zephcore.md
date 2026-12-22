@@ -78,6 +78,23 @@ hour, whatever the target.
   with the pairs.
 - A repeater follows 16 requesters, in memory only: after a restart it finds a sweeper again within about 2 hours.
 
+## Low-battery mode for repeaters
+
+A solar repeater that runs its battery flat can stay dead even after the sun has charged it again. Repeaters, room
+servers, sensors and forwarders can now save the battery before it gets that far. **It is off by default**; turn it on
+with `set lowbatt on`.
+
+- **Eco**, below 3.3 V: GPS, LEDs and repeating are switched off. The node still listens, so you can log in to it.
+- **Hibernate**, below 3.2 V: the radio is off too, and the node checks the battery every 10 minutes. You cannot reach it
+  over LoRa until it is back.
+- **Back to normal** at 3.6 V, with your settings as they were.
+- **`set eco on`** puts a node into eco by hand, with the automatic mode on or off. It ends at 3.6 V too, or with
+  `set eco off`.
+- **`set lowbatt.mv <eco> <sleep> <resume>`** changes the limits, for example for LiFePO4 cells. `get lowbatt` shows them
+  with the present voltage.
+
+Weeks without sun can still empty the battery completely.
+
 ## USB console of ESP32 boards
 
 On boards whose console is the ESP32's own USB port, anything sent while the board was starting left the console deaf:

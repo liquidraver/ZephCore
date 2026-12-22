@@ -599,6 +599,7 @@ if(CONFIG_ZEPHCORE_ROLE_REPEATER OR CONFIG_ZEPHCORE_ROLE_ROOM_SERVER OR CONFIG_Z
   # transport keys, and the text CLI.
   target_sources(app PRIVATE
     src/server_main_common.cpp
+    app/LowBattery.cpp
     app/RepeaterDataStore.cpp
     helpers/ClientACL.cpp
     helpers/RegionMap.cpp

@@ -276,6 +276,12 @@ config ZEPHCORE_ADVERT_TAG
 
 if ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_ROOM_SERVER || ZEPHCORE_ROLE_FORWARDER || ZEPHCORE_ROLE_SENSOR
 
+config ZEPHCORE_LOW_BATTERY
+	def_bool y
+	help
+	  The server roles' low-battery mode (app/LowBattery.h): `set lowbatt`,
+	  `set lowbatt.mv` and `set eco`. Compiled in, off until turned on.
+
 config ZEPHCORE_REPEATER_UPLINK
 	bool "Enable repeater WiFi+MQTT uplink"
 	depends on ZEPHCORE_ROLE_REPEATER && SOC_FAMILY_ESPRESSIF_ESP32

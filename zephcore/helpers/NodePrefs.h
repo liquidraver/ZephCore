@@ -228,6 +228,15 @@ struct NodePrefs {
 	uint8_t rad_on;
 	uint32_t rad_duty;
 
+	/* Servers' low-battery mode (app/LowBattery.h). `set lowbatt on|off`
+	 * (default off) and `set lowbatt.mv <eco> <sleep> <resume>`. */
+	uint8_t lowbatt_on;
+	uint16_t lowbatt_eco_mv;
+	uint16_t lowbatt_sleep_mv;
+	uint16_t lowbatt_resume_mv;
+	/* `set eco on`: eco by hand, until the battery recovers or `set eco off`. */
+	uint8_t eco_on;
+
 	/* ---- Companion-only fields ---- */
 	uint8_t manual_add_contacts;
 	uint8_t telemetry_mode_base;
@@ -350,6 +359,16 @@ static inline uint32_t clampGpsInterval(uint32_t sec) {
 	return (sec > GPS_INTERVAL_MAX_SEC) ? GPS_INTERVAL_MAX_SEC : sec;
 }
 
+/* Low-battery limits: in the cell range and in order, else not usable. */
+#define LOWBATT_MV_MIN 2100
+#define LOWBATT_MV_MAX 4200
+#define LOWBATT_ECO_DEFAULT_MV 3300
+#define LOWBATT_SLEEP_DEFAULT_MV 3200
+#define LOWBATT_RESUME_DEFAULT_MV 3600
+static inline bool lowbattLimitsValid(long eco, long sleep, long resume) {
+	return sleep >= LOWBATT_MV_MIN && sleep < eco && eco < resume && resume <= LOWBATT_MV_MAX;
+}
+
 static inline void sanitizeNodePrefs(NodePrefs* p) {
 	p->node_name[sizeof(p->node_name) - 1] = '\0';
 	p->password[sizeof(p->password) - 1] = '\0';
@@ -422,6 +441,13 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 	p->fwd_filter          = saneBool<uint8_t>(p->fwd_filter, 1);
 	p->fwd_sweep           = saneBool<uint8_t>(p->fwd_sweep, 1);
 	p->rad_on              = saneBool<uint8_t>(p->rad_on, 0);
+	p->lowbatt_on          = saneBool<uint8_t>(p->lowbatt_on, 0);
+	p->eco_on              = saneBool<uint8_t>(p->eco_on, 0);
+	if (!lowbattLimitsValid(p->lowbatt_eco_mv, p->lowbatt_sleep_mv, p->lowbatt_resume_mv)) {
+		p->lowbatt_eco_mv = LOWBATT_ECO_DEFAULT_MV;
+		p->lowbatt_sleep_mv = LOWBATT_SLEEP_DEFAULT_MV;
+		p->lowbatt_resume_mv = LOWBATT_RESUME_DEFAULT_MV;
+	}
 
 	/* Permission and privacy enums: out of range means deny/withhold. */
 	if (p->telemetry_mode_base > TELEM_MODE_ALLOW_ALL) p->telemetry_mode_base = TELEM_MODE_DENY;
@@ -544,6 +570,11 @@ static inline void initNodePrefs(NodePrefs* prefs) {
 	prefs->fwd_sweep = 1;             // Default ON — sweepers are backed off too
 	prefs->rad_on = 0;                // Default OFF — no Radiacode reads until `set rad on`
 	prefs->rad_duty = RC_DUTY_DEFAULT_S;
+	prefs->lowbatt_on = 0;            // Default OFF — no battery checks until `set lowbatt on`
+	prefs->lowbatt_eco_mv = LOWBATT_ECO_DEFAULT_MV;
+	prefs->lowbatt_sleep_mv = LOWBATT_SLEEP_DEFAULT_MV;
+	prefs->lowbatt_resume_mv = LOWBATT_RESUME_DEFAULT_MV;
+	prefs->eco_on = 0;
 	prefs->wake_on_msg = 1;           // Default ON — wake display when message arrives
 	prefs->display_rotate = 0;        // Default OFF — panel in the stock case orientation
 	prefs->input_rotate = 0;          // Default OFF — joystick axes as the board wires them

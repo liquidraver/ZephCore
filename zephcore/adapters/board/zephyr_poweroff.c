@@ -118,13 +118,8 @@ static void power_regulators_off(void)
 #endif
 }
 
-void zephcore_power_off(void)
+void zephcore_loads_off(void)
 {
-	LOG_INF("Powering off");
-
-	/* 0. Deferred flash writes, while every rail is still up. */
-	zephcore_persist_before_off();
-
 	/* 1. The UI: heartbeat LED, display (EPD keeps its image). */
 	ui_before_power_off();
 
@@ -143,6 +138,23 @@ void zephcore_power_off(void)
 		gpio_pin_configure_dt(&lora_reset, GPIO_OUTPUT_ACTIVE);
 	}
 #endif
+#if DT_NODE_EXISTS(DT_ALIAS(lora1)) && DT_NODE_HAS_PROP(DT_ALIAS(lora1), reset_gpios)
+	{
+		static const struct gpio_dt_spec lora_reset_b =
+			GPIO_DT_SPEC_GET(DT_ALIAS(lora1), reset_gpios);
+		gpio_pin_configure_dt(&lora_reset_b, GPIO_OUTPUT_ACTIVE);
+	}
+#endif
+}
+
+void zephcore_power_off(void)
+{
+	LOG_INF("Powering off");
+
+	/* 0. Deferred flash writes, while every rail is still up. */
+	zephcore_persist_before_off();
+
+	zephcore_loads_off();
 
 	/* 4. Configure GPIO SENSE for sw0 button wakeup, after waiting for the
 	 * user to release any held button (otherwise DETECT is already asserted

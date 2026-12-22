@@ -10,6 +10,7 @@
 #include <helpers/MeshTimeSync.h>
 #include <helpers/NodePrefs.h>
 #include "RepeaterDataStore.h"
+#include "LowBattery.h"  // ZEPHCORE
 #if IS_ENABLED(CONFIG_ZEPHCORE_REPEATER_UPLINK)
 #include "observer_creds.h"
 #endif
@@ -231,6 +232,8 @@ protected:
   }
   uint32_t getLbtCeilingMs() const override { return (uint32_t)_prefs.cad_ceiling * 1000U; }  // ZEPHCORE
 
+  // ZEPHCORE: `set repeat off`, or eco (app/LowBattery.h).
+  bool repeatOff() const { return _prefs.disable_fwd || low_battery_eco_active(); }
   bool allowPacketForward(const mesh::Packet* packet) override;
   // ZEPHCORE: the role's own refusal, asked by allowPacketForward() after its
   // checks and before it records the packet (dead-pair filter, twin guard).
