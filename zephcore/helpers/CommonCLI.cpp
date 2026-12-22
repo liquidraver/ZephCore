@@ -50,6 +50,9 @@ extern "C" void power_diag_line(int n, char *out, size_t cap);  /* TEMPORARY: he
 #if IS_ENABLED(CONFIG_ZEPHCORE_BLE_OTA)
 #include "ble_ota.h"
 #endif
+#if IS_ENABLED(CONFIG_ZEPHCORE_GDFU)
+#include "gdfu_target.h"
+#endif
 
 /* Radio parameter ranges come from NodePrefs.h so the CLI, the BLE companion
  * protocol and the prefs loader cannot drift apart. */
@@ -483,6 +486,15 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 #else
 		/* No OTA path in this build: never reboot. */
 		strcpy(reply, "Err: no OTA in this build - flash over USB");
+#endif
+	} else if (strcmp(command, "start gdfu") == 0) {
+#if IS_ENABLED(CONFIG_ZEPHCORE_GDFU)
+		/* The reply of nRF52's `start ota` with the GDFU bootloader */
+		snprintf(reply, CLI_REPLY_SIZE, "OK: 0x%08lx", (unsigned long)gdfu_target_id());
+		gdfu_target_request(_prefs->freq);
+		scheduleReboot(REBOOT_NORMAL);
+#else
+		strcpy(reply, "Err: no GDFU target in this build");
 #endif
 	} else if (memcmp(command, "stop ota", 8) == 0) {
 #if IS_ENABLED(CONFIG_ZEPHCORE_WIFI_OTA)

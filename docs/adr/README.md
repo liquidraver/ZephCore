@@ -23,3 +23,4 @@ restructure; most describe decisions taken earlier. The system view is in [../DE
 | [0018](0018-dead-pair-filter.md) | Repeaters back off from flood request pairs that never get an answer: one per hour after 8 unanswered over 2 h, and from requesters unanswered by 8+ targets (sweepers); `filter`, default on |
 | [0019](0019-frozen-lbt-backoff.md) | A busy channel pauses a repeater's backoff instead of restarting it: the retry after a reception is what was left of the count (802.11 DCF freeze); always on |
 | [0020](0020-server-low-battery-mode.md) | Repeaters and other servers get a low-battery mode, off by default: eco (GPS, LEDs, repeating off), then hibernate with the radio off until the battery recovers; `set eco on` by hand |
+| [0021](0021-esp32-gdfu-target.md) | ESP32 nodes receive GDFU radio updates in the application (`start gdfu`), into MCUboot slot1 |

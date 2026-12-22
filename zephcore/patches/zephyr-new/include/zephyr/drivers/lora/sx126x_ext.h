@@ -247,6 +247,21 @@ uint32_t sx126x_cad_rx_timeout_ms(const struct device *dev);
 void sx126x_lbt_rx_evidence(const struct device *dev, uint8_t *pre_flags,
 			    uint32_t *foreign_ms, uint32_t *foreign_count);
 
+/**
+ * @brief Run GFSK the way GDFU peers do (CONFIG_LORA_GFSK builds)
+ *
+ * The CRC is sent non-inverted, whitening starts from the chip's reset seed
+ * and the preamble detector takes 16 bits.  Between operations the chip stays
+ * awake with its TCXO running, so it receives right after its own
+ * transmission, and lora_recv_async() receives without a gap between frames.
+ * Set it before lora_config_gfsk().
+ *
+ * @param dev    LoRa device
+ * @param enable true for GDFU, false for the LoRa API's GFSK framing
+ * @return 0 on success, negative errno if the chip did not wake
+ */
+int sx126x_set_gdfu_link(const struct device *dev, bool enable);
+
 #ifdef __cplusplus
 }
 #endif

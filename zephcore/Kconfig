@@ -1330,6 +1330,21 @@ config ZEPHCORE_BLE_OTA_WINDOW_S
 	default 600
 	depends on ZEPHCORE_BLE_OTA
 
+config ZEPHCORE_GDFU
+	bool "GDFU target: firmware update over GFSK radio"
+	default y
+	depends on ZEPHCORE_ROLE_REPEATER || ZEPHCORE_ROLE_COMPANION
+	depends on MCUBOOT_IMG_MANAGER && LORA_SX126X_NATIVE
+	depends on SOC_FAMILY_ESPRESSIF_ESP32   # the inflater in its ROM
+	depends on HWINFO
+	select LORA_GFSK
+	select CRC
+	help
+	  "start gdfu" reboots into a mode that receives a firmware image from a
+	  GDFU proxy (https://github.com/jbrazio/gdfu-bootloader) into MCUboot
+	  slot1, as the GDFU bootloader does on nRF52. On in every ESP32 build
+	  that has an update slot and an SX126x.
+
 endmenu
 
 menu "UI Configuration"

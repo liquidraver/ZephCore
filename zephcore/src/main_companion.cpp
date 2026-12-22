@@ -74,6 +74,9 @@ LOG_MODULE_REGISTER(zephcore_main, CONFIG_ZEPHCORE_MAIN_LOG_LEVEL);
 #include "ble_ota.h"
 #endif
 #endif
+#if IS_ENABLED(CONFIG_ZEPHCORE_GDFU)
+#include "gdfu_target.h"
+#endif
 
 #if IS_ENABLED(CONFIG_ZEPHCORE_PACKET_LOGGING)
 /* helpers/PacketLog.h hook, a no-op here: packet_logging.conf is for the
@@ -953,6 +956,23 @@ int main(void)
 	zephcore_usbd_wait_dtr(1000);
 #endif
 	LOG_INF("=== ZephCore starting ===");
+
+#if IS_ENABLED(CONFIG_ZEPHCORE_GDFU)
+	/* `start gdfu` asked for this boot: no mesh, display dark, GPS off. */
+	if (gdfu_target_take_request()) {
+#if IS_ENABLED(CONFIG_ZEPHCORE_UI_DISPLAY)
+		if (mc_display_init() == 0) {
+			mc_display_off();
+		}
+#else
+		oled_sleep();
+#endif
+		gps_ensure_power_state(false);
+		gdfu_target_run();
+		(void)rtc_clock.getCurrentTime();  /* backs the time up for the next boot */
+		sys_reboot(SYS_REBOOT_COLD);
+	}
+#endif
 
 	/* Restart-reason notice for the v-contact (cause captured at POST_KERNEL by
 	 * helpers/boot_info.c), queued once the mesh is up. A power-integrity

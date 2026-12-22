@@ -945,7 +945,7 @@ and xiao_esp32c3. Build with `boards/common/kiss_modem.conf`.
 
 ### 6.6 CommonCLI Commands
 
-System: `ver`, `board`, `reboot`, `start dfu`, `start ota`, `erase`
+System: `ver`, `board`, `reboot`, `start dfu`, `start ota`, `start gdfu`, `erase`
 Config: `set name/freq/radio/tx/flood.max/password/...`, corresponding getters
 System (power): `poweroff`/`shutdown`, `get pwrmgt.support/source/bootreason/bootmv`; server roles `get|set lowbatt`, `set lowbatt.mv`, `get|set eco`
 GPS: `gps`, `gps on/off/sync/setloc/advert`, `gps fix/once/period/fix_stats/diag` (upstream's 1.18 GPS CLI, helpers/gps_cli_text.cpp), `gps guard [on|off|accept]`, `gps fence`, `gps ref` (`CONFIG_ZEPHCORE_GPS_GUARD` builds), `get gps`, `set gps duty <sec>`, `get|set advert.loc`
@@ -1135,6 +1135,16 @@ starts at `CONFIG_ZEPHCORE_LED_DEFAULT_BRIGHTNESS` (100; `sensecap_solar` 10).
   window is open (`start ota` or the UI's DFU entry, 600 s, held open while an upload runs; `stop ota` closes it), so the boot
   GATT table is unchanged; it needs a passkey-bonded link. Payload: `<board>-update.bin` via nRF Connect Device Manager;
   MCUboot copies it on the client's reset. 1 KB x 4 SMP buffers, progressive erase. ~7.5 KB DRAM. ([ADR 0011](adr/0011-esp32-companion-ble-ota.md))
+- **`adapters/ota/gdfu_session.c`, `gdfu_inflate.c`, `gdfu_target.c`**: GDFU v1 target, the ESP32 counterpart of the nRF52 GDFU bootloader
+  (`CONFIG_ZEPHCORE_GDFU`, on in ESP32 builds with an MCUboot update slot and the native SX126x driver). `start gdfu` leaves a
+  request in reset-surviving memory and reboots; `main()` runs the target before the mesh starts, then resets. The session
+  (host tests `UNIT-GDFU-*`) has no hardware access; the target erases twice the announced size of slot1 before it
+  acknowledges START and any further 64 KB block when the image reaches it, inflates the
+  image into it (a zlib stream, or a plain image as is; 44 KB from the libc heap, without which it leaves the mode), compares what flash reads back, and requests
+  the MCUboot upgrade. GFSK goes through `lora_config_gfsk()` with
+  `sx126x_set_gdfu_link()`: GDFU's CRC, whitening seed and preamble detector, a chip kept awake between operations, and reception that runs on between
+  the frames of a fast-link burst.
+  ([ADR 0021](adr/0021-esp32-gdfu-target.md))
 
 Companion transports, as upstream's `companion_radio`: each is a `BaseSerialInterface`
 (`adapters/transport/CompanionInterfaces.h`) registered in one `MultiSerialInterface`, so

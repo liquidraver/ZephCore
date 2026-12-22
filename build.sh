@@ -77,6 +77,10 @@ package() {
                     0x00000 build/mcuboot/zephyr/zephyr.bin \
                     0x10000 build/zephcore/zephyr/zephyr.signed.bin
                 cp build/zephcore/zephyr/zephyr.signed.bin "$out-update.bin"
+                # The same image as a GDFU package (`start gdfu`), on SX126x boards
+                if grep -q '^CONFIG_ZEPHCORE_GDFU=y' build/zephcore/zephyr/.config; then
+                    cp build/zephcore/zephyr/zephyr.gdfu.zip "$out-gdfu.zip"
+                fi
             fi
             ;;
     esac

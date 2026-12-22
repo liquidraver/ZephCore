@@ -61,6 +61,14 @@ SX1262, LR1110 and LR2021 boards.
 
 On an nRF52 board with the GDFU Companion Bootloader, `start gdfu.proxy` reboots into its GDFU proxy, so the board can update other nodes over the radio from the GDFU app without a button press. The proxy returns to ZephCore on its own. On the Wio Tracker L1 the System > Device item reads "GDFU proxy" and does the same. Other bootloaders refuse the command and nothing reboots.
 
+## ESP32 nodes can be updated by radio
+
+`start gdfu` puts an ESP32 repeater (S3 or C-series with an SX126x), or a companion that has Bluetooth updates, into a
+mode that receives new firmware over radio from a GDFU proxy, as nRF52 boards with the GDFU bootloader do. Use the
+`-gdfu.zip` file for your board; a file for another board is refused. The mesh is off meanwhile, and an interrupted
+update leaves the current firmware in place. As with the other update methods the file is not signed, so use it only
+when you are ready to send the update. `start ota` works as before.
+
 ## Repeaters also hold back sweepers
 
 Since 1.19.1 a repeater relays only one request per hour between a requester and a target that never answers. A

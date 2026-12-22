@@ -20,7 +20,7 @@ west update
 ```
 
 Optional: [adafruit-nrfutil](https://github.com/adafruit/Adafruit_nRF52_nrfutil) on the path makes nRF52
-builds also produce the DFU `.zip`. ESP32 and MG24 need their vendor blobs once:
+builds also produce the DFU `.zip`, and ESP32 builds with a GDFU target `zephyr.gdfu.zip`. ESP32 and MG24 need their vendor blobs once:
 
 ```bash
 west blobs fetch hal_espressif
@@ -152,6 +152,7 @@ Set them in a board conf or with `-DCONFIG_...=`. The full list with help texts 
 | `ZEPHCORE_WIFI_OTA` | n | WiFi AP + HTTP firmware update (ESP32 repeaters) |
 | `ZEPHCORE_BLE_OTA` | n | MCUmgr firmware update over BLE (ESP32 companions, `ble_ota.conf`) |
 | `ZEPHCORE_BLE_OTA_WINDOW_S` | 600 | How long `start ota` keeps the BLE OTA window open |
+| `ZEPHCORE_GDFU` | y with an MCUboot update slot and an SX126x | Firmware update over GFSK radio, `start gdfu` |
 | `ZEPHCORE_REPEATER_UPLINK` | n | Repeater WiFi + MQTT uplink (ESP32) |
 | `ZEPHCORE_HOUSEKEEPING_INTERVAL_MS` | 5000 | Companion housekeeping tick |
 
