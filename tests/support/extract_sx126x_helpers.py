@@ -3,10 +3,11 @@
 Usage: extract_sx126x_helpers.py <0003 patch> <helpers.inc> <lora_radio_zc.c> <zc.inc>
                                  <sx126x_zc.c> <sx126x_zc.inc> <0022 patch> <lbm.inc>
                                  <0023 patch> <serial_esp32_usb.inc> <sx126x_stop.inc>
+                                 <0021 patch> <lora_radio_abort.inc>
 
 The chip helpers come from the added lines of patch 0003 and the LoRa Basics
 Modem CRC-flag check from patch 0022; the RX enable of the ESP32 USB
-Serial/JTAG console from patch 0023; the ZephCore operation layer from
+Serial/JTAG console from patch 0023; the abort of an operation from patch 0021; the ZephCore operation layer from
 lora_radio_zc.c and the SX126x watchdog from sx126x_zc.c, which are copied into
 the tree whole.
 """
@@ -16,6 +17,7 @@ from pathlib import Path
 
 HELPERS = ("sx126x_retention_debug_check", "sx126x_apply_heltec_rx_patch", "sx126x_install_retention_list")
 STOP = ("sx126x_stop",)
+ABORT = ("lora_radio_op_abort",)
 ZC = ("op_is_rx", "zc_reset_rx_busy", "zc_now_stamp", "zc_cad_rx_note", "zc_cad_rx_resolve",
       "lora_radio_zc_rx_reset", "lora_radio_zc_count_dc_restart", "lora_radio_zc_irq_note",
       "zc_bus_allowed", "zc_release_gate", "lora_radio_zc_is_receiving", "lora_radio_zc_dc_restarts",
@@ -57,6 +59,9 @@ if __name__ == "__main__":
     patch = Path(sys.argv[1]).read_text()
     Path(sys.argv[2]).write_text(extract(patch), encoding="utf-8")
     Path(sys.argv[11]).write_text(extract(patch, STOP), encoding="utf-8")
+    Path(sys.argv[13]).write_text(extract(Path(sys.argv[12]).read_text(), ABORT,
+                                          "drivers/lora/native/common/lora_radio.c"),
+                                  encoding="utf-8")
     zc = Path(sys.argv[3]).read_text()
     limits = "".join(line + "\n" for line in zc.splitlines() if line.startswith("#define ZC_TX_"))
     Path(sys.argv[4]).write_text(limits + functions(zc, ZC), encoding="utf-8")

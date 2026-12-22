@@ -202,8 +202,8 @@ zephcore/
 2. **Creation**: `Mesh::createDatagram()`, `createAdvert()`, `createAck()`, etc.
 3. **Queuing**: `Dispatcher::sendPacket()` → `PacketManager::queueOutbound()` with priority + scheduled time
 4. **Transmission**: `Dispatcher::checkSend()` → CAD check → serialize → `radio->startSendRaw()`. Due packets go
-   lowest priority number first, oldest first among equals; a packet refused by LBT or held at the final RX gate goes
-   back with `PacketManager::requeueOutbound()`, at the front, so it keeps its place among equal priorities
+   lowest priority number first, oldest first among equals; a packet refused by LBT or held at the final RX gate, or
+   (once) one the radio accepted but did not send, goes back with `PacketManager::requeueOutbound()`, at the front, so it keeps its place among equal priorities
 5. **Release**: `PacketManager::free()` after TX complete or processing done
 
 ### 4.2 Packet Structure
@@ -1598,7 +1598,7 @@ deliberately diagnostic-only and recover nothing.
 | Watchdog | Location | Period | Trigger → action |
 |----------|----------|--------|------------------|
 | SX126x parked-RX | `patches/zephyr-new/drivers/lora/native/sx126x/sx126x_zc.c` (`zc_dc_watchdog_handler`) | `2×(preamble+8)` symbols, floor 250 ms | Duty-cycle only. Two consecutive samples showing the chip parked in full RX after a false preamble detect → re-arm the DC cycle. Two-strike so a sighting can never fall inside one real packet's preamble→header gap and abort a live reception. Counted by `get dc.restarts`. |
-| Transmit never reported | `lora_radio_zc.c` (`zc_tx_watch()`, arms `tx_watchdog` in `lora_radio.c`) | `2×airtime + 600 ms` | Radio raised neither `TX_DONE` nor its own timeout → standby, the transmit fails with `-ETIMEDOUT`, the adapter re-enters RX; the packet is dropped. Must stay below the adapter's own TX wait (`2×airtime + 1 s`, at least 5 s). All three native radio families. |
+| Transmit never reported | `lora_radio_zc.c` (`zc_tx_watch()`, arms `tx_watchdog` in `lora_radio.c`) | `2×airtime + 600 ms` | Radio raised neither `TX_DONE` nor its own timeout → standby, the transmit fails with `-ETIMEDOUT`, the adapter re-enters RX. A frame whose `TX_DONE` is pending did go out and counts as sent; any other failed transmit goes back to the front of the queue once, then is dropped (`Dispatcher::loop()`). Must stay below the adapter's own TX wait (`2×airtime + 1 s`, at least 5 s). All three native radio families. |
 | LR11xx wedge-recovery | `lr11xx_lora.c` (`lr11xx_wedge_watchdog_handler`, own `lr11xx_wedge` queue) | 3 s | DIO1 silent >12 s **and** BUSY continuously high for a 250 ms confirm poll → hardware reset + RX restart. See [5.4](#54-lr1110-driver-errata-workarounds). |
 | Radio stall | `Dispatcher::maintenanceLoop()` | `RADIO_STALL_THRESHOLD_MS` (8 s) | Radio neither in RX nor mid-TX for the whole window → latch `ERR_EVENT_STARTRX_TIMEOUT`. **Diagnostic only.** The bit is surfaced everywhere: repeater/room-server `stats`, binary telemetry, MQTT uplink, and the companion's BLE device-status response. |
 | Contact-dump stall | `main_companion.cpp` housekeeping | housekeeping tick | Dump active and the iterator cursor unmoved across a whole tick → re-post `MESH_EVENT_CONTACT_ITER`. The dump is pumped solely by the BLE/USB tx-idle callback, so one lost kick would strand it silently. |

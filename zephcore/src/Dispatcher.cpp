@@ -185,7 +185,15 @@ void Dispatcher::loop() {
       _radio->onSendFinished();
       logTxFail(outbound, 2 + outbound->getPathByteLen() + outbound->payload_len);
 
-      releasePacket(outbound);  // return to pool
+      // ZEPHCORE: the radio did not send it: back to the queue, once, with a
+      // fresh channel check (upstream drops it). LLD 03 §38.
+      if (!outbound->_zc_tx_retried) {
+        outbound->_zc_tx_retried = true;
+        outbound->_zc_lbt_since = 0;
+        _mgr->requeueOutbound(outbound, outbound_priority, futureMillis(0));
+      } else {
+        releasePacket(outbound);  // return to pool
+      }
       outbound = NULL;
     } else {
       return;  // can't do any more radio activity until send is complete or timed out
@@ -491,6 +499,7 @@ uint32_t Dispatcher::msSinceRxEnd(uint32_t now) const {
 // first-queue sites call it; LBT and budget re-queues keep both.
 void Dispatcher::stampQueued(Packet* pkt, uint32_t delay_ms) {
   pkt->_zc_lbt_since = 0;
+  pkt->_zc_tx_retried = false;
 #ifdef CONFIG_ZEPHCORE_LBT_LOGGING
   pkt->_zc_queued_ms = (uint32_t)_ms->getMillis();
   pkt->_zc_queue_delay_ms = delay_ms;

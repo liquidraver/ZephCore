@@ -145,7 +145,7 @@ void LoRaRadio::txWaitThreadFn(void *p1, void *p2, void *p3)
 			/* A negative result is the driver reporting a lost transmit
 			 * (e.g. the SX126x chip Tx timeout), not a completed one. */
 			if (result < 0) {
-				LOG_ERR("TX wait: driver reported failure (%d) — packet lost",
+				LOG_ERR("TX wait: driver reported failure (%d)",
 					result);
 			} else {
 				LOG_DBG("TX wait: signal already raised (result=%d)", result);
@@ -170,7 +170,7 @@ void LoRaRadio::txWaitThreadFn(void *p1, void *p2, void *p3)
 
 		int ret = k_poll(events, 1, K_MSEC(budget_ms));
 		if (ret == -EAGAIN) {
-			LOG_ERR("TX wait: TIMEOUT after %u ms (len=%u) — packet lost",
+			LOG_ERR("TX wait: TIMEOUT after %u ms (len=%u)",
 				budget_ms, (unsigned)self->_tx_len);
 			self->_board->onAfterTransmit();
 			self->startReceive();
@@ -197,7 +197,7 @@ void LoRaRadio::txWaitThreadFn(void *p1, void *p2, void *p3)
 			self->startReceive();
 			atomic_set(&self->_tx_active, 0);
 			if (sig_result < 0) {
-				LOG_ERR("TX failed: driver reported %d — packet lost",
+				LOG_ERR("TX failed: driver reported %d",
 					sig_result);
 			} else {
 				LOG_INF("TX complete, RX restarted");

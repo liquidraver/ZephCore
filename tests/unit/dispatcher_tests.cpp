@@ -23,8 +23,12 @@ TEST(dispatch_timeout, "UNIT-DISPATCH-002", "TX timeout releases ownership and n
     f.clock.now = 400; f.dispatcher.loop(); CHECK(f.pool.getFreeCount() == 31);
     f.clock.now = 401; f.dispatcher.loop();  // expired, but the radio has not concluded: hold
     CHECK(f.dispatcher.failures == 0 && f.radio.finished == 0 && f.pool.getFreeCount() == 31);
+    f.radio.accept = false;                       // keeps the retry in the queue
     f.radio.active = false; f.dispatcher.loop();  // the radio's own TX watchdog gave up
-    CHECK(f.dispatcher.failures == 1 && f.radio.finished == 1 && f.pool.getFreeCount() == 32);
+    CHECK(f.radio.finished == 1 && f.radio.sent.size() == 1 && f.pool.getFreeCount() == 31);
+    f.radio.accept = true; f.clock.now = 601; f.dispatcher.loop();         // the one retry, lost too
+    f.clock.now = 902; f.radio.active = false; f.dispatcher.loop();
+    CHECK(f.radio.finished == 2 && f.radio.sent.size() == 2 && f.pool.getFreeCount() == 32);
     CHECK(f.dispatcher.getNumSentFlood() == 0 && f.dispatcher.getTotalAirTime() == 0);
     f.dispatcher.sendPacket(f.packet(), 0); f.dispatcher.loop(); f.complete();
     CHECK(f.dispatcher.getNumSentFlood() == 1 && f.pool.getFreeCount() == 32);
@@ -172,8 +176,9 @@ TEST(dispatch_clock_wrap, "UNIT-DISPATCH-016", "Delayed send and TX expiry opera
     f.clock.now = 0x0Fu; f.dispatcher.loop(); CHECK(f.radio.attempts == 0);
     f.clock.now = 0x10u; f.dispatcher.loop(); CHECK(f.radio.attempts == 1);
     f.clock.now = 0x10u + 301u; f.dispatcher.loop(); CHECK(f.dispatcher.failures == 0);
-    f.radio.active = false; f.dispatcher.loop();
-    CHECK(f.dispatcher.failures == 1 && f.pool.getFreeCount() == 32);
+    f.radio.active = false; f.dispatcher.loop();                      // expired: failed and sent again
+    CHECK(f.dispatcher.failures == 1 && f.radio.attempts == 2);
+    f.complete(); CHECK(f.pool.getFreeCount() == 32);
 }
 TEST(dispatch_generated_rx, "UNIT-DISPATCH-017", "Generated dispatcher inputs obey version header and path bounds") {
     Fixture f; f.begin(); uint32_t seed = 0xD15CA7C4;
@@ -487,4 +492,22 @@ TEST(dispatch_freeze_late_wake, "UNIT-DISPATCH-035", "A remainder never outgrows
     f.radio.rx_start_ms = 470; f.radio.rx_end_ms = 800;                // start estimate before the count
     f.clock.now = 800; f.dispatcher.loop();
     CHECK(f.dispatcher.wakes.back() == 51);                            // 530 - 480, not 545 - 480
+}
+TEST(dispatch_tx_retry, "UNIT-DISPATCH-036", "A transmit the radio did not finish is sent once more, first in line and with LBT") {
+    Fixture f; f.begin(); f.dispatcher.ceiling = 1000;
+    auto a = f.packet(), b = f.packet(); b->payload[0] = 0xBB;
+    auto give_up = [&f] { f.clock.now += 5000; f.radio.active = false; f.dispatcher.loop(); };
+    f.radio.accept = false; f.dispatcher.sendPacket(a, 3); f.dispatcher.loop();
+    f.radio.accept = true; f.clock.now = 1200; f.dispatcher.loop();   // sent past cad.ceiling
+    CHECK(f.radio.no_lbt == 1 && f.radio.sent.size() == 1);
+    f.dispatcher.sendPacket(b, 3); give_up();                         // retried at once, ahead of b
+    CHECK(f.radio.sent.size() == 2 && f.radio.sent[1] == f.radio.sent[0] && f.radio.no_lbt == 1);
+    CHECK(f.dispatcher.failures == 2 && f.dispatcher.getNumSentFlood() == 0 && f.dispatcher.getTotalAirTime() == 0);
+    give_up();                                                        // fails again: dropped, b follows
+    CHECK(f.radio.sent.size() == 3 && f.radio.sent[2].back() == 0xBB && f.pool.getFreeCount() == 31);
+    f.complete(); CHECK(f.dispatcher.getNumSentFlood() == 1 && f.pool.getFreeCount() == 32);
+
+    f.dispatcher.sendPacket(f.packet(), 3); f.dispatcher.loop(); give_up();  // a reused slot retries again
+    CHECK(f.radio.sent.size() == 5);
+    f.complete(); CHECK(f.dispatcher.getNumSentFlood() == 2 && f.pool.getFreeCount() == 32);
 }

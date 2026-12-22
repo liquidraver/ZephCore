@@ -53,6 +53,9 @@ public:
   uint8_t path[MAX_PATH_SIZE];
   uint8_t payload[MAX_PACKET_PAYLOAD];
   int8_t _snr;
+  // ZEPHCORE: already sent back to the queue once after a transmit the radio
+  // did not finish; cleared when first queued.
+  bool _zc_tx_retried;
   // ZEPHCORE: uptime ms of this packet's first LBT refusal or final-gate
   // deferral, 0 = none yet; cleared when first queued (cad.ceiling).
   uint32_t _zc_lbt_since;

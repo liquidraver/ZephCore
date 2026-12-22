@@ -54,7 +54,8 @@ boards could ignore the command in the same moment and carry on in the wrong mod
 ## A stuck transmit no longer silences the node
 
 If the radio never reported the end of a transmit, the node neither heard nor sent anything until it was restarted. It now
-gives up on that packet after a short wait and goes back to listening. This applies to SX1262, LR1110 and LR2021 boards.
+gives up after a short wait, goes back to listening, and sends the packet once more if it had not gone out. This applies to
+SX1262, LR1110 and LR2021 boards.
 
 ## GDFU proxy from the running firmware
 
