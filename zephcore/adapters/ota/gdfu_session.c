@@ -10,6 +10,7 @@
 
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/crc.h>
+#include <zephyr/sys/util.h>
 
 #define GDFU_VERSION    1
 
@@ -94,7 +95,7 @@ static void recover(struct gdfu_session *s)
 
 void gdfu_session_init(struct gdfu_session *s, const struct gdfu_session_ops *ops,
 		       struct gdfu_inflate *inflate, uint32_t target_id, uint16_t fwid,
-		       uint8_t profile)
+		       uint8_t profile, uint32_t store_addr)
 {
 	memset(s, 0, sizeof(*s));
 	s->ops = ops;
@@ -102,6 +103,7 @@ void gdfu_session_init(struct gdfu_session *s, const struct gdfu_session_ops *op
 	s->target_id = target_id;
 	s->fwid = fwid;
 	s->profile = profile;
+	s->store_addr = store_addr;
 	s->state = GDFU_ADVERTISING;
 	s->last_ms = ops->uptime_ms();
 }
@@ -170,17 +172,20 @@ static size_t fail(struct gdfu_session *s, const struct gdfu_frame *rx, enum gdf
 	return nack(s, rx, code, out);
 }
 
+/* In one call, up to the end of a flash block */
 static int erase_to(struct gdfu_session *s, uint32_t end)
 {
-	while (s->erased < end) {
-		int ret = s->ops->erase(s->erased, GDFU_ERASE_BLOCK);
+	int ret;
 
-		if (ret != 0) {
-			return ret;
-		}
-		s->erased += GDFU_ERASE_BLOCK;
+	if (end <= s->erased) {
+		return 0;
 	}
-	return 0;
+	end = ROUND_UP(s->store_addr + end, GDFU_ERASE_BLOCK) - s->store_addr;
+	ret = s->ops->erase(s->erased, end - s->erased);
+	if (ret == 0) {
+		s->erased = end;
+	}
+	return ret;
 }
 
 static size_t rx_start(struct gdfu_session *s, const struct gdfu_frame *rx, uint8_t *out)

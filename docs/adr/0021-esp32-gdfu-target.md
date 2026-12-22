@@ -30,9 +30,11 @@ nodes have no such bootloader: MCUboot has no radio driver, and it is written on
 - An aborted or interrupted transfer leaves the running firmware intact. The node returns to it after 10 minutes
   without a session; on nRF52 an interrupted transfer leaves it in the bootloader.
 - START erases twice the size sent, which is the compressed one, and the end of the slot; an image that reaches
-  further has the next 64 KB erased on the way, and the proxy resends what was lost meanwhile. Erasing all of a
-  1.8 MB slot took 7.3 s on an ESP32-C6, so an 8 MB one would take about 32 s. The proxy waits 15 s for the answer
-  and sends START up to five times; the GDFU app gives up after 25 s.
+  further has the next 64 KB flash block erased on the way, and the proxy resends what was lost meanwhile. START
+  erases in one call: the flash is far slower in sectors, which is what pieces off its block boundaries become.
+  Erasing all of a 1.8 MB slot took 7.3 s on an ESP32-C6, so an 8 MB one would take about 32 s. The proxy waits 15 s
+  for the answer and sends START up to five times, but ends the session 30 s after the first; the GDFU app gives up
+  after 25 s.
 - The inflater needs 44 KB of RAM. A node that does not have it leaves the mode without touching the slot.
 - Images are not signed, as with the other OTA paths. While the mode is open, anyone in radio range who follows
   the protocol can install firmware; the command itself needs admin rights.

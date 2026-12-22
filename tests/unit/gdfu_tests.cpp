@@ -11,6 +11,7 @@ namespace {
 constexpr uint32_t TARGET = 0xA1B2C3D4;
 constexpr uint64_t SESSION = 0x1122334455667788ull;
 constexpr uint16_t FWID = 0xE123;
+constexpr uint32_t STORE_ADDR = 0x7D6000;                      /* slot1 of a 16 MB board */
 
 int64_t now_ms;
 std::vector<uint8_t> slot;
@@ -25,7 +26,7 @@ int begin(uint32_t size) {
     return 0;
 }
 int erase(uint32_t off, uint32_t len) {
-    CHECK(off % GDFU_ERASE_BLOCK == 0 && len % GDFU_ERASE_BLOCK == 0);
+    CHECK((STORE_ADDR + off + len) % GDFU_ERASE_BLOCK == 0);   /* ends on a flash block */
     if (erase_ret) return erase_ret;
     erases++;
     for (size_t i = off; i < std::min<size_t>(off + len, slot.size()); i++) slot[i] = 0xFF;
@@ -55,7 +56,7 @@ struct Proxy {
     explicit Proxy(size_t size = 1000) {
         now_ms = 1000; writes = erases = activations = power = activate_ret = write_ret = erase_ret = 0;
         capacity = 4096;
-        gdfu_session_init(&s, &OPS, &inflater, TARGET, FWID, 2);
+        gdfu_session_init(&s, &OPS, &inflater, TARGET, FWID, 2, STORE_ADDR);
         uint32_t rnd = 7;
         for (size_t i = 0; i < size; i++) image.push_back((uint8_t)(nextRandom(rnd) >> 24));
         const uint8_t magic[4] = {0x3d, 0xb8, 0xf3, 0x96};
@@ -381,17 +382,17 @@ TEST(gdfu_more_on_old_link, "UNIT-GDFU-017", "Without the fast link every frame 
     CHECK(isNack(p.data(400, {1, 2, 3, 4}), GDFU_NACK_SEQUENCE));
 }
 
-TEST(gdfu_erase, "UNIT-GDFU-018", "START erases twice the announced size, and an image that grows past it gets the next block erased") {
+TEST(gdfu_erase, "UNIT-GDFU-018", "START erases twice the announced size in one call, and an image that grows past it gets the next flash block") {
     Proxy p(100000);
     capacity = 0x7C0000;                                       /* an 8 MB slot */
-    CHECK(isAck(p.start(), 0) && erases == 4);                 /* 200000 bytes in 64 KB blocks */
-    p.s.erased = GDFU_ERASE_BLOCK;                             /* as if START had covered one block only */
-    std::fill(slot.begin() + GDFU_ERASE_BLOCK, slot.end(), 0);
+    CHECK(isAck(p.start(), 0) && erases == 1 && p.s.erased == 0x810000 - STORE_ADDR);   /* for 200000 bytes */
+    p.s.erased = 0x7E0000 - STORE_ADDR;                        /* as if START had erased to the first block end only */
+    std::fill(slot.begin() + p.s.erased, slot.end(), 0);
     p.seq = 1;
     p.data(0, p.initPacket());
     p.sendImage();
     p.seq++;
-    CHECK(erases == 5 && p.s.erased == 2 * GDFU_ERASE_BLOCK);
+    CHECK(erases == 2 && p.s.erased == 0x7F0000 - STORE_ADDR);
     CHECK(isAck(p.send(GDFU_PKT_FINISH, 0, {}), 14 + 100000) && activations == 1);
 }
 
