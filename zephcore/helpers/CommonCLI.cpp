@@ -491,7 +491,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 #if IS_ENABLED(CONFIG_ZEPHCORE_GDFU)
 		/* The reply of nRF52's `start ota` with the GDFU bootloader */
 		snprintf(reply, CLI_REPLY_SIZE, "OK: 0x%08lx", (unsigned long)gdfu_target_id());
-		gdfu_target_request(_prefs->freq);
+		gdfu_target_request(_prefs->freq, _prefs->tx_power_dbm);
 		scheduleReboot(REBOOT_NORMAL);
 #else
 		strcpy(reply, "Err: no GDFU target in this build");
