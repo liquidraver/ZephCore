@@ -18,8 +18,9 @@ extern "C" {
 /* The ID the node beacons: the low 32 bits of the chip's MAC address. */
 uint32_t gdfu_target_id(void);
 
-/* Enter the mode at the next reset, in the band of the LoRa frequency. */
-void gdfu_target_request(float lora_mhz);
+/* Enter the mode at the next reset, in the band of the LoRa frequency and with
+ * the node's TX power as the most a proxy can ask for. */
+void gdfu_target_request(float lora_mhz, int8_t tx_power_dbm);
 
 /* Whether this boot was asked to; clears the request. */
 bool gdfu_target_take_request(void);

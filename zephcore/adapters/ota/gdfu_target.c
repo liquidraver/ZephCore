@@ -43,6 +43,7 @@ LOG_MODULE_REGISTER(gdfu_target);
 #endif
 #define REQUEST_MAGIC 0x47444600U   /* "GDF", profile in the low byte */
 static REQUEST_ATTR uint32_t request;
+static REQUEST_ATTR int32_t max_tx_power;   /* valid with the request */
 static uint8_t profile;
 
 static const struct device *const radio = DEVICE_DT_GET(DT_ALIAS(lora0));
@@ -68,8 +69,9 @@ uint32_t gdfu_target_id(void)
 	return id != 0 ? id : 0x01020304U;
 }
 
-void gdfu_target_request(float lora_mhz)
+void gdfu_target_request(float lora_mhz, int8_t tx_power_dbm)
 {
+	max_tx_power = MIN(tx_power_dbm, CONFIG_ZEPHCORE_MAX_TX_POWER_DBM);
 	request = REQUEST_MAGIC | gdfu_profile_for_mhz(lora_mhz);
 }
 
@@ -190,7 +192,7 @@ static int op_set_tx_power(int8_t dbm)
 		.sync_word = {0x13, 0x37},
 		.sync_word_len = 2,
 		.preamble_len = 4,
-		.tx_power = MIN(dbm, CONFIG_ZEPHCORE_MAX_TX_POWER_DBM),
+		.tx_power = MIN(dbm, max_tx_power),
 		.whitening = true,
 	};
 	int ret;

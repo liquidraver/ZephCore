@@ -17,6 +17,7 @@ nodes have no such bootloader: MCUboot has no radio driver, and it is written on
 - Compiled into server roles where the capability exists (`ZEPHCORE_GDFU`: an ESP32, for the inflater in its ROM, with an MCUboot update
   slot and the native SX126x driver).
 - The band follows the node's LoRa frequency: below 600 MHz 433.175 MHz, below 900 MHz 864.1 MHz, else 915 MHz.
+- The node's own TX power setting is the most a proxy can ask for: some boards have an amplifier behind the radio.
 - A package names its board: the SoftDevice ID field holds `0xE000` plus 12 bits of the MD5 of `CONFIG_BOARD`.
   The target refuses any other package, and an nRF52 bootloader refuses these. Renaming a board changes its ID.
 - The firmware in a package is a zlib stream (about 61 % of the image), inside a stored zip: the known senders
