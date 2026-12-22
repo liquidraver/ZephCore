@@ -104,6 +104,15 @@ ClientInfo* ClientACL::getClient(const uint8_t* pubkey, int key_len) {
   return NULL;  // not found
 }
 
+// ZEPHCORE: the entry stays (callers hold pointers into the table), its role goes
+void ClientACL::revokeSharedLogins(uint8_t role) {
+  for (int i = 0; i < num_clients; i++) {
+    if (clients[i].shared_login && (clients[i].permissions & PERM_ACL_ROLE_MASK) == role) {
+      clients[i].permissions &= ~PERM_ACL_ROLE_MASK;  // PERM_ACL_GUEST
+    }
+  }
+}
+
 ClientInfo* ClientACL::putClient(const mesh::Identity& id, uint8_t init_perms, bool shared_login) {
   uint32_t min_time = 0xFFFFFFFF, min_unsaved_time = 0xFFFFFFFF;
   ClientInfo* oldest = NULL;
