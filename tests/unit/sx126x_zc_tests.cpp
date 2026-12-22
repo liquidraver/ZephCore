@@ -236,3 +236,37 @@ TEST(zc_tx_timeout, "UNIT-SX126X-ZC-014", "A transmit gives the radio twice its 
 	CHECK(chip.count("tx_start") == 1 && chip.tx_timeout_ms == 2 * 1315 + 100);
 	CHECK(r.unlocked());
 }
+TEST(zc_tx_watchdog, "UNIT-SX126X-ZC-015", "A transmit whose end is never reported is given up before the adapter stops waiting") {
+	uint8_t buf[4]{};
+	// The adapter waits twice the airtime plus 1 s (LoRaRadio::txWaitBudgetMs())
+	auto armed = [](const Radio &r) {
+		const lora_radio_data &c = r.d.common;
+		return c.op == LORA_RADIO_OP_TX && c.tx_watchdog.scheduled &&
+		       c.tx_deadline == k_uptime_ticks() + int64_t(c.tx_watchdog.delay_ms) * 1000 &&
+		       c.tx_watchdog.delay_ms > 2 * chip.airtime_ms + 100 &&
+		       c.tx_watchdog.delay_ms < 2 * chip.airtime_ms + 1000;
+	};
+	{	// SetTx by the host
+		Radio r(LORA_RADIO_OP_RX);
+		chip.airtime_ms = 1315;
+		r.cadVerdict(false);
+		CHECK(lora_radio_zc_send_async(&r.dev, buf, 4, nullptr) == 0 && armed(r) && r.unlocked());
+	}
+	{	// CAD -> TX by the chip
+		Radio r(LORA_RADIO_OP_RX);
+		r.lr20xxPolicy();
+		r.cadVerdict(false);
+		CHECK(lora_radio_zc_send_async(&r.dev, buf, 4, nullptr) == 0 && armed(r) && r.unlocked());
+	}
+	{	// A busy channel transmits nothing
+		Radio r(LORA_RADIO_OP_RX);
+		r.cadVerdict(true);
+		CHECK(lora_radio_zc_send_async(&r.dev, buf, 4, nullptr) == -EBUSY && !r.d.common.tx_watchdog.scheduled);
+	}
+	{	// Refused by the chip
+		Radio r;
+		r.d.lbt = false;
+		chip.bus_error = -EIO;
+		CHECK(lora_radio_zc_send_async(&r.dev, buf, 4, nullptr) == -EIO && !r.d.common.tx_watchdog.scheduled);
+	}
+}

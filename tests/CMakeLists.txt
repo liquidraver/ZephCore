@@ -19,6 +19,7 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${SX126X_ZC}" "${CMAKE_CURRENT_BINARY_DIR}/sx126x_zc.inc"
   "${LBM_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/lbm_crc.inc"
   "${SERIAL_ESP32_USB_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/serial_esp32_usb.inc"
+  "${CMAKE_CURRENT_BINARY_DIR}/sx126x_stop.inc"
   COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
@@ -44,6 +45,7 @@ add_executable(zephcore_unit
   unit/radio_tests.cpp
   unit/sx126x_heltec_tests.cpp
   unit/sx126x_rx_gate_tests.cpp
+  unit/sx126x_stop_tests.cpp
   unit/sx126x_zc_tests.cpp
   unit/lbm_crc_tests.cpp
   unit/serial_esp32_usb_tests.cpp

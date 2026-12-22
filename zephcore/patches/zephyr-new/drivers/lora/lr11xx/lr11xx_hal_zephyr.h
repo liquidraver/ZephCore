@@ -44,6 +44,7 @@ struct lr11xx_hal_context {
 	uint32_t tcxo_startup_us;   /* TCXO startup time; passed to SetTcxoMode timeout */
 
 	volatile bool radio_is_sleeping;
+	bool waking;             /* Bound BUSY waits by a wake-up, not a command */
 };
 
 /**

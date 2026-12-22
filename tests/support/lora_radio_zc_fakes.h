@@ -59,6 +59,15 @@ inline void k_work_schedule_for_queue(k_work_q *, k_work_delayable *d, k_timeout
 {
 	d->scheduled = true; d->delay_ms = uint32_t(t.ticks / 1000);
 }
+using k_ticks_t = int64_t;
+inline k_timeout_t K_TICKS(k_ticks_t t) { return {t}; }
+inline k_ticks_t k_ms_to_ticks_ceil64(uint32_t ms) { return k_ticks_t(ms) * 1000; }
+inline k_ticks_t k_uptime_ticks() { return k_ticks_t(now_ms) * 1000; }
+inline int k_work_reschedule(k_work_delayable *d, k_timeout_t t)
+{
+	d->scheduled = true; d->delay_ms = uint32_t(t.ticks / 1000);
+	return 1;
+}
 struct k_poll_signal { int raised; };
 
 enum lora_radio_op { LORA_RADIO_OP_NONE, LORA_RADIO_OP_CONFIG, LORA_RADIO_OP_TX, LORA_RADIO_OP_CW,
@@ -78,6 +87,8 @@ struct lora_radio_data {
 	void *rx_cb_user_data;
 	struct { uint32_t rx_us, sleep_us; } duty_cycle;
 	k_poll_signal *tx_async_signal;
+	k_work_delayable tx_watchdog;
+	int64_t tx_deadline;
 };
 
 constexpr int LORA_RADIO_ZC_CAD_RX_IDLE = 0, LORA_RADIO_ZC_CAD_RX_ARMED = 1, LORA_RADIO_ZC_CAD_RX_PACKET = 2,
@@ -242,6 +253,7 @@ inline void lora_radio_op_end(const device *dev, int)
 {
 	lora_radio_data &c = dev->data->common;
 	c.rx_cb = nullptr; c.rx_cb_user_data = nullptr; c.waiter = nullptr; c.tx_async_signal = nullptr;
+	c.tx_watchdog.scheduled = false;
 	chip.note("idle");
 	c.op = LORA_RADIO_OP_NONE;
 }

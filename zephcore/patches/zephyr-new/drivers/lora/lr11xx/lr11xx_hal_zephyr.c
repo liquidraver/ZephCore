@@ -12,6 +12,9 @@ LOG_MODULE_REGISTER(lr11xx_hal, CONFIG_LORA_LOG_LEVEL);
 /* Datasheet: firmware boot ≤273ms after reset; 3000ms gives margin for slow startup */
 #define LR11XX_BUSY_TIMEOUT_MS  3000
 
+/* While waking: a warm wake-up takes 1.5 ms plus the TCXO start, 6.5 ms measured */
+#define LR11XX_WAKE_TIMEOUT_MS  20
+
 static struct gpio_callback dio1_gpio_cb;
 static lr11xx_dio1_callback_t dio1_user_cb = NULL;
 static void *dio1_user_data = NULL;
@@ -54,9 +57,13 @@ static lr11xx_hal_status_t wait_on_busy(struct lr11xx_hal_context *ctx)
 		return LR11XX_HAL_STATUS_OK;
 	}
 
-	int ret = k_sem_take(&busy_sem, K_MSEC(LR11XX_BUSY_TIMEOUT_MS));
+	int ret = k_sem_take(&busy_sem, K_MSEC(ctx->waking ? LR11XX_WAKE_TIMEOUT_MS
+							: LR11XX_BUSY_TIMEOUT_MS));
 	gpio_pin_interrupt_configure_dt(&ctx->busy, GPIO_INT_DISABLE);
 
+	if (ret == -EAGAIN && ctx->waking) {
+		return LR11XX_HAL_STATUS_ERROR;	/* the caller wakes it again */
+	}
 	if (ret == -EAGAIN) {
 		LOG_ERR("BUSY timeout! last_op=0x%04x sent_at=%lld (%lld ms ago) DIO1=%d",
 			last_opcode, last_cmd_time,
@@ -184,7 +191,9 @@ lr11xx_hal_status_t lr11xx_hal_write(const void *context, const uint8_t *command
 	last_cmd_time = k_uptime_get();
 
 	if (check_device_ready(ctx) != LR11XX_HAL_STATUS_OK) {
-		LOG_ERR("hal_write: device not ready, op=0x%04x", last_opcode);
+		if (!ctx->waking) {
+			LOG_ERR("hal_write: device not ready, op=0x%04x", last_opcode);
+		}
 		return LR11XX_HAL_STATUS_ERROR;
 	}
 

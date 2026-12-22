@@ -1059,8 +1059,8 @@ static void lr20xx_recalibrate_locked(struct lr20xx_data *data)
 /* ── Duty-cycle ownership ─────────────────────────────────────────────
  *
  * As on the LR11xx (DS §6.3.8 is word for word UM §7.2.6): any NSS edge in
- * the sleep phase ends the loop, and BUSY is high in sleep and in Rx alike.
- * So nothing talks to a duty-cycling chip without standing the cycle down
+ * the sleep phase ends the loop, and a BUSY read cannot tell sleep from a
+ * command still running. So nothing talks to a duty-cycling chip without standing the cycle down
  * with SetStandby first (never an NSS poke: that caused the X1's CMD_PERR
  * storm), and the re-arm is explicit. The chip answers SetRxDutyCycle with
  * CMD_FAIL while in Rx (measured; DS §6.3.5 says it of SetRx), so every arm
@@ -1312,14 +1312,32 @@ static void lr20xx_dio1_callback(void *user_data)
 	lora_radio_irq((const struct device *)user_data);
 }
 
-/* Standby wakes the chip from any state and is the sanctioned end of a duty
- * cycle (DS §6.3.8). A chip that will not take it gets a hardware reset. */
+/* Standby from any state. One that meets a duty cycle falling asleep is lost
+ * and the cycle goes on, so the mode is checked and the standby sent once
+ * more. LLD 05 §24. */
+static lr20xx_status_t lr20xx_standby(struct lr20xx_data *data)
+{
+	void *ctx = &data->hal_ctx;
+	lr20xx_system_stat2_t s2;
+
+	for (int i = 0; i < 2; i++) {
+		if (lr20xx_system_set_standby_mode(ctx, LR20XX_SYSTEM_STANDBY_MODE_RC) ==
+			    LR20XX_STATUS_OK &&
+		    lr20xx_system_get_status(ctx, NULL, &s2, NULL) == LR20XX_STATUS_OK &&
+		    s2.chip_mode == LR20XX_SYSTEM_CHIP_MODE_STBY_RC) {
+			return LR20XX_STATUS_OK;
+		}
+	}
+	return LR20XX_STATUS_ERROR;
+}
+
+/* Standby is the sanctioned end of a duty cycle (DS §6.3.8). A chip that will
+ * not take it gets a hardware reset. */
 static int lr20xx_wake(const struct device *dev)
 {
 	struct lr20xx_data *data = dev->data;
 
-	if (lr20xx_system_set_standby_mode(&data->hal_ctx, LR20XX_SYSTEM_STANDBY_MODE_RC) !=
-	    LR20XX_STATUS_OK) {
+	if (lr20xx_standby(data) != LR20XX_STATUS_OK) {
 		LOG_ERR("standby failed — triggering HW reset");
 		lr20xx_hardware_reset(data, dev->config);
 	}
@@ -1337,8 +1355,7 @@ static void lr20xx_idle(const struct device *dev)
 static int lr20xx_stop(const struct device *dev, enum lora_radio_op op)
 {
 	struct lr20xx_data *data = dev->data;
-	int ret = lr20xx_status(lr20xx_system_set_standby_mode(&data->hal_ctx,
-							       LR20XX_SYSTEM_STANDBY_MODE_RC));
+	int ret = lr20xx_status(lr20xx_standby(data));
 
 	if (op == LORA_RADIO_OP_RX_DUTY_CYCLE) {
 		lr20xx_system_clear_errors(&data->hal_ctx);
@@ -1485,6 +1502,9 @@ static int lr20xx_rx_prepare(const struct device *dev)
 {
 	struct lr20xx_data *data = dev->data;
 
+	/* A reception from rest: nothing else resets a chip that stopped answering */
+	lr20xx_wake(dev);
+
 	lr20xx_system_clear_irq_status(&data->hal_ctx, LR20XX_SYSTEM_IRQ_ALL_MASK);
 	lr20xx_radio_fifo_clear_rx(&data->hal_ctx);
 	lr20xx_apply_modem_config(data, dev->config, false);
@@ -1566,18 +1586,12 @@ static int lr20xx_rx_duty_cycle_start(const struct device *dev, uint32_t rx_us,
 	void *ctx = &data->hal_ctx;
 	uint32_t rx_steps = (uint32_t)(((uint64_t)rx_us * 32768U + 999999U) / 1000000U);
 	uint32_t slp_steps = (uint32_t)(((uint64_t)sleep_us * 32768U) / 1000000U);
-	lr20xx_system_stat1_t s1 = { 0 };
 
 	rx_steps = CLAMP(rx_steps, 1U, 0x007FFFFFU);
 	slp_steps = CLAMP(slp_steps, 1U, 0x007FFFFFU);
 
-	lr20xx_system_set_standby_mode(ctx, LR20XX_SYSTEM_STANDBY_MODE_RC);
-
-	/* Safe to poll: the standby ended any live cycle */
-	if (lr20xx_system_get_status(ctx, &s1, NULL, NULL) == LR20XX_STATUS_OK &&
-	    s1.command_status != 2 && s1.command_status != 3) {
-		LOG_WRN("standby rejected (cmd=%d) before duty-cycle arm — full re-entry",
-			s1.command_status);
+	if (lr20xx_standby(data) != LR20XX_STATUS_OK) {
+		LOG_WRN("no standby before duty-cycle arm — full re-entry");
 		lr20xx_rx_prepare(dev);
 	}
 
@@ -1799,7 +1813,7 @@ static bool lr20xx_rssi_begin(const struct device *dev)
 	/* The stand-down leaves the chip in standby: enter continuous Rx for the
 	 * reading (after the front-end settle); lr20xx_rssi_end() re-arms the
 	 * cycle, from standby again. */
-	lr20xx_system_set_standby_mode(&data->hal_ctx, LR20XX_SYSTEM_STANDBY_MODE_RC);
+	lr20xx_standby(data);
 	lr20xx_radio_common_set_rx_with_timeout_in_rtc_step(&data->hal_ctx, 0xFFFFFF);
 	return true;
 }
@@ -1937,7 +1951,7 @@ int lr20xx_get_rssi_burst(const struct device *dev, int16_t *out, int n,
 }
 
 /* Payload phase from the DIO1-stamped latch; with a duty cycle armed that is
- * the only answer (no bus access, and BUSY is high in sleep and in Rx). */
+ * the only answer (no bus access). */
 bool lr20xx_is_receiving(const struct device *dev)
 {
 	return lora_radio_zc_is_receiving(dev);
@@ -2103,8 +2117,7 @@ void lr20xx_set_rx_boost(const struct device *dev, bool enable)
 		bool dc = data->common.op == LORA_RADIO_OP_RX_DUTY_CYCLE;
 
 		if (dc) {
-			lr20xx_system_set_standby_mode(&data->hal_ctx,
-						       LR20XX_SYSTEM_STANDBY_MODE_RC);
+			lr20xx_standby(data);
 		}
 		/* Keep the band: SetRxPath carries both, so re-sending it with
 		 * a hardcoded LF would quietly drop a 2.4 GHz node onto the

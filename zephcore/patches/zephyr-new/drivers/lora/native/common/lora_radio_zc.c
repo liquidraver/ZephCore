@@ -19,6 +19,13 @@ static inline bool op_is_rx(enum lora_radio_op op)
 	return op == LORA_RADIO_OP_RX || op == LORA_RADIO_OP_RX_DUTY_CYCLE;
 }
 
+/* What the radio gets on top of twice the airtime, as in lora_radio.c */
+#define ZC_TX_MARGIN_MS 100U
+/* How much longer than the radio the host waits. With the margin this stays
+ * under the adapter's own wait, twice the airtime plus 1 s, so the adapter is
+ * told of the failure and re-enters its reception. */
+#define ZC_TX_GRACE_MS  500U
+
 static inline const struct lora_radio_ops *radio_ops(const struct device *dev)
 {
 	const struct lora_radio_config *config = dev->config;
@@ -584,6 +591,16 @@ int lora_radio_zc_cad_rx_outcome(const struct device *dev)
 
 /* -- Transmit -- */
 
+/* Nobody waits to give up on an async transmit: lora_radio's watchdog ends one
+ * whose end the radio never reports. Lock held. */
+static void zc_tx_watch(struct lora_radio_data *common, uint32_t timeout_ms)
+{
+	k_ticks_t ticks = k_ms_to_ticks_ceil64(timeout_ms + ZC_TX_GRACE_MS);
+
+	common->tx_deadline = k_uptime_ticks() + ticks;
+	(void)k_work_reschedule(&common->tx_watchdog, K_TICKS(ticks));
+}
+
 /*
  * Transmit, from rest or straight from a running reception. With LBT the CAD
  * runs first; a busy channel or a failed CAD gives the radio back to the
@@ -596,6 +613,7 @@ int lora_radio_zc_send_async(const struct device *dev, uint8_t *data_buf, uint32
 	struct lora_radio_zc *zc = LORA_RADIO_ZC(dev);
 	const struct lora_radio_zc_ops *zops = zc->ops;
 	const struct lora_radio_ops *ops = radio_ops(dev);
+	uint32_t timeout_ms;
 	bool was_rx;
 	int ret;
 
@@ -630,6 +648,9 @@ int lora_radio_zc_send_async(const struct device *dev, uint8_t *data_buf, uint32
 
 	zc_reset_rx_busy(zc);
 
+	/* The radio's own limit, as lora_radio_tx_start() gives it */
+	timeout_ms = 2U * ops->airtime(dev, data_len) + ZC_TX_MARGIN_MS;
+
 	if (zops->lbt(dev)) {
 		/* What the receiver had latched before CAD replaces it */
 		uint32_t pre_irq = 0;
@@ -649,6 +670,7 @@ int lora_radio_zc_send_async(const struct device *dev, uint8_t *data_buf, uint32
 			zc->cad_tx_signal = NULL;
 			if (ret == 0) {
 				/* The chip took CAD -> TX itself */
+				zc_tx_watch(common, timeout_ms);
 				goto unlock;
 			}
 		}
@@ -675,8 +697,7 @@ int lora_radio_zc_send_async(const struct device *dev, uint8_t *data_buf, uint32
 	/* A transmit ends at rest; the caller re-enters its reception */
 	zc->rx_resume = LORA_RADIO_OP_NONE;
 
-	/* The radio's own limit, as lora_radio_tx_start() gives it */
-	ret = ops->tx_start(dev, data_buf, data_len, 2U * ops->airtime(dev, data_len) + 100U);
+	ret = ops->tx_start(dev, data_buf, data_len, timeout_ms);
 	if (ret < 0) {
 		lora_radio_op_end(dev, ret);
 		goto unlock;
@@ -684,6 +705,7 @@ int lora_radio_zc_send_async(const struct device *dev, uint8_t *data_buf, uint32
 
 	common->tx_async_signal = async;
 	lora_radio_register_waiter(common, NULL);
+	zc_tx_watch(common, timeout_ms);
 
 unlock:
 	k_mutex_unlock(&common->lock);

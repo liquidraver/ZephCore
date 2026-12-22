@@ -45,6 +45,17 @@ changed. It pauses reception for a few hundredths of a second and never interrup
 already did this, but skipped it for as long as they transmitted at least once a minute; that is fixed. Boards without
 a temperature sensor in the processor, such as the classic ESP32 ones and the LoRa-E5, still calibrate only at boot.
 
+## Power-saving reception no longer goes deaf
+
+With `set rxduty 1`, an LR1110 board (T1000-E and others) could stop hearing anything for 12 seconds or more: a
+command that reached the radio just as it fell asleep between two listening windows left it asleep. SX1262 and LR2021
+boards could ignore the command in the same moment and carry on in the wrong mode. All now notice and repeat it at once.
+
+## A stuck transmit no longer silences the node
+
+If the radio never reported the end of a transmit, the node neither heard nor sent anything until it was restarted. It now
+gives up on that packet after a short wait and goes back to listening. This applies to SX1262, LR1110 and LR2021 boards.
+
 ## GDFU proxy from the running firmware
 
 On an nRF52 board with the GDFU Companion Bootloader, `start gdfu.proxy` reboots into its GDFU proxy, so the board can update other nodes over the radio from the GDFU app without a button press. The proxy returns to ZephCore on its own. On the Wio Tracker L1 the System > Device item reads "GDFU proxy" and does the same. Other bootloaders refuse the command and nothing reboots.
