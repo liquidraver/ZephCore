@@ -1343,8 +1343,8 @@ config ZEPHCORE_GDFU
 	  "start gdfu" reboots into a mode that receives a firmware image from a
 	  GDFU proxy (https://github.com/jbrazio/gdfu-bootloader) into MCUboot
 	  slot1, as the GDFU bootloader does on nRF52. On in every ESP32 server
-	  role build that has an update slot and an SX126x. Companions update
-	  over BLE, and the smallest ones lack the RAM for the inflater.
+	  role build that has an update slot and an SX126x. Companions are left
+	  out: the smallest ones lack the RAM for the inflater.
 
 endmenu
 
