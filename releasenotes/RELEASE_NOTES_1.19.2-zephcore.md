@@ -67,7 +67,7 @@ On an nRF52 board with the GDFU Companion Bootloader, `start gdfu.proxy` reboots
 over radio from a GDFU proxy, as nRF52 boards with the GDFU bootloader do. Use the `-gdfu.zip` file for your board; a
 file for another board is refused. The mesh is off meanwhile, and an interrupted update leaves the current firmware in
 place. As with the other update methods the file is not signed, so use it only when you are ready to send the update.
-`start ota` works as before, and companions still update over Bluetooth.
+`start ota` works as before. Companions do not have `start gdfu`; they update as before.
 
 ## Repeaters also hold back sweepers
 

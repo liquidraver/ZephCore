@@ -40,5 +40,6 @@ nodes have no such bootloader: MCUboot has no radio driver, and it is written on
 - Images are not signed, as with the other OTA paths. While the mode is open, anyone in radio range who follows
   the protocol can install firmware; the command itself needs admin rights.
 - The first firmware with this command still goes on over USB or WiFi.
-- LR11xx boards have no GDFU target, and neither do companions: they update over BLE (ADR 0011), and the XIAO C3
-  one would have less than 1 KB of RAM to spare next to the inflater.
+- LR11xx boards have no GDFU target, and neither do companions: the XIAO C3 one would have less than 1 KB of
+  RAM to spare next to the inflater. Most of them update over BLE (ADR 0011); the Heltec V3, Wireless Tracker and
+  C6 ones only over USB.
