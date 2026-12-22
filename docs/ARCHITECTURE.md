@@ -1136,7 +1136,7 @@ starts at `CONFIG_ZEPHCORE_LED_DEFAULT_BRIGHTNESS` (100; `sensecap_solar` 10).
   GATT table is unchanged; it needs a passkey-bonded link. Payload: `<board>-update.bin` via nRF Connect Device Manager;
   MCUboot copies it on the client's reset. 1 KB x 4 SMP buffers, progressive erase. ~7.5 KB DRAM. ([ADR 0011](adr/0011-esp32-companion-ble-ota.md))
 - **`adapters/ota/gdfu_session.c`, `gdfu_inflate.c`, `gdfu_target.c`**: GDFU v1 target, the ESP32 counterpart of the nRF52 GDFU bootloader
-  (`CONFIG_ZEPHCORE_GDFU`, on in ESP32 builds with an MCUboot update slot and the native SX126x driver). `start gdfu` leaves a
+  (`CONFIG_ZEPHCORE_GDFU`, on in ESP32 server role builds with an MCUboot update slot and the native SX126x driver). `start gdfu` leaves a
   request in reset-surviving memory and reboots; `main()` runs the target before the mesh starts, then resets. The session
   (host tests `UNIT-GDFU-*`) has no hardware access; the target erases twice the announced size of slot1 before it
   acknowledges START and any further 64 KB block when the image reaches it, inflates the

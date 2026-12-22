@@ -14,7 +14,7 @@ nodes have no such bootloader: MCUboot has no radio driver, and it is written on
 - The GDFU v1 target runs in the application (`adapters/ota/gdfu_session.c`, `gdfu_target.c`). The command stores
   a request in memory that survives a reset and reboots; `main()` then runs the target instead of the mesh, so
   nothing else uses the radio, the RAM or the update slot. The image goes to MCUboot slot1, as with WiFi OTA.
-- Compiled in where the capability exists (`ZEPHCORE_GDFU`: an ESP32, for the inflater in its ROM, with an MCUboot update
+- Compiled into server roles where the capability exists (`ZEPHCORE_GDFU`: an ESP32, for the inflater in its ROM, with an MCUboot update
   slot and the native SX126x driver).
 - The band follows the node's LoRa frequency: below 600 MHz 433.175 MHz, below 900 MHz 864.1 MHz, else 915 MHz.
 - A package names its board: the SoftDevice ID field holds `0xE000` plus 12 bits of the MD5 of `CONFIG_BOARD`.
@@ -36,5 +36,6 @@ nodes have no such bootloader: MCUboot has no radio driver, and it is written on
 - The inflater needs 44 KB of RAM. A node that does not have it leaves the mode without touching the slot.
 - Images are not signed, as with the other OTA paths. While the mode is open, anyone in radio range who follows
   the protocol can install firmware; the command itself needs admin rights.
-- The first firmware with this command still goes on over USB, WiFi or BLE.
-- LR11xx boards, and companions without BLE OTA (ADR 0011), have no GDFU target.
+- The first firmware with this command still goes on over USB or WiFi.
+- LR11xx boards have no GDFU target, and neither do companions: they update over BLE (ADR 0011), and the XIAO C3
+  one would have less than 1 KB of RAM to spare next to the inflater.
