@@ -3,10 +3,8 @@
  * SPDX-License-Identifier: MIT
  *
  * Answers one question: does ZephCore's crypto cost enough to be worth
- * accelerating? See HANDOVER_crypto_hw_accel.md — every option in that
- * document (a second Zephyr-crypto-API backend in Utils.cpp, nrfxlib PSA
- * drivers in west.yml, or the free software wins) is gated on numbers that
- * nobody has ever taken.
+ * accelerating? A second Zephyr-crypto-API backend in Utils.cpp or nrfxlib PSA
+ * drivers in west.yml would have to pay for themselves in these numbers.
  *
  * WHY A SEPARATE IMAGE rather than a CLI command on a live node:
  * the measurement has to be free of mesh-loop, BLE and LoRa-RX interference,
@@ -480,8 +478,8 @@ int main(void)
 	printk(" The 'share' column is the whole question. Crypto competes\n");
 	printk(" with airtime, not with itself. If every scenario sits well\n");
 	printk(" under 1%%, hardware acceleration cannot buy throughput the\n");
-	printk(" radio would ever notice, and the honest answer to\n");
-	printk(" HANDOVER_crypto_hw_accel.md is Option C (do nothing) --\n");
+	printk(" radio would ever notice, and the honest answer is to do\n");
+	printk(" nothing --\n");
 	printk(" regardless of how large the microsecond figures look.\n");
 	printk(" Only a scenario in the double-digit percent range, or one\n");
 	printk(" whose absolute cost approaches the inter-packet gap,\n");

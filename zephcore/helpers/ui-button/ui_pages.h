@@ -56,7 +56,6 @@ struct ui_state {
 	/* Recently heard */
 	struct {
 		char     name[16];
-		int16_t  rssi;
 		uint32_t age_s;       /* seconds since heard (recomputed each refresh) */
 	} recent[4];
 	uint8_t  recent_count;
@@ -92,11 +91,7 @@ struct ui_state {
 	/* GPS page */
 	bool     gps_available;    /* true = GNSS hardware detected at boot */
 	bool     gps_enabled;      /* GPS hardware on/off */
-	bool     gps_has_fix;
 	uint8_t  gps_satellites;
-	int32_t  gps_lat_mdeg;    /* latitude in milli-degrees */
-	int32_t  gps_lon_mdeg;    /* longitude in milli-degrees */
-	int32_t  gps_alt_mm;      /* altitude in millimeters */
 	uint8_t  gps_state;       /* 0=OFF, 1=STANDBY, 2=ACQUIRING */
 	uint32_t gps_last_fix_age_s;  /* seconds since last fix (UINT32_MAX=never) */
 	uint32_t gps_next_search_s;   /* seconds until next search (0=now/off) */

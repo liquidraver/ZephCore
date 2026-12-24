@@ -33,6 +33,7 @@ ZephCore is a LoRa mesh networking firmware running on Zephyr RTOS. Its device r
 - **Repeater**: Autonomous headless relay node. CLI administration via authenticated mesh connections or serial UART.
 - **Room Server**: Headless store-and-forward shared message room (BBS). Reuses the repeater's ACL/region/CLI; pushes new posts to logged-in clients (per-client sync cursor + ACK).
 - **Sensor**: Headless endpoint (upstream's `simple_sensor`): telemetry, min/max/avg over recorded series, telemetry pushes to subscribed clients, and alert texts to its admins; never forwards (ADR 0017).
+- **Forwarder**: Two radios on one node that pass packets between two networks by rules, never back into the network they came from (`FORWARDER.md`, ADR 0015).
 - **Observer** (ESP32): Listen-only node that publishes received LoRa packets to MQTT over WiFi.
 - **KISS modem**: Raw LoRa packets to and from a host over serial (upstream's `kiss_modem`).
 
@@ -330,13 +331,13 @@ Companions spread their originated floods with `getInitialFloodJitter()`, a fixe
 ### 4.8 Encryption
 
 - **Peer-to-peer**: ECDH shared secret (Curve25519) → AES-128-ECB encrypt → 2-byte HMAC-SHA256 MAC. A PATH, REQ, RESPONSE or TXT_MSG addressed to this node that no peer with its source hash accepts counts against that hash; after 4 in a 5-minute window, datagrams with that source hash are not decrypted until the window ends (they are forwarded as if not ours). Every role (`MacFailThrottle`, `Mesh::onRecvPacket`); a forwarder's two sides spend one budget (`Mesh::macFails()`, side a's)
-- **Group channels**: SHA-256 of channel name → AES key
+- **Group channels**: a 16- or 32-byte channel key, used for AES and the MAC like a shared secret. For a `#name` channel the key is the first 16 bytes of the SHA-256 of the name (with the `#`)
 - **Advertisements**: Ed25519 signature over (pubkey + timestamp + app_data). `Identity::verify` refuses public keys of small order (order 1, 2, 4 or 8, the all-zero key among them): Monocypher's cofactored check would otherwise accept an all-zero signature under them for any message. Such keys also give an all-zero ECDH secret, so they are refused as peers: an ANON_REQ from one is dropped like a bad MAC, and the companion's add/update-contact and anon-request commands, `setperm` and the KISS key exchange reject them (`Identity::isSmallOrder`)
-- **ACKs**: SHA-256(shared_secret + packet_hash) truncated to 4 bytes
+- **ACKs**: SHA-256 over the text's timestamp, flags and characters, then the sender's public key, truncated to 4 bytes
 
 ### 4.9 Mesh Time Sync (Clock Consensus)
 
-ZephCore-only divergence from Arduino MeshCore (like the Adaptive Contention Window). A node senses its own clock error from the Ed25519-signed timestamps in other nodes' adverts and — **opt-in, default off** (`set meshtimesync on`) — corrects it automatically. There is no trusted reference clock on a mesh, so this is a *consensus estimation* problem: the node assumes the majority of tenured advert senders within 3 flood hops is right. User-facing doc: `MESHTIMESYNC.md` at the repo root.
+ZephCore-only divergence from Arduino MeshCore (like the Adaptive Contention Window). A node senses its own clock error from the Ed25519-signed timestamps in other nodes' adverts and — **opt-in, default off** (`set meshtimesync on`) — corrects it automatically. There is no trusted reference clock on a mesh, so this is a *consensus estimation* problem: the node assumes the majority of tenured advert senders within 3 flood hops is right. User-facing doc: `docs/MESHTIMESYNC.md`.
 
 **Module**: `helpers/MeshTimeSync.{h,cpp}` — role-agnostic estimator, owns no clock. Each role feeds it verified adverts (`onAdvertHeard`), calls `tick()` periodically (15-min pacing internal), and applies STEP verdicts under its own policy.
 
@@ -465,7 +466,7 @@ isReceiving()
 ```
 
 For SX126x, `hwIsReceiving()` → `sx126x_is_receiving()` reads in this order:
-1. **`zc.rx_packet_active`** latch (no SPI). Set on `HEADER_VALID` when the interrupt work reads the status (`sx126x_zc_irq_note()`); cleared on every terminal event and RX (re)start. Covers the full payload phase. Bounded by a payload deadline: `header_seen_at_ms` is stamped when the latch is promoted, and once `sx126x_max_payload_ms()` (255-byte airtime at the current SF/BW, CR 4/8, LDRO on, +25% +100 ms) has elapsed the latch is released and the sticky PREAMBLE/SYNC/HEADER bits cleared. Continuous RX has no symbol timer, so without this a `HEADER_VALID` whose packet never completes would hold the TX gate closed until reboot; the DC parked-RX watchdog does not cover it (DC-only, and it treats the latch as a legitimate in-flight packet).
+1. **`zc.rx_packet_active`** latch (no SPI). Set on `HEADER_VALID` when the interrupt work reads the status (`lora_radio_zc_irq_note()`); cleared on every terminal event and RX (re)start. Covers the full payload phase. Bounded by a payload deadline: `header_seen_at_ms` is stamped when the latch is promoted, and once `sx126x_max_payload_ms()` (255-byte airtime at the current SF/BW, CR 4/8, LDRO on, +25% +100 ms) has elapsed the latch is released and the sticky PREAMBLE/SYNC/HEADER bits cleared. Continuous RX has no symbol timer, so without this a `HEADER_VALID` whose packet never completes would hold the TX gate closed until reboot; the DC parked-RX watchdog does not cover it (DC-only, and it treats the latch as a legitimate in-flight packet).
 2. **Mutex-busy conservative** — if the radio mutex is taken and the operation is a reception, return true (the interrupt work is likely mid-`RxDone`).
 3. **Duty-cycle sleep phase** — with `LORA_RADIO_OP_RX_DUTY_CYCLE` and BUSY high, return false without SPI: the chip is asleep, and a status read would wait for the next RX window. `checkSend()` then defers on `isRadioReady()` (`hold-ready`, one slot draw) instead of transmitting at the start of that window (ADR 0006 amendment 2026-11-30). After a preamble the chip stays in RX with BUSY low, so steps 4-5 still run.
 4. **`HEADER_VALID` raw bit** — covers the microseconds between DIO1 firing and the work handler running.
@@ -497,7 +498,7 @@ In explicit-header mode the chip checks the payload CRC only when the received h
 | LR20xx | `crc` of `lr20xx_radio_lora_get_packet_status()` |
 | SX127x | `RegHopChannel` `CrcOnPayload` via `ral_get_lora_rx_pkt_cr_crc()` in the LBM backend's async RX (patch 0022) |
 
-One register or command read per received LoRa frame. GFSK and a CRC-off configuration are unchanged. Evidence and limits: `devdocs/lld/03-radio-contract.md` §15.
+One register or command read per received LoRa frame. GFSK and a CRC-off configuration are unchanged. Evidence and limits: `docs/lld/03-radio-contract.md` §15.
 
 ### 5.2.4 SX1262 AGC lockup fix (register 0x08B5)
 
@@ -1242,7 +1243,7 @@ confirmation can never be given.
 
 ### 8.4 Buzzer and vibration
 
-Non-blocking RTTTL parser on dedicated work queue. Predefined melodies for startup, shutdown, messages, ACKs. 2-second safety watchdog auto-silences on work queue stall.
+Non-blocking RTTTL parser on dedicated work queue. Predefined melodies for startup, shutdown and messages. 2-second safety watchdog auto-silences on work queue stall.
 
 Boards with a DRV2605 haptic driver (`ti,drv2605` in DT) also vibrate on every notification — `buzzer_play()` pulses the motor. The two outputs share one setting, the notification mode, which lives in `helpers/buzzer_gate.c` (always linked, same pattern as `led_gate.c`, so the CLI resolves its symbols on boards that compile no buzzer). `set buzzer 0|1|2|3` and the 3-tap button action both drive it:
 
@@ -1289,7 +1290,7 @@ board with Bluetooth has the Radiacode reader.
 - **nRF52840**: Zephyr open-source BLE controller, UF2 bootloader, partial flash erase for BLE coexistence
 - **nRF54L15**: Same BLE controller as nRF52, CMSIS-DAP via SAMD11 bridge, no native USB
 - **nRF54LM20A** (the LR2021 EVK with a XIAO nRF54LM20A, its own board directory): built and flashed like the nRF54L15 (`--no-sysbuild`, CMSIS-DAP); source-only, no published firmware
-- **ESP32-C3/C6/S3**: Espressif proprietary BLE blob, 32KB heap, asserts disabled (blob IRQ false positives); simple-boot by default, MCUboot only with `--sysbuild` (releases; WiFi OTA on repeaters, BLE OTA on companions)
+- **ESP32-C3/C6/S3**: Espressif proprietary BLE blob, 44 KB heap on S3/C3 (72 KB with the WiFi companion), 64 KB on C6 and with WiFi OTA, asserts disabled (blob IRQ false positives); simple-boot by default, MCUboot only with `--sysbuild` (releases; WiFi OTA on repeaters, BLE OTA on companions)
 - **ESP32-S31**: RISC-V, MCUboot at 0x2000 (ROM reserves 8 KB), 16 MB flash and octal PSRAM; repeater only (CLI on `uart0`, Wi-Fi OTA), no companion build yet; source-only. The SoC and board are upstream Zephyr's
 - **ESP32 classic (PICO-D4)**: much smaller DRAM — contact/queue caps shrunk in `board.conf`; console/CLI on `uart0` (no native USB); DIO flash mode required (QIO bootloops)
 - **EFR32MG24**: SiLabs proprietary BLE blob, 32KB heap, SEMAILBOX enabled for hardware TRNG/crypto entropy, ADC disabled (no battery divider), CMSIS-DAP via onboard SAMD11
@@ -1355,31 +1356,40 @@ Build strings: `docs/supported_boards.md`. Flash methods: `docs/BUILDING.md`. Ad
 | ThinkNode M3 | nRF52840 | **LR1110** | Yes | - | Buzzer, 2 buttons, RGB LEDs |
 | ThinkNode M6 | nRF52840 | SX1262 | L76K | - | QSPI, RGB LEDs |
 | Wio Tracker L1 | nRF52840 | SX1262 | L76K | OLED 128x64 (SH1106) | 5-way joystick UI, buzzer, QSPI 2MB |
+| Wio Tracker L1 Pro 1W | nRF52840 | SX1262+PA (1W) | L76KB | OLED 128x64 (SH1106) | 5-way joystick UI, buzzer, QSPI 2MB |
+| LilyGo T-Impulse Plus | nRF52840 | SX1262 | u-blox MIA-M10Q | OLED 128x64 (SSD1315) | Wristband; touch button, vibration motor, QSPI 4MB, SGM41562 charger |
 | LilyGo T-Echo | nRF52840 | SX1262 (TCXO 1.8V) | L76K | EPD 1.54" (SSD1681) | BME280, QSPI, touch-button backlight |
-| Heltec T114 | nRF52840 | SX1262 | - | TFT 240x135 (ST7789V) | Screenless build via `no_display.conf` |
+| Heltec T114 | nRF52840 | SX1262 | NMEA module (opt) | TFT 240x135 (ST7789V) | Screenless build via `no_display.conf` |
 | Heltec Mesh Node T096 | nRF52840 | SX1262+KCT8103L PA | UC6580 | TFT 160x80 (ST7735S) | Button, LED, battery ADC |
+| Heltec Mesh Node T1 | nRF52840 | SX1262 | UC6580 | TFT 160x80 (ST7735S) | Buzzer, button, LED |
 | Ikoka Nano 30dBm | nRF52840 | SX1262+PA (30dBm) | - | - | RGB LEDs |
 | GAT562 30S Mesh Kit | nRF52840 | SX1262+PA (1W) | Yes | OLED (SSD1306) | 5-way joystick, buzzer, solar |
 | SenseCAP Solar | nRF52840 | SX1262 | L76K | - | QSPI, battery monitor |
 | XIAO nRF52840 + Wio-SX1262 | nRF52840 | SX1262 | - | - | - |
 | ProMicro SX1262 | nRF52840 | SX1262 (E22-900M30S) | Yes | - | Button, LED, battery ADC |
+| ProMicro LR2021 | nRF52840 | **LR2021** | Yes | - | Button, LED, battery ADC; source-only |
 | muzi works R1 Neo | nRF52840 | SX1262 | Yes | - | Buzzer, button, RX8130CE RTC, latched-rail power-off |
 | XIAO nRF54L15 | nRF54L15 | SX1262 | - | - | Contacts capped at 450 |
-| Seeed LR2021 LoRa Plus EVK | nRF54L15 or nRF54LM20A | **LR2021** | - | - | Two board directories, one per XIAO; the nRF54LM20A one is source-only |
+| MinewSemi ME25LS02 | nRF54L15 | SX1262 (crystal) | - | - | Module on the MX25LE02 dev board; contacts capped at 450 |
+| Seeed LR2021 LoRa Plus EVK | nRF54L15 or nRF54LM20A | **LR2021** | - | OLED (SSD1306) | Two board directories, one per XIAO (450 / 510 contacts); the nRF54LM20A one is source-only |
 | XIAO ESP32-C3 | ESP32-C3 | SX1262 | - | - | Contacts capped at 300 |
-| XIAO ESP32-C6 | ESP32-C6 | SX1262 | - | - | - |
-| LilyGo TLoRa C6 | ESP32-C6 | SX1262 | - | - | - |
+| XIAO ESP32-C6 | ESP32-C6 | SX1262 | - | - | Contacts capped at 270 |
+| LilyGo TLoRa C6 | ESP32-C6 | SX1262 | - | - | Contacts capped at 270 |
 | ESP32-S31-Function-CoreBoard-1 | ESP32-S31 | SX1262 (header module) | - | - | Repeater only, source-only |
 | XIAO ESP32-S3 | ESP32-S3 | SX1262 | - | - | 8MB flash, 8MB PSRAM |
 | Station G2 | ESP32-S3 | SX1262+PA | UART GNSS | OLED (SH1106) | 16MB flash, 8MB PSRAM |
-| Heltec V3 | ESP32-S3 | SX1262 | - | OLED (SSD1306) | Console on `uart0` |
+| LilyGo T3S3 | ESP32-S3 | SX1262 | - | OLED (SSD1306) | 4MB flash, 2MB PSRAM |
+| Heltec V3 | ESP32-S3 | SX1262 | - | OLED (SSD1306) | Console on `uart0`; contacts capped at 110 |
 | Heltec V4.2 / V4.3 | ESP32-S3 | SX1262+PA (GC1109 / KCT8103L) | - | OLED (SSD1306) | 16MB flash, 2MB PSRAM |
 | Heltec V4-R8 | ESP32-S3R8 | SX1262+PA (KCT8103L) | L76K (optional) | OLED (SSD1306) | 16MB flash, 8MB octal PSRAM |
-| Heltec Wireless Tracker | ESP32-S3 | SX1262 | UC6580 | TFT 160x80 (ST7735R) | - |
-| LilyGo T-Beam v1.2 | ESP32 (PICO-D4) | SX1262 | Yes | - | AXP2101 PMU; contacts capped at 160 |
-| TTGO LoRa32 | ESP32 (PICO-D4) | **SX1276** (LoRa Basics Modem) | - | - | SX127x reference board |
+| Heltec Wireless Tracker | ESP32-S3 | SX1262 | UC6580 | TFT 160x80 (ST7735R) | Contacts capped at 100 |
+| Heltec Wireless Tracker V2 | ESP32-S3 | SX1262+PA (KCT8103L) | UC6580 | TFT 160x80 (ST7735R) | 8MB flash |
+| Meshnology W12 | ESP32-S3 | **LR2021**+PA (GC1109) | header (opt) | OLED (SSD1315) | 16MB flash, 8MB PSRAM |
+| ThinkNode M9 | ESP32-S3 | **LR1110** | CC1167Q | TFT 320x240 (ST7789V) | Keypad with the joystick UI, PCF8563 RTC, 16MB flash, 8MB PSRAM; source-only |
+| LilyGo T-Beam v1.2 | ESP32 (PICO-D4) | SX1262 | Yes | - | AXP2101 PMU; contacts capped at 140 |
+| TTGO LoRa32 | ESP32 (PICO-D4) | **SX1276** (LoRa Basics Modem) | - | - | SX127x reference board; contacts capped at 50; source-only |
 | XIAO MG24 | EFR32MG24 | SX1262 | - | - | - |
-| Seeed LoRa-E5 mini | STM32WL | STM32WL sub-GHz (SX1262-class) | - | - | UART companion/CLI; contacts capped at 24 |
+| Seeed LoRa-E5 mini | STM32WL | STM32WL sub-GHz (SX1262-class) | - | - | UART companion/CLI; contacts capped at 12 |
 
 Contact capacity is `CONFIG_ZEPHCORE_MAX_CONTACTS` (default 350) unless capped per-board as noted. Native-Linux presets (Femtofox, RAK6421) are `EXTRA_CONF_FILE` presets, not boards — see `LINUX_NATIVE.md`.
 
@@ -1415,7 +1425,7 @@ Remaining bytes: payload (type-specific)
 app_data format (AdvertDataHelpers):
   Byte 0: type(3:0) | flags(7:4)
     flags: bit4=lat/lon, bit5=feat1, bit6=feat2, bit7=name
-  [optional 8B: lat(float) + lon(float)]
+  [optional 8B: lat(int32 LE) + lon(int32 LE), in 1e-6 degrees]
   [optional 2B: features1]
   [optional 2B: features2]
   [remaining: name string]
@@ -1424,10 +1434,11 @@ app_data format (AdvertDataHelpers):
 ### Encrypted Datagram (REQ/RESPONSE/TXT_MSG)
 
 ```
-[1B dest_hash] [1B src_hash] [encrypted_payload + 2B MAC]
+[1B dest_hash] [1B src_hash] [2B MAC] [encrypted_payload]
 
-encrypted_payload (after AES-128-ECB decrypt):
-  For TXT_MSG: [4B timestamp] [1B txt_type] [text...]
+The MAC is over the encrypted payload.
+encrypted_payload (after AES-128-ECB decrypt, zero-padded to 16-byte blocks):
+  For TXT_MSG: [4B timestamp] [1B txt_type << 2 | attempt] [text...]
     txt_type: 0=plain, 1=cli_data, 2=signed_plain
 ```
 
@@ -1438,11 +1449,11 @@ encrypted_payload (after AES-128-ECB decrypt):
 ### Frame Format
 
 Raw binary over BLE NUS. Each frame: `[1B opcode] [payload...]`
-Over USB CDC (and native-Linux TCP): framed with a length prefix — `[2B LE length] [1B opcode] [payload...]` (TCP additionally prefixes a `<`/`>` direction byte).
+Over USB CDC and TCP: framed as `[1B direction] [2B LE length] [1B opcode] [payload...]`, with `<` for app → node and `>` for node → app.
 
 ### Key Command Opcodes (phone → device)
 
-The full set (~50 opcodes, `0x01`–`0x42`) is defined at the top of `app/CompanionMesh.cpp`; values match the Arduino MeshCore companion protocol. A sample:
+The full set (~50 opcodes, `0x01`–`0x42`) is defined in `app/CompanionProtocol.h`; values match the Arduino MeshCore companion protocol. A sample:
 
 | Opcode | Name | Payload |
 |--------|------|---------|
@@ -1484,6 +1495,9 @@ Codes `0x80`–`0x90` (`PUSH_CODE_*` in `app/CompanionMesh.h`). Most used:
 | `/lfs/channels2` or `/ext/channels2` | Channels | 68B × N records |
 | `/lfs/adv_blobs` or `/ext/adv_blobs` | Advert cache | Fixed-size blob records |
 | `/lfs/repeater/_main.id`, `prefs.json` | Repeater/room-server/sensor/observer identity + prefs (KISS modem: identity only) | `prefs.json` as above; legacy 311B `prefs` kept after migration; atomic-replace writes |
+| `/lfs/repeater/prefs_b.json` | Forwarder: settings of the second radio's side | As `prefs.json` |
+| `/lfs/repeater/filter` | Dead-pair filter table (§4.4) | Version 2, at most 1,924 B; atomic replace |
+| `/lfs/repeater/fwd` | Forwarder rules | One versioned blob; atomic replace |
 | `/lfs/repeater/acl` | Client ACL | 136B × N records; atomic replace |
 | `/lfs/repeater/regions2` | Region map | Header + 164B × N entries; atomic replace |
 | `/lfs/repeater/sensor` | Sensor alert rules, series, read interval | One versioned blob (`SensorRules::save()`), atomic replace; a damaged one is ignored for the defaults |
@@ -1517,7 +1531,7 @@ parse falls back to the legacy file, then to defaults.
 is magic-encoded `0xA0`/`0xA1`). `helpers/PrefsCodec.cpp` decodes both (no encoders),
 pinned by host tests against offset tables in `tests/support/prefs_layout.h`. On the first boot without `prefs.json` the legacy file is decoded and
 `prefs.json` written; the legacy file is **kept**, so a downgrade still boots with the settings as
-they were at the upgrade. Byte maps: `memory/prefs-format.md`.
+they were at the upgrade.
 
 ---
 

@@ -78,7 +78,6 @@ bool zephcore_ble_tx_idle(void);
 bool zephcore_ble_is_advertising(void);
 
 void zephcore_ble_set_passkey(uint32_t passkey);
-uint32_t zephcore_ble_get_passkey(void);
 
 /**
  * Apply deferred connection parameters.

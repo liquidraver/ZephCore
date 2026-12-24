@@ -51,7 +51,6 @@
 #define kHeaderSepY     11    /* y position of header separator line */
 #define kContentY       14    /* y position where page content starts */
 #define kMenuLineH      11    /* vertical spacing between menu items */
-#define kBodyY          14    /* synonym for kContentY */
 #define kLineH          9     /* compact line height */
 
 /* Auto off timeout */

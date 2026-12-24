@@ -436,7 +436,6 @@ bool StopwatchScreen::handleInput(char c)
 #define SNAKE_HEADER    10     /* y offset for game area */
 #define SNAKE_CELL       6     /* pixels per cell */
 #define SNAKE_TICK_MS  200     /* move speed */
-#define SNAKE_MAX_LEN  (SnakeScreen::GRID_W * SnakeScreen::GRID_H)
 
 /* Game state codes stored in _score (negative = special) */
 #define STATE_READY    0

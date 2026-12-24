@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * ZephCore operations on a radio driven by lora_radio.c (lora_radio_zc.h).
  * Everything here runs under the radio lock, except the lock-free reads of
- * the RX-busy gate. devdocs/lld/03-radio-contract.md.
+ * the RX-busy gate. docs/lld/03-radio-contract.md.
  */
 
 #include <zephyr/kernel.h>

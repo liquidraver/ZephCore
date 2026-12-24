@@ -127,15 +127,6 @@ extern "C" void ui_notify(enum ui_event event)
 		s_task->notify();
 		break;
 
-	case UI_EVENT_ACK:
-#ifdef CONFIG_ZEPHCORE_UI_BUZZER
-		if (!buzzer_is_quiet()) {
-			buzzer_play("ack:d=32,o=6,b=200:e,g");
-		}
-#endif
-		s_task->notify();
-		break;
-
 	default:
 		break;
 	}
@@ -257,11 +248,11 @@ extern "C" void ui_set_ble_enabled(bool enabled)
 /* ===== Pull-model no-ops =====
  * The joystick UI reads all hardware state on demand at render time, so these
  * push-model hooks from the old button UI have no work to do. */
-extern "C" void ui_set_gps_data(bool, uint8_t, int32_t, int32_t, int32_t) {}
+extern "C" void ui_set_gps_satellites(uint8_t) {}
 extern "C" void ui_set_clock(uint32_t) {}
 /* The joystick UI reads tz_offset straight off NodePrefs at render time. */
 extern "C" void ui_set_tz(int16_t) {}
-extern "C" void ui_add_recent(const char *, int16_t, uint32_t) {}
+extern "C" void ui_add_recent(const char *, uint32_t) {}
 extern "C" void ui_set_node_name(const char *) {}
 extern "C" void ui_clear_recent(void) {}
 extern "C" void ui_set_gps_available(bool) {}

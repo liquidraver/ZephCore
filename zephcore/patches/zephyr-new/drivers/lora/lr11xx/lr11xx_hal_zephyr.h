@@ -37,8 +37,6 @@ struct lr11xx_hal_context {
 	struct gpio_dt_spec dio1;   /* IRQ output from chip */
 
 	struct gpio_dt_spec dio2;   /* optional: RF switch or second IRQ */
-	struct gpio_dt_spec rxen;   /* optional: external LNA enable */
-	struct gpio_dt_spec txen;   /* optional: external PA enable */
 
 	uint16_t tcxo_voltage_mv;   /* 0 = XTAL, non-zero = TCXO supply in mV */
 	uint32_t tcxo_startup_us;   /* TCXO startup time; passed to SetTcxoMode timeout */

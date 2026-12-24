@@ -68,13 +68,6 @@ void zephcore_usb_companion_set_cli_line_cb(void (*cb)(const char *line));
 void zephcore_usb_companion_write_text(const char *text, size_t len);
 
 /**
- * True when the USB session was opened by the text CLI rather than a binary
- * V3 companion app. Such a session reports not connected, so no binary frame
- * or push reaches the serial console.
- */
-bool zephcore_usb_companion_is_text_session(void);
-
-/**
  * True while a session of either kind (binary app or text CLI) is open and
  * the bus is not suspended: the state behind the link callbacks' edges.
  */

@@ -95,7 +95,7 @@ static uint64_t standby_interval_ms = 0; /* How long standby lasts (for next-wak
 
 /* A validated fix is GPS_GOOD_FIX_COUNT consecutive good fixes. A good fix is
  * a satellite solution (see gps_fix_is_real()) with GPS_MIN_SATELLITES. Why:
- * devdocs/lld/10-peripherals-power.md, "Fix validation". */
+ * docs/lld/10-peripherals-power.md, "Fix validation". */
 #define GPS_GOOD_FIX_COUNT       5
 #define GPS_MIN_SATELLITES       4
 
@@ -155,7 +155,7 @@ static bool gps_repeater_mode = false;  /* True = repeater (time sync only), Fal
  * must parse a GGA or RMC sentence within GPS_PROBE_MS, or the GPS is not
  * available until the next boot. The position callback is no use here: the
  * driver publishes only once GGA and RMC carry a valid UTC. Why 10 s:
- * devdocs/lld/10-peripherals-power.md, "Boot probe". */
+ * docs/lld/10-peripherals-power.md, "Boot probe". */
 #define GPS_PROBE_MS  10000
 
 /* Parsed-sentence count from the GNSS driver (patch 0005); NULL on a driver
@@ -930,8 +930,9 @@ int gps_manager_init(void)
 	 * and the modem pipe is open (driver init already ran).
 	 * This is the ONLY safe place to call modem_chat_run_script() —
 	 * after power cycles the chip needs ~300ms boot time and calling
-	 * modem_chat from the main thread risks deadlock. L76K retains
-	 * PCAS settings in flash, so one-time config at boot is enough. */
+	 * modem_chat from the main thread risks deadlock. The raw-UART
+	 * path sends its settings again on every power-up instead: CASIC
+	 * modules keep them in RAM only. */
 	gps_module_configure();
 #endif
 	return 0;
@@ -1214,20 +1215,6 @@ void gps_set_poll_interval_sec(uint32_t interval)
 #endif
 }
 
-int64_t gps_get_utc_time(void)
-{
-#if HAS_GNSS
-	k_mutex_lock(&gps_mutex, K_FOREVER);
-	bool valid = current_pos.valid;
-	struct gnss_time t = current_utc;
-	k_mutex_unlock(&gps_mutex);
-
-	return valid ? gnss_time_to_unix(&t) : 0;
-#else
-	return 0;
-#endif
-}
-
 bool gps_has_time_sync(void)
 {
 #if HAS_GNSS
@@ -1348,11 +1335,6 @@ void gps_guard_set_enabled(bool enabled)
 	k_mutex_unlock(&gps_mutex);
 }
 
-bool gps_guard_is_enabled(void)
-{
-	return guard.isEnabled();
-}
-
 void gps_guard_set_fence(uint32_t metres)
 {
 	k_mutex_lock(&gps_mutex, K_FOREVER);
@@ -1425,7 +1407,6 @@ int gps_guard_accept(void)
 }
 #elif defined(CONFIG_ZEPHCORE_GPS_GUARD)
 void gps_guard_set_enabled(bool enabled) { ARG_UNUSED(enabled); }
-bool gps_guard_is_enabled(void) { return false; }
 void gps_guard_set_fence(uint32_t metres) { ARG_UNUSED(metres); }
 uint32_t gps_guard_get_fence(void) { return 0; }
 void gps_guard_set_reference(double lat, double lon) { ARG_UNUSED(lat); ARG_UNUSED(lon); }

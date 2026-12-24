@@ -23,7 +23,6 @@
 #define ADMIN_TIMEOUT_MS  12000
 
 static const int kAdminContentY = 23;
-static const int kAdminVisible = 4;
 
 /* ===== Constructor ===== */
 
@@ -696,14 +695,13 @@ bool RepeaterAdminScreen::handleSubmenuKey(char c)
 		/* Items 0 through 3: Neighbours, Stats, Telemetry, Info */
 		struct {
 			const char *label;
-			uint8_t req_type; /* 0 = CLI only */
+			uint8_t req_type;
 			PendingKind pending;
-			const char *cli_cmd;  /* non null means admin uses CLI */
 		} dispatch[] = {
-			{ "neighbors",  0x06, PENDING_BINARY_NEIGHBOURS, nullptr     },
-			{ "stats",      0x01, PENDING_BINARY_STATUS,     nullptr     },
-			{ "telemetry",  0x03, PENDING_BINARY_TELEMETRY,  nullptr     },
-			{ "info",       0x07, PENDING_BINARY_OWNER_INFO, nullptr     },
+			{ "neighbors",  0x06, PENDING_BINARY_NEIGHBOURS },
+			{ "stats",      0x01, PENDING_BINARY_STATUS     },
+			{ "telemetry",  0x03, PENDING_BINARY_TELEMETRY  },
+			{ "info",       0x07, PENDING_BINARY_OWNER_INFO },
 		};
 		if (_submenu_sel < 0 || _submenu_sel > 3) {
 			_state = STATE_MAIN; _hist_scroll = 0; return true;
@@ -723,27 +721,20 @@ bool RepeaterAdminScreen::handleSubmenuKey(char c)
 		_hist[idx].resp[0] = '\0';
 		_hist[idx].has_resp = false;
 
-		bool sent = false;
-		if (is_admin && d.cli_cmd) {
-			sent = sendCLI(d.cli_cmd);
-			if (sent) _pending = PENDING_CMD;
+		uint8_t req[7]; int req_len;
+		if (d.req_type == 0x06) {
+			req[0] = 0x06; req[1] = 0; req[2] = 10;
+			req[3] = 0; req[4] = 0; req[5] = 0; req[6] = 4;
+			req_len = 7;
 		} else {
-			/* binary request — used by guests always, and by admin for telemetry/info */
-			uint8_t req[7]; int req_len;
-			if (d.req_type == 0x06) {
-				req[0] = 0x06; req[1] = 0; req[2] = 10;
-				req[3] = 0; req[4] = 0; req[5] = 0; req[6] = 4;
-				req_len = 7;
-			} else {
-				req[0] = d.req_type; req_len = 1;
-			}
-			sent = sendBinaryReqHelper(_task, _contact_pubkey, req, req_len,
-									   _cmd_timeout_ms, _awaiting_tx, _last_sent_at);
-			if (sent) {
-				_pending = d.pending;
-				k_timer_stop(&_timeout_timer);
-				k_timer_start(&_timeout_timer, K_MSEC(_cmd_timeout_ms), K_NO_WAIT);
-			}
+			req[0] = d.req_type; req_len = 1;
+		}
+		bool sent = sendBinaryReqHelper(_task, _contact_pubkey, req, req_len,
+						_cmd_timeout_ms, _awaiting_tx, _last_sent_at);
+		if (sent) {
+			_pending = d.pending;
+			k_timer_stop(&_timeout_timer);
+			k_timer_start(&_timeout_timer, K_MSEC(_cmd_timeout_ms), K_NO_WAIT);
 		}
 
 		if (!sent) {

@@ -70,7 +70,7 @@
  * lever on battery life, while the 320x240 colour panel is the one genuinely
  * CPU-bound consumer.  240 also removes this board's only timing anomaly,
  * which matters while the CPU-jitter entropy source is under investigation
- * (jitter health check failed here — see memory/findings.md). */
+ * (jitter health check failed here). */
 /* USB Serial/JTAG stays disabled (SoC default): its PHY pads are GPIO19/20,
  * and on this board GPIO20 is the keypad's I2C1 SDA. The USJ driver's init
  * re-attaches the USB pad (usb_serial_jtag_ll_phy_enable_pad) and enables the

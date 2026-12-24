@@ -42,7 +42,7 @@ void companion_wifi_start(const NodePrefs &prefs)
 	 * Light-sleep builds: WiFi power save on (the WiFi library gives its sleep
 	 * lock up only in power save), and no client session to wait for, so the
 	 * station blocks sleep only while the link is not ready. Other builds:
-	 * power save off, as before (devdocs/lld/13-power-management.md,
+	 * power save off, as before (docs/lld/13-power-management.md,
 	 * sections 12 and 13). */
 	zc_wifi_station_start(s_ssid, s_pwd, nullptr, ZC_PM_LIGHT_SLEEP != 0);
 	if (ZC_PM_LIGHT_SLEEP) {

@@ -8,8 +8,8 @@
  *
  * Advertising: always uses the identity address (BT_LE_ADV_OPT_USE_IDENTITY in
  * start_adv).  On ESP32, CONFIG_BT_PRIVACY=y is load-bearing (the Espressif
- * controller's privacy-OFF Secure-Connections path MIC-fails against iOS — see
- * findings.md Issue #34), but USE_IDENTITY keeps us off the RPA so the Android
+ * controller's privacy-OFF Secure-Connections path MIC-fails against iOS, ADR
+ * 0004), but USE_IDENTITY keeps us off the RPA so the Android
  * companion's "connect from app" still works.  nRF/MG24 keep privacy OFF and
  * already advertise identity, so USE_IDENTITY is a no-op there.
  */
@@ -311,7 +311,7 @@ static void build_device_name_and_adv(const char *name_from_prefs)
 /* ========== Connection callbacks ========== */
 
 /* No SoC light sleep from connect until the link is encrypted (or gone):
- * pairing does not survive it (devdocs/lld/13-power-management.md, section
+ * pairing does not survive it (docs/lld/13-power-management.md, section
  * 13). An encrypted link may sleep between connection events. */
 static atomic_t unencrypted_hold;
 
@@ -806,9 +806,8 @@ static void start_adv(void)
 	/* USE_IDENTITY: advertise the stable identity address instead of an RPA,
 	 * even when CONFIG_BT_PRIVACY=y.  Keeps the controller in its (working)
 	 * privacy-enabled SC encryption path for iOS while exposing a fixed address
-	 * so the Android companion app's "connect from app" flow works.  See
-	 * findings.md Issue #34 iOS-privacy capture (controller MIC failure 0x3d on
-	 * the privacy-off SC path). */
+	 * so the Android companion app's "connect from app" flow works
+	 * (ADR 0004: controller MIC failure 0x3d on the privacy-off SC path). */
 	struct bt_le_adv_param adv_param = {
 		.id = BT_ID_DEFAULT,
 		.options = BT_LE_ADV_OPT_CONN | BT_LE_ADV_OPT_USE_IDENTITY,
@@ -969,11 +968,6 @@ void zephcore_ble_set_passkey(uint32_t passkey)
 		ble_passkey = CONFIG_ZEPHCORE_BLE_PASSKEY;
 	}
 	LOG_INF("BLE passkey updated to %06u (effective on next pairing)", ble_passkey);
-}
-
-uint32_t zephcore_ble_get_passkey(void)
-{
-	return ble_passkey;
 }
 
 void zephcore_ble_update_name(const char *new_name)

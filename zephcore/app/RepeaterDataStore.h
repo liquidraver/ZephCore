@@ -51,7 +51,7 @@ public:
 	/* True if this LittleFS volume already holds THIS role's data.  False
 	 * means the volume belongs to something else - a fresh chip, a companion,
 	 * or a node that was running Arduino MeshCore, whose nRF52 filesystems
-	 * overlap our lfs_partition (devdocs/HANDOVER_lfs_arduino_overlap.md).
+	 * overlap our lfs_partition.
 	 * Callers format on false; see the note on BASE_PATH below. */
 	bool hasRoleData() const;
 

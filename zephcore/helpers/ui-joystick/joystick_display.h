@@ -34,12 +34,11 @@ class JoystickDisplay {
 public:
 	enum Color { GREEN = 0, YELLOW = 1, DARK = 2, LIGHT = 3, WHITE = 4, NONE = 5 };
 
-	JoystickDisplay() : _color(GREEN), _cx(0), _cy(0) {}
+	JoystickDisplay() : _color(GREEN) {}
 
 	/* ===== Color / size ===== */
 	void setColor(Color c) { _color = c; }
 	void setTextSize(int) { /* only one font size supported */ }
-	Color getColor() const { return _color; }
 
 	/* ===== Metrics ===== */
 	int width() const { return (int)mc_display_width(); }
@@ -102,19 +101,6 @@ public:
 			buf[n+3] = '\0';
 			drawSanitized(x, y, buf);
 		}
-	}
-
-	/* Cursor based printing (for compatibility with print() pattern) */
-	void setCursor(int x, int y) { _cx = x; _cy = y; }
-	void print(const char *text) {
-		if (!text) return;
-		drawTextLeftAlign(_cx, _cy, text);
-		_cx += getTextWidth(text);
-	}
-	void print(int n) {
-		char buf[20];
-		snprintf(buf, sizeof(buf), "%d", n);
-		print(buf);
 	}
 
 	/* ===== Shapes ===== */
@@ -182,5 +168,4 @@ private:
 	}
 
 	Color _color;
-	int _cx, _cy;
 };

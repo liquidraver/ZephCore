@@ -498,11 +498,6 @@ bool zephcore_usb_companion_is_write_busy(void)
 	       !zephcore_usb_companion_tx_has_space(MAX_FRAME_SIZE);
 }
 
-bool zephcore_usb_companion_is_text_session(void)
-{
-	return usb_session_is_text;
-}
-
 bool zephcore_usb_companion_link_up(void)
 {
 	return usb_link_up;

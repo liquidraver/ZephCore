@@ -50,11 +50,6 @@ public:
 	 * an old bond store. Must run before bt_enable(). */
 	void adoptVolume();
 
-	/* Check if external QSPI flash is available */
-	bool hasExternalStorage() const { return _has_ext_fs; }
-	uint32_t getExternalStorageKb() const;
-
-
 	static bool mount();
 	static void unmount();
 	static const char *mountPoint() { return MNT_POINT; }

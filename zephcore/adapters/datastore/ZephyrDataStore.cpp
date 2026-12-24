@@ -691,15 +691,3 @@ uint32_t ZephyrDataStore::getStorageTotalKb() const
 	}
 	return (sbuf.f_blocks * sbuf.f_frsize) / 1024;
 }
-
-uint32_t ZephyrDataStore::getExternalStorageKb() const
-{
-	if (!_has_ext_fs) {
-		return 0;
-	}
-	struct fs_statvfs sbuf;
-	if (fs_statvfs(EXT_MNT_POINT, &sbuf) < 0) {
-		return 0;
-	}
-	return (sbuf.f_blocks * sbuf.f_frsize) / 1024;
-}

@@ -75,7 +75,7 @@ Bootloader is Adafruit UF2 / SoftDevice **s140 v6.1.1**, app @ `0x26000`
   It powers up with charging off and, on USB, a watchdog that power-cycles the
   board every ~160 s. `board_init.c` enables I2C1 (SDA P1.08 / SCL P0.11),
   writes LilyGo's charger setup at boot and touches the chip every 20 s (see
-  `devdocs/lld/10-peripherals-power.md` §22). Battery state still comes from
+  `docs/lld/10-peripherals-power.md` §22). Battery state still comes from
   the ADC. The ICM-20948 IMU on the same bus is unused.
 
 ## To verify on real hardware

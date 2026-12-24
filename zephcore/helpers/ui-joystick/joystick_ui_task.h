@@ -182,7 +182,6 @@ public:
 
 	/* Mesh access (for screens, safe in mesh thread) */
 	BaseChatMesh *getMesh() const { return _mesh; }
-	mesh::ZephyrRTCClock *getRTC() const { return _rtc; }
 	NodePrefs *getPrefs() const { return _prefs; }
 	/* A stored UTC timestamp in the user's time zone, for display only. */
 	uint32_t localTime(uint32_t utc) const;
@@ -203,7 +202,6 @@ public:
 
 	/* An app is connected on some transport (fed from main companion loop) */
 	void setAppConnected(bool connected) { _app_connected = connected; }
-	bool isAppConnected() const { return _app_connected; }
 	void setBLEEnabled(bool enabled) { _ble_enabled = enabled; }
 
 #ifdef CONFIG_ZEPHCORE_COMPANION_WIFI

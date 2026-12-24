@@ -390,7 +390,7 @@ Fields (all given must match):
 | `type=` | payload type: `req`, `resp`, `txt`, `ack`, `advert`, `grp_txt`, `grp_data`, `anon_req`, `path`, `trace`, `multipart`, `control`, `raw`; a comma list |
 | `region=` | the packet's transport code is the region's. `#name`, or a bare name, is the public hashtag region; `$name` is a private region from the region map |
 | `channel=` | a `grp_txt`/`grp_data` packet that verifies with the channel: `#name` (hashtag channel) or the 32-hex-char key. The hash byte and the MAC must both match |
-| `hops<=` | the hop count as received, 0–63 |
+| `hops<=` (or `hops=`, the same) | the hop count as received, 0–63 |
 
 A direct packet only reaches the rules when the forwarder is its next hop, and not when the hop after the forwarder is
 a neighbour heard only on the radio it arrived on, so `fwd add both allow route=direct` carries replies and paths without
@@ -690,11 +690,11 @@ four radio parameters together, since they are one interop-critical set.
 
 - **LED topology differs by board, and it changes what `leds.radio` / `leds.hb` can do.** DT aliases
   decide it: `lora-tx-led` or `lora-tx-pwm-led` drives the radio activity LED, and `led0` (falling back
-  to `led1`) drives the heartbeat. Of the 35 boards in tree:
+  to `led1`) drives the heartbeat. Of the 45 boards in tree:
   - **Separate pins (6)** — `rak4631`, `sensecap_solar`, `thinknode_m1`, `thinknode_m6`, `lilygo_techo`,
     `xiao_nrf52840`. Both settings are fully independent. `xiao_nrf52840` has three LEDs: blue heartbeat,
     green unread, red radio.
-  - **One shared pin (8)** — `heltec_t114`, `heltec_t096`, `heltec_wireless_tracker_v2`, `ttgo_tbeam`,
+  - **One shared pin (9)** — `heltec_t114`, `heltec_t096`, `heltec_t1`, `heltec_wireless_tracker_v2`, `ttgo_tbeam`,
     `gat562_30s`, `rak3401_1watt`, `rak_wismesh_tag`, `lilygo_timpulse_plus`. Here `lora-tx-led` **is** the
     heartbeat pin, so both settings drive one LED. Radio activity takes priority and the heartbeat yields
     while the radio holds the pin, so a transmit is never blanked mid-packet by the heartbeat's off-timer
@@ -708,7 +708,7 @@ four radio parameters together, since they are one interop-critical set.
     from the LEDC peripheral and the PWM output goes dark; `src/server_main_common.cpp` and
     `app/main_observer.cpp` skip it automatically (`CONFIG_ZEPHCORE_LED_PWM`) whenever a PWM LED alias
     is present.
-  - **No radio LED (19)**: including `wio_tracker_l1`, `t1000_e`, `meshtracker_x1`, Heltec V3/V4 and
+  - **No radio LED (28)**: including `wio_tracker_l1`, `t1000_e`, `meshtracker_x1`, Heltec V3/V4 and
     both ProMicros. `set leds.radio` is accepted and stored (so the setting survives onto a board that does
     have the LED) but does nothing; the reply says `(no radio LED on this board)`.
   - **No heartbeat LED (1)** — `lilygo_t3s3` has `lora-tx-led` but neither `led0` nor `led1`, so `set leds.hb`

@@ -326,7 +326,7 @@ static void run_poll_loop(void)
 		/* Keepalive ping, a quarter of the keepalive early. mqtt_live()
 		 * pings only once the keepalive has fully elapsed, and a broker
 		 * that enforces it without grace closes the session first
-		 * (devdocs/lld/13-power-management.md, section 12). */
+		 * (docs/lld/13-power-management.md, section 12). */
 		int left_ms = mqtt_keepalive_time_left(&s_client);
 
 		if (left_ms >= 0 && left_ms <= (int)s_client.keepalive * 250) {

@@ -95,7 +95,7 @@ static void enter_bootloader(void)
 /* A host is on the bus (it reset, configured or resumed us and has not
  * suspended it since). No SoC light sleep while one is: sleep stops the USB
  * clock, and the host loses the device without being told
- * (devdocs/lld/13-power-management.md, section 13). */
+ * (docs/lld/13-power-management.md, section 13). */
 static atomic_t s_host_present;
 
 static void host_present(bool present)

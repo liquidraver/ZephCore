@@ -557,7 +557,7 @@ void Dispatcher::checkSend() {
 
   // ZEPHCORE: a deferral waits for the reception it deferred to, then retries a
   // random number of LBT slots after its end, not on a timer drawn before it
-  // (devdocs/lld/02-core-mesh.md §19). A completed reception also proves the
+  // (docs/lld/02-core-mesh.md §19). A completed reception also proves the
   // radio is not stuck, so the 4 s recovery count starts over.
   uint32_t rx_seq = _radio->getRxEndSeq();
   if (wait_rx_end && rx_seq != rx_end_seq_seen) {

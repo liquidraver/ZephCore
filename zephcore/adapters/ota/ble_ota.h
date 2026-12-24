@@ -27,8 +27,6 @@ int ble_ota_start(void);
 /* Close the OTA window (unregister the SMP service). 0 or -EALREADY. */
 int ble_ota_stop(void);
 
-bool ble_ota_is_active(void);
-
 /* Seconds left in the open window (0 when closed). */
 uint32_t ble_ota_remaining_s(void);
 

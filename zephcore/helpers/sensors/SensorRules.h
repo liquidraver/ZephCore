@@ -3,7 +3,6 @@
  * ZephCore - the sensor role's configuration: alert rules, recorded series and
  * the read interval, set over the CLI and saved as one small file. Pure logic
  * (no Zephyr, no mesh), so it is host-tested (tests/unit/sensor_rules_tests.cpp).
- * devdocs/SENSOR_ROLE_PLAN.md (I3, I4, I6).
  */
 
 #pragma once

@@ -34,7 +34,7 @@
  * ESP32 driver it means EXT1, which takes RTC pads only, has one trigger
  * polarity for all its pins on the S3 (an active-low button and an active-high
  * DIO1 cannot both be armed: the one configured second is refused), and leaves
- * each pad on the RTC mux after a sleep.  devdocs/lld/13-power-management.md
+ * each pad on the RTC mux after a sleep.  docs/lld/13-power-management.md
  * F-1/F-2.
  *
  * Side effect worth knowing: this trigger keeps RTC_PERIPH powered in every

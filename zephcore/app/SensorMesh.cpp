@@ -563,7 +563,7 @@ uint8_t SensorMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* 
 
 // ZEPHCORE: ours. Region load lines, blank lines, the reply-header budget, the
 // two `setperm` formats and the replay floor (as the repeater), `set repeat on`
-// refused (D2 of devdocs/SENSOR_ROLE_PLAN.md); upstream's order otherwise.
+// refused (ADR 0017); upstream's order otherwise.
 void SensorMesh::handleCommand(ClientInfo* from, uint32_t sender_timestamp, char* command, char* reply) {
   if (region_load_active) {
     handleRegionLoadLine(from, sender_timestamp, command, reply);

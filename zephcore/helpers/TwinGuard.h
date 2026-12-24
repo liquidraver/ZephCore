@@ -8,7 +8,7 @@
  * from it in 1..MAX_BITS bits within those TAIL bytes; the forwarded version
  * was received at least MIN_SUPPORT times on paths without this node.
  * Encrypted payload types only. Pure logic, no I/O
- * (devdocs/lld/02-core-mesh.md section 30).
+ * (docs/lld/02-core-mesh.md section 30).
  */
 
 #pragma once

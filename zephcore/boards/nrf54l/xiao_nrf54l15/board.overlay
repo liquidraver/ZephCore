@@ -28,7 +28,7 @@
  *
  * Clocks: the XIAO carries its own 32.768 kHz crystal (7 pF, 20 ppm), so the
  * upstream board DTS enables LFXO, and the &lfclk override below selects it
- * (upstream's DTS sets the RC; see devdocs/lld/10-peripherals-power.md). The
+ * (upstream's DTS sets the RC; see docs/lld/10-peripherals-power.md). The
  * ME25LS02, the other nRF54L board here, has no such crystal and runs the RC
  * instead — do not copy clock settings between the two.
  *

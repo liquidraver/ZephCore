@@ -3,7 +3,7 @@
  * ESP32 light sleep: wake pins, the `powersaving` switch and `get pm`.
  *
  * WHY NOT EXT1.  Zephyr's ESP32 GPIO driver turns GPIO_INT_WAKEUP into an EXT1
- * wake, and that failed three ways (devdocs/lld/13-power-management.md, F-1/F-2):
+ * wake, and that failed three ways (docs/lld/13-power-management.md, F-1/F-2):
  * EXT1 takes RTC pads only (GPIO 0-21 on the S3, so not the XIAO's DIO1 on
  * GPIO39); on the S3 it has a single trigger polarity for all its pins, so an
  * active-low button and an active-high DIO1 cannot both be armed — the button,
@@ -279,7 +279,7 @@ void zc_pm_wifi_station_started(void)
  * A WiFi station in power save gives up the WiFi library's sleep lock between
  * beacons a moment before the MAC's beacon timer (TSF) goes idle.  No sleep in
  * that moment, as in ESP-IDF: 0 ticks means "an event is due now"
- * (devdocs/lld/13-power-management.md, section 12). */
+ * (docs/lld/13-power-management.md, section 12). */
 int64_t pm_policy_next_custom_ticks(void)
 {
 #if defined(ZC_PM_WIFI_TSF)

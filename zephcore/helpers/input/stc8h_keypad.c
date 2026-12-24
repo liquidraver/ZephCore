@@ -47,10 +47,7 @@ LOG_MODULE_REGISTER(stc8h_keypad, CONFIG_ZEPHCORE_BOARD_LOG_LEVEL);
 /* Register map: see dts/bindings/input/zephcore,stc8h-keypad.yaml. The key
  * register is 0x01, not the 0x05 the reference header names (0x05 reads
  * 0xFF). It overlaps the battery registers, hence the IRQ-gated key reads. */
-#define STC8H_REG_BATTERY 0x01 /* 0x01..0x04, little-endian millivolts */
 #define STC8H_REG_KEY     0x01
-#define STC8H_REG_STATE   0x06
-#define STC8H_STATE_SLEEP 0x01
 
 #define STC8H_KEY_NONE    0x00
 #define STC8H_KEY_INVALID 0x88 /* helper MCU's "invalid key" marker */
@@ -100,35 +97,6 @@ static const struct {
 static int stc8h_read_reg(const struct stc8h_config *cfg, uint8_t reg, uint8_t *val)
 {
 	return i2c_write_read_dt(&cfg->i2c, &reg, 1, val, 1);
-}
-
-/* Battery millivolts as measured by the helper MCU. Not consumed yet — the
- * board reads its own cell through the host ADC — but the registers exist and
- * a second opinion is cheap to expose. */
-int stc8h_keypad_battery_mv(const struct device *dev, uint16_t *mv)
-{
-	const struct stc8h_config *cfg = dev->config;
-	uint8_t reg = STC8H_REG_BATTERY;
-	uint8_t buf[4];
-	int ret;
-
-	if (!mv) {
-		return -EINVAL;
-	}
-	ret = i2c_write_read_dt(&cfg->i2c, &reg, 1, buf, sizeof(buf));
-	if (ret < 0) {
-		return ret;
-	}
-	*mv = (uint16_t)(buf[0] | ((uint16_t)buf[1] << 8));
-	return 0;
-}
-
-int stc8h_keypad_sleep(const struct device *dev)
-{
-	const struct stc8h_config *cfg = dev->config;
-	const uint8_t cmd[2] = { STC8H_REG_STATE, STC8H_STATE_SLEEP };
-
-	return i2c_write_dt(&cfg->i2c, cmd, sizeof(cmd));
 }
 
 static void stc8h_report(const struct device *dev, uint8_t raw)

@@ -60,11 +60,9 @@ WEAK void ui_set_radio_stats(uint32_t packets_rx, uint32_t packets_tx,
 	ARG_UNUSED(packets_rx); ARG_UNUSED(packets_tx); ARG_UNUSED(packets_err);
 }
 
-WEAK void ui_set_gps_data(bool has_fix, uint8_t sats,
-			   int32_t lat_mdeg, int32_t lon_mdeg, int32_t alt_mm)
+WEAK void ui_set_gps_satellites(uint8_t sats)
 {
-	ARG_UNUSED(has_fix); ARG_UNUSED(sats);
-	ARG_UNUSED(lat_mdeg); ARG_UNUSED(lon_mdeg); ARG_UNUSED(alt_mm);
+	ARG_UNUSED(sats);
 }
 
 WEAK void ui_set_battery(uint16_t mv, uint8_t pct)
@@ -82,9 +80,9 @@ WEAK void ui_set_tz(int16_t minutes)
 	ARG_UNUSED(minutes);
 }
 
-WEAK void ui_add_recent(const char *name, int16_t rssi, uint32_t age_s)
+WEAK void ui_add_recent(const char *name, uint32_t age_s)
 {
-	ARG_UNUSED(name); ARG_UNUSED(rssi); ARG_UNUSED(age_s);
+	ARG_UNUSED(name); ARG_UNUSED(age_s);
 }
 
 WEAK void ui_set_node_name(const char *name)

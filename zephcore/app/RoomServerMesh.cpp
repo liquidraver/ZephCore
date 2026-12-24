@@ -750,8 +750,8 @@ RoomServerMesh::RoomServerMesh(mesh::MainBoard& board, mesh::Radio& radio, mesh:
     _cli(board, rtc, sensors, &region_map, &acl, &_prefs, this),
     region_map(key_store), temp_map(key_store),
     /* Failed-login rate limit: 4 wrong-password attempts per 180s.  Global
-     * rate (not per-sender) — trade-off documented in CRYPTO_AUDIT_INDEX.md
-     * Phase 4 (mitigation for upstream MeshCore#2556). */
+     * rate (not per-sender) — a mitigation for upstream
+     * MeshCore#2556. */
     login_fail_limiter(4, 180),
     telemetry(MAX_PACKET_PAYLOAD - 4) {
 

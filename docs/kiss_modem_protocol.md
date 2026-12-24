@@ -374,4 +374,4 @@ Data returned in CayenneLPP format. See [CayenneLPP documentation](https://docs.
 - SNR values in RxMeta are multiplied by 4 for 0.25 dB precision
 - TxDone is sent as a SetHardware event after each transmission
 - Standard KISS clients receive only type 0x00 data frames and can safely ignore all SetHardware (0x06) frames
-- See [packet_format.md](./packet_format.md) for packet format
+- See [ARCHITECTURE.md](./ARCHITECTURE.md#11-packet-format-reference) for packet format

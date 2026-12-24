@@ -76,8 +76,6 @@ struct NeighbourInfo {
 
 #define FIRMWARE_ROLE "repeater"
 
-#define PACKET_LOG_FILE  "/packet_log"
-
 // ZEPHCORE: table size from Kconfig.
 #ifndef MAX_NEIGHBOURS
   #ifdef CONFIG_ZEPHCORE_MAX_NEIGHBOURS

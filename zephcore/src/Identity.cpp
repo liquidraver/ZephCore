@@ -90,7 +90,7 @@ Identity::Identity(const char *pub_hex)
  * canonical or not). With R = pub, S = 0 and h = 0 the check equation is
  * [8](-R) == 0, which holds exactly for those points; zero scalars keep the
  * ladder to two steps. A key that does not decode returns false here and is
- * rejected by the full check. See devdocs/lld/02-core-mesh.md. */
+ * rejected by the full check. See docs/lld/02-core-mesh.md. */
 bool Identity::isSmallOrder(const uint8_t *pub)
 {
 	uint8_t sig[SIGNATURE_SIZE] = {0};

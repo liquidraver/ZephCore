@@ -25,7 +25,6 @@ static const OffgridFreqRange OFFGRID_FREQ_RANGES[] = {
 	{ 869495, 869495 },   /* EU 869.4-869.65 MHz */
 	{ 918000, 918000 },   /* US 902-928 MHz */
 };
-#define OFFGRID_FREQ_RANGE_COUNT (sizeof(mesh::OFFGRID_FREQ_RANGES) / sizeof(mesh::OFFGRID_FREQ_RANGES[0]))
 
 /* Top of the sub-GHz LoRa range; above it no off-grid frequency applies. */
 #define OFFGRID_SUBGHZ_MAX_MHZ 960.0f

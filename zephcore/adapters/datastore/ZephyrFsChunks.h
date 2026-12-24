@@ -11,7 +11,7 @@
  *
  * A single file at <base> (the previous format) is migrated from its tail, one
  * chunk at a time, truncating <base> after each one; "<base>.mig" marks that a
- * migration is under way. Design: devdocs/lld/09-storage-prefs.md.
+ * migration is under way. Design: docs/lld/09-storage-prefs.md.
  */
 
 #pragma once

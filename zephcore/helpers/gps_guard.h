@@ -12,7 +12,7 @@
  * up to GPS_GUARD_TIME_MAX_STEP, after the first accepted sync only drift-sized.
  * A GPS time that disagrees with the clock by the same offset for
  * GPS_GUARD_ALERT_MIN minutes raises an alert; acceptAlertedTime() clears it.
- * devdocs/lld/10-peripherals-power.md, "GPS guard".
+ * docs/lld/10-peripherals-power.md, "GPS guard".
  */
 
 #ifndef ZEPHCORE_GPS_GUARD_H

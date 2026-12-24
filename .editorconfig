@@ -43,7 +43,7 @@ indent_size = 4
 indent_style = space
 indent_size = unset
 
-# Files ported from Arduino MeshCore ("Shared" class, devdocs/HLD.md §9) keep
+# Files ported from Arduino MeshCore ("Shared" class, docs/DESIGN.md §9) keep
 # upstream's text verbatim, so a diff against upstream shows only our intentional
 # changes, each fenced `// ZEPHCORE:`. Upstream mixes 2-space and tab indentation
 # and has trailing whitespace, so none of it is enforced here. Add a file to this

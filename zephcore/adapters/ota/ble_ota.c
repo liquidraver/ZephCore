@@ -187,11 +187,6 @@ int ble_ota_stop(void)
 	return 0;
 }
 
-bool ble_ota_is_active(void)
-{
-	return atomic_get(&ota_active) != 0;
-}
-
 uint32_t ble_ota_remaining_s(void)
 {
 	if (!atomic_get(&ota_active)) {

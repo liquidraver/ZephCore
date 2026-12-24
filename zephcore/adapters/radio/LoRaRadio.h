@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: MIT
- * LoRa radio base class — shared state and algorithms.
- * Subclasses implement hw*() primitives only.
+ * The LoRa radio of every chip family — shared state and algorithms.
+ * The hw*() primitives go through the family's table (LoRaRadioOps.h).
  */
 
 #pragma once
@@ -36,7 +36,7 @@ public:
 		_tx_done_cb_user_data = user_data;
 	}
 
-	/* Radio interface (all implemented in base) */
+	/* Radio interface */
 	void begin() override;
 	void reconfigure();
 
@@ -221,9 +221,8 @@ private:
 	uint8_t hwCadPeakMin() override { return _ops.cad_peak_min ? _ops.cad_peak_min() : 0; }
 	uint8_t hwCadPeakMax() override { return _ops.cad_peak_max ? _ops.cad_peak_max() : 0; }
 
-	/* Drift recalibration (radioMaintenance()); only the LR families specify
-	 * it. Leaves the driver out of RX, so the caller's startReceive() is a
-	 * real re-entry. */
+	/* Drift recalibration (radioMaintenance()); not on SX127x. Leaves the
+	 * driver out of RX, so the caller's startReceive() is a real re-entry. */
 	bool hwHasDriftRecal() const { return _ops.recalibrate != nullptr; }
 	int hwRecalibrate() { return _ops.recalibrate(_dev); }
 
@@ -287,10 +286,9 @@ private:
 	/* Shared cadence for every periodic radio measurement (floor sample +
 	 * CAD probe).  Runtime, from the probe.interval pref. */
 	uint32_t _measure_interval_ms;
-	/* Latest floor sample, published for cadMaintenance() so the CAD probe
-	 * shares this measurement instead of taking its own single RSSI read.
-	 * _sample_fresh is true only within the pass that produced it. */
-	int16_t _sample_rssi;
+	/* Verdict of the latest floor sample, published for cadMaintenance() so
+	 * the CAD probe shares this measurement instead of taking its own single
+	 * RSSI read. _sample_fresh is true only within the pass that produced it. */
 	bool _sample_channel_quiet;
 	bool _sample_fresh;
 	/* Cycle stamp of the last host-driven RX entry, used to skip a floor

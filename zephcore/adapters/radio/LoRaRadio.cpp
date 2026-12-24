@@ -52,7 +52,7 @@ LoRaRadio::LoRaRadio(const struct device *lora_dev, MainBoard &board)
 	  _calibration_threshold(0),
 	  _noise_floor_next_ms(0), _noise_floor_retries(0),
 	  _measure_interval_ms(CONFIG_ZEPHCORE_NOISE_FLOOR_INTERVAL_MS),
-	  _sample_rssi(0), _sample_channel_quiet(false), _sample_fresh(false),
+	  _sample_channel_quiet(false), _sample_fresh(false),
 	  _rx_entry_cyc(0),
 	  _rssi_bursts(0), _rssi_spread_sum(0), _rssi_degenerate(0),
 	  _cad(*this), _probe_interval_s(0), _cad_last_decay_ms(0),
@@ -1197,7 +1197,6 @@ void LoRaRadio::triggerNoiseFloorCalibrate(int threshold)
 	/* Publish for cadMaintenance(): the CAD probe rides on this sample
 	 * (one wake per interval, median-of-N ground truth). Judged against
 	 * the floor before this sample is folded in. */
-	_sample_rssi = rssi;
 	_sample_channel_quiet = _floor_est.isQuiet(rssi);
 	_sample_fresh = true;
 

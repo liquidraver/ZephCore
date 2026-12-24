@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Tuning constants of the radio algorithms (noise-floor estimator, adaptive
  * CAD controller). Zephyr-free so the algorithms build on the host for unit
- * tests. Rationale and measurements: devdocs/lld/03-radio-contract.md §13.
+ * tests. Rationale and measurements: docs/lld/03-radio-contract.md §13.
  */
 
 #pragma once

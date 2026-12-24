@@ -25,8 +25,7 @@ struct gps_position {
 	int64_t timestamp_ms;    /* Timestamp when fix was acquired */
 };
 
-/* gps_state_info.state */
-#define GPS_STATE_INFO_OFF        0
+/* gps_state_info.state; 0 = off */
 #define GPS_STATE_INFO_STANDBY    1
 #define GPS_STATE_INFO_ACQUIRING  2
 
@@ -127,9 +126,6 @@ void gps_set_standby_max_sec(uint32_t sec);
 void gps_set_first_fix_timeout_sec(uint32_t sec);
 uint32_t gps_get_first_fix_timeout_sec(void);
 
-/* Get RTC time from GPS (returns Unix timestamp, 0 if no valid time) */
-int64_t gps_get_utc_time(void);
-
 /* Check if we have GPS-synced time (used to reject phone time sync attempts) */
 bool gps_has_time_sync(void);
 
@@ -172,7 +168,6 @@ void gps_set_clock_source(gps_clock_fn_t now);
 void gps_guard_clock_set_manually(void);  /* another source set the clock */
 #ifdef CONFIG_ZEPHCORE_GPS_GUARD
 void gps_guard_set_enabled(bool enabled);
-bool gps_guard_is_enabled(void);
 void gps_guard_set_fence(uint32_t metres);
 uint32_t gps_guard_get_fence(void);
 /* 0,0 = none (fence off). Servers: the configured lat/lon. */

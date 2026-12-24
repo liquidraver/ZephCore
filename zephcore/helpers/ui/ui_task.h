@@ -24,8 +24,6 @@ enum ui_event {
 	UI_EVENT_NONE = 0,
 	UI_EVENT_CONTACT_MSG,    /* New contact message received */
 	UI_EVENT_CHANNEL_MSG,    /* New channel message received */
-	UI_EVENT_ROOM_MSG,       /* New room message received */
-	UI_EVENT_ACK,            /* ACK received */
 	UI_EVENT_APP_CONNECTED,  /* an app connected, on any transport */
 	UI_EVENT_APP_DISCONNECTED, /* the last app session ended */
 };
@@ -102,10 +100,9 @@ void ui_set_radio_stats(uint32_t packets_rx, uint32_t packets_tx,
 			uint32_t packets_err);
 
 /**
- * Update GPS data for display.
+ * Update the satellite count of the GPS page.
  */
-void ui_set_gps_data(bool has_fix, uint8_t sats,
-		     int32_t lat_mdeg, int32_t lon_mdeg, int32_t alt_mm);
+void ui_set_gps_satellites(uint8_t sats);
 
 /**
  * Update battery data for display.
@@ -132,10 +129,9 @@ void ui_set_tz(int16_t minutes);
  * Record a recently heard contact for the "recent" page.
  *
  * @param name   Contact name (truncated to 15 chars)
- * @param rssi   Signal strength in dBm
  * @param age_s  Seconds since contact was heard (computed from RTC)
  */
-void ui_add_recent(const char *name, int16_t rssi, uint32_t age_s);
+void ui_add_recent(const char *name, uint32_t age_s);
 
 /**
  * Set the node name for the display top bar.

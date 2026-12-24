@@ -48,7 +48,7 @@ static volatile bool s_wifi_ready;     /* DHCP + SNTP done */
 /* ========== Light-sleep block ========== */
 
 /* Held unless the link is ready and the client's session is up
- * (devdocs/lld/13-power-management.md, section 12). Called from the net_mgmt
+ * (docs/lld/13-power-management.md, section 12). Called from the net_mgmt
  * thread and from the client's thread. */
 static K_MUTEX_DEFINE(s_sleep_mutex);
 static volatile bool s_session_up;

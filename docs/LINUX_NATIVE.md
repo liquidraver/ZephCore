@@ -4,7 +4,7 @@ Run ZephCore as a native Linux process on SBCs like the **Femtofox** (Luckfox Pi
 
 The companion app connects via a TCP socket on port **5000**, using MeshCore's `SerialWifiInterface` framing (`['<'][len_LSB][len_MSB][payload]` app→node, `['>']…` node→app) — see [Companion app connection](#companion-app-connection).
 
-> **Real-time clock is automatic.** The binary forces the `native_sim` simulated clock into real-time mode at boot (equivalent to always passing `--rt`), because it drives a *real* radio whose BUSY/DIO1 timing happens in wall-clock time. You do **not** need to pass `--rt`. See [adapters/transport/linux_native_setup.c](adapters/transport/linux_native_setup.c).
+> **Real-time clock is automatic.** The binary forces the `native_sim` simulated clock into real-time mode at boot (equivalent to always passing `--rt`), because it drives a *real* radio whose BUSY/DIO1 timing happens in wall-clock time. You do **not** need to pass `--rt`. See [linux_native_setup.c](../zephcore/adapters/transport/linux_native_setup.c).
 
 ---
 
@@ -463,7 +463,7 @@ west build … -- -DCONFIG_ZEPHCORE_TCP_PORT=15000
 
 ### "TCP companion client disconnected" loops
 
-The transport expects raw NUS bytes with no length prefix. If the connection drops immediately, capture traffic with `tcpdump -i any -X port 5000` and verify the first bytes the app sends look like a MeshCore opcode (e.g. `0x01` = CMD_APP_START), not an HTTP request or other framed protocol.
+The transport expects the framing described under [Companion app connection](#companion-app-connection). If the connection drops immediately, capture traffic with `tcpdump -i any -X port 5000` and check that the first bytes the app sends are `<` (`0x3C`), a 2-byte length and an opcode (e.g. `0x01` = CMD_APP_START), not an HTTP request or another protocol.
 
 ### `Failed to request line 8` / `CS GPIO configure failed: -5` (Raspberry Pi)
 

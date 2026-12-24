@@ -92,7 +92,6 @@ struct lr20xx_data {
 	struct k_work_q dio1_wq;
 
 	bool rx_boost_enabled;
-	bool rx_boost_applied;
 
 	/* Deferred hardware init */
 	bool hw_initialized;
@@ -460,9 +459,8 @@ BUILD_ASSERT(ARRAY_SIZE(pa_hf_table) ==
  * set the parameter to 16 (default)."  Semtech's BSP writes 16 here too. */
 #define LR20XX_PA_HF_DUTY_CYCLE_UNUSED 16
 
-/* Unused-LF defaults, for when the HF PA is the one driving.  Same source. */
+/* Unused-LF default, for when the HF PA is the one driving.  Same source. */
 #define LR20XX_PA_LF_DUTY_CYCLE_UNUSED 6
-#define LR20XX_PA_LF_SLICES_UNUSED     7
 
 /* LF or HF path. 1.5 GHz is Semtech's split (ral_lr20xx_bsp.c), in the dead
  * zone between the LF (150-960 MHz) and HF (1.9-2.5 GHz) paths. */
@@ -636,7 +634,6 @@ static void lr20xx_hardware_reset(struct lr20xx_data *data,
 		lr20xx_calibrate_front_end(ctx, data->modem_cfg.frequency);
 	}
 
-	data->rx_boost_applied = false;
 
 	lr20xx_hal_enable_dio1_irq(&data->hal_ctx);
 
@@ -886,7 +883,6 @@ static void lr20xx_apply_modem_config(struct lr20xx_data *data,
 		data->rx_boost_enabled
 			? LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7
 			: LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_NONE);
-	data->rx_boost_applied = data->rx_boost_enabled;
 	CHECK_CMD(ctx, "set_rx_path");
 
 	uint32_t bw_hz = lr20xx_bw_hz(mc->bandwidth);
@@ -1044,7 +1040,6 @@ static void lr20xx_recalibrate_locked(struct lr20xx_data *data)
 		lr20xx_radio_common_set_rx_path(
 			ctx, lr20xx_rx_path_for(data->modem_cfg.frequency),
 			LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7);
-		data->rx_boost_applied = true;
 	}
 
 	/* Front end only on the drift path.  Image/FE calibration is valid for a
@@ -2127,14 +2122,10 @@ void lr20xx_set_rx_boost(const struct device *dev, bool enable)
 			lr20xx_rx_path_for(data->modem_cfg.frequency),
 			enable ? LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7
 			       : LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_NONE);
-		data->rx_boost_applied = enable;
 		if (dc) {
 			lora_radio_rx_restart(dev);
 		}
-	} else {
-		/* Applied at the next RX entry, with the radio configured */
-		data->rx_boost_applied = false;
-	}
+	}	/* else applied at the next RX entry, with the radio configured */
 	k_mutex_unlock(&data->common.lock);
 }
 
@@ -2578,7 +2569,6 @@ static int lr20xx_hw_init(struct lr20xx_data *data,
 	lr20xx_hal_enable_dio1_irq(&data->hal_ctx);
 
 	data->rx_boost_enabled = cfg->rx_boosted;
-	data->rx_boost_applied = false;
 
 	data->hw_initialized = true;
 	LOG_INF("LR20xx driver ready");

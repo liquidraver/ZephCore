@@ -50,7 +50,7 @@ static const struct device *disp_dev;
 static bool disp_on;
 
 /* The display goes on or off. No SoC light sleep while it is on: someone is
- * using the UI (devdocs/lld/13-power-management.md, section 13). */
+ * using the UI (docs/lld/13-power-management.md, section 13). */
 static void disp_set_on(bool on)
 {
 	if (on == disp_on) {

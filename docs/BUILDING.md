@@ -41,8 +41,12 @@ west build -b <board> zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/<f
 | *(none)* | Companion | Production build: no logging, no asserts, reboot on fatal error |
 | `repeater.conf` | Repeater | On ESP32-S3/C-series this pulls in `wifi_ota.conf`, so add `--sysbuild` |
 | `room_server.conf` | Room server | |
+| `sensor.conf` | Sensor | Telemetry, alerts and recorded series; never forwards |
+| `forwarder.conf` | Forwarder | Two radios; add the board's second-radio fragment, e.g. `boards/nrf52840/rak4631/rak13300.conf` ([FORWARDER.md](FORWARDER.md)) |
 | `observer.conf` | Observer | ESP32 only (WiFi + MQTT) |
 | `kiss_modem.conf` | KISS modem | Raw packets over USB or the console port, or a UART the devicetree names `zephcore,kiss-uart`; the console is off |
+| `serial_companion.conf` | Companion over the console UART | For boards whose USB-C is a USB-UART bridge (Heltec V3): the app and the text CLI share the UART, BLE stays on |
+| `radiacode.conf` | Dose rate from a Radiacode over Bluetooth | With `repeater.conf` or `room_server.conf`; the sensor role has it wherever the board has Bluetooth |
 | `debug.conf` | Logging and asserts | Combine with any role |
 | `packet_logging.conf` | One RAW/RX/TX line per packet | Logging subsystem stays off, so the console carries only these lines and the CLI |
 | `lbt_logging.conf` | One `LBT ...` line per transmit attempt and hold-back | Diagnostic; after `packet_logging.conf`. Version gets `+lbtlog`; mctomqtt ignores the lines |
@@ -135,7 +139,7 @@ Set them in a board conf or with `-DCONFIG_...=`. The full list with help texts 
 
 | Option | Default | Meaning |
 |---|---|---|
-| `ZEPHCORE_ROLE_*` | `COMPANION` | Role choice: `COMPANION`, `REPEATER`, `ROOM_SERVER`, `OBSERVER`. Normally set by the role fragment |
+| `ZEPHCORE_ROLE_*` | `COMPANION` | Role choice: `COMPANION`, `REPEATER`, `ROOM_SERVER`, `SENSOR`, `FORWARDER`, `OBSERVER`, `KISS_MODEM`. Normally set by the role fragment |
 | `ZEPHCORE_RADIO_*` | `NATIVE` | Radio choice: `NATIVE` (Zephyr SX126x driver, LLCC68, STM32WL), `LR1110` (LR1110/1120/1121), `LR2021`, `SX127X`. Set by the board |
 | `ZEPHCORE_DEFAULT_TX_POWER_DBM` | 22 | Initial TX power; lower on boards with an external PA |
 | `ZEPHCORE_MAX_TX_POWER_DBM` | 22 | Hard cap, enforced by the radio adapter |

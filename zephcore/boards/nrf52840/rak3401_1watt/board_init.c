@@ -9,7 +9,7 @@
  * (variants/rak3401, #3613). On a real RAK3401 those pins are unconnected:
  * BUSY never goes low and nothing is sent. SPI is bit-banged on GPIO, so the
  * RAK13302's SPI1 is not touched. NSS stays driven high afterwards: a falling
- * edge would wake the radio. devdocs/lld/10-peripherals-power.md.
+ * edge would wake the radio. docs/lld/10-peripherals-power.md.
  */
 
 #include <zephyr/kernel.h>

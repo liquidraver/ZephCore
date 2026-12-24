@@ -82,7 +82,7 @@ void BaseChatMesh::bootstrapRTCfromContacts() {
 ContactInfo* BaseChatMesh::allocateContactSlot(bool transient_only) {
   // ZEPHCORE: anon (ADV_TYPE_NONE) slots are interspersed with real contacts
   // instead of reserved at the front (upstream 07648e33's restructure was not
-  // adopted, see devdocs/UPSTREAM_TRACKER.md); eviction never takes a
+  // adopted); eviction never takes a
   // favourite or an anon slot.
   int max_slots = transient_only ? (MAX_CONTACTS + MAX_ANON_CONTACTS) : MAX_CONTACTS;
   if (num_contacts < max_slots) {

@@ -411,11 +411,10 @@ extern "C" void mesh_housekeeping_ui_refresh(void)
 
 		gps_get_position(&gpos);
 		if (!gpos.valid) {
-			ui_set_gps_data(false, (uint8_t)gpos.satellites,
-					0, 0, 0);
+			ui_set_gps_satellites((uint8_t)gpos.satellites);
 		}
 	} else {
-		ui_set_gps_data(false, 0, 0, 0, 0);
+		ui_set_gps_satellites(0);
 	}
 
 	/* Update GPS state machine info (state, last fix age, next search) */
@@ -444,7 +443,7 @@ extern "C" void mesh_housekeeping_ui_refresh(void)
 				if (now_rtc >= recent_adverts[i].recv_timestamp) {
 					age_s = now_rtc - recent_adverts[i].recv_timestamp;
 				}
-				ui_add_recent(recent_adverts[i].name, 0, age_s);
+				ui_add_recent(recent_adverts[i].name, age_s);
 			}
 		}
 	}

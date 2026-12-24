@@ -293,7 +293,7 @@
  * The charger powers up with charging disabled and must be programmed over
  * I2C; board_init.c in this directory does that at boot and keeps its
  * watchdog quiet. The ICM-20948 IMU (0x69) also sits here, unused.
- * (devdocs/lld/10-peripherals-power.md, "T-Impulse Plus charger") */
+ * (docs/lld/10-peripherals-power.md, "T-Impulse Plus charger") */
 charger_i2c: &i2c1 {
 	compatible = "nordic,nrf-twim";
 	status = "okay";

@@ -27,7 +27,6 @@ extern "C" {
  */
 extern struct k_event g_wifi_events;
 #define WIFI_READY_BIT   BIT(0)   /* WiFi connected + DHCP + SNTP done */
-#define WIFI_RECONNECT_BIT BIT(1) /* Internal: trigger reconnect */
 
 /* What a WPA2 network allows; the driver refuses anything else at every connect. */
 static inline bool zc_wifi_ssid_valid(const char *ssid)

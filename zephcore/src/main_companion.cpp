@@ -908,11 +908,7 @@ static void gps_fix_callback(double lat, double lon, int64_t utc_time)
 		struct gps_position gpos;
 
 		gps_get_position(&gpos);
-		int32_t lat_mdeg = (int32_t)(lat * 1000.0);
-		int32_t lon_mdeg = (int32_t)(lon * 1000.0);
-
-		ui_set_gps_data(true, (uint8_t)gpos.satellites,
-				lat_mdeg, lon_mdeg, gpos.altitude_mm);
+		ui_set_gps_satellites((uint8_t)gpos.satellites);
 	}
 #else
 	ARG_UNUSED(lat);

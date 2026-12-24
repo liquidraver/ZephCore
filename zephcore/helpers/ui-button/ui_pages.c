@@ -58,7 +58,6 @@ LOG_MODULE_REGISTER(ui_pages, CONFIG_ZEPHCORE_BOARD_LOG_LEVEL);
 #define TOP_BAR_Y    0
 #define DOTS_Y       (FONT_H + 2)           /* just below top bar */
 #define SEP_Y        (DOTS_Y + 4)           /* below dots */
-#define MAX_CHARS    (DISP_W / (FONT_W ? FONT_W : 1))
 
 /* ---- Tiny-panel mode (e.g. 64x32 wristband OLED) ----
  * When the panel is too short for the top bar + page dots + separator, drop

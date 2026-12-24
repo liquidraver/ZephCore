@@ -180,7 +180,7 @@ if(ZEPHCORE_PLATFORM STREQUAL "esp32")
     # MeshCore; hal_espressif derives ESP_DEFAULT_CPU_FREQ_MHZ from cpu@0, so no
     # module patch is needed. Every role, observers included: 80 MHz is the
     # lowest clock WiFi runs at and carries WiFi + TLS + MQTT
-    # (devdocs/lld/13-power-management.md, section 12).
+    # (docs/lld/13-power-management.md, section 12).
     zephcore_add_overlay(${_zc}/esp32_cpu_80mhz.overlay)
     message(STATUS "  ESP32 CPU: 80 MHz")
 
@@ -202,7 +202,7 @@ if(ZEPHCORE_PLATFORM STREQUAL "esp32")
     # wiring test, stays undeclared); a companion sleeps only after
     # `powersaving on`, and its build costs about 4 KB of DRAM, which a WiFi +
     # BLE companion without PSRAM gives up in contacts
-    # (devdocs/lld/13-power-management.md, section 13).
+    # (docs/lld/13-power-management.md, section 13).
     if(ZEPHCORE_BUILD_ROLE STREQUAL "repeater" AND ZEPHCORE_BOARD_LIGHT_SLEEP)
         zephcore_add_conf(${_zc}/pm_esp32.conf)
         message(STATUS "  ESP32 light sleep: auto-enabled (repeater, board declares it)")
@@ -225,7 +225,7 @@ if(ZEPHCORE_PLATFORM STREQUAL "esp32")
     # with --sysbuild, as every release is. A plain simple-boot build has no
     # slot1 and the classic ESP32 has no MCUboot, so both go without; a board
     # without the DRAM opts out with `ble_ota: false` in its zephcore.yml
-    # (devdocs/lld/08-connectivity.md, ADR 0011).
+    # (docs/lld/08-connectivity.md, ADR 0011).
     if(ZEPHCORE_BUILD_ROLE STREQUAL "companion" AND SYSBUILD AND NOT BOARD MATCHES "/esp32/"
        AND NOT ZEPHCORE_BOARD_NO_BLE_OTA)
         zephcore_add_conf(${_zc}/ble_ota.conf)

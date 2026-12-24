@@ -3,10 +3,9 @@
  * Meshnology W12 "WiFi LoRa 32 V5" — ZephCore procpu DTS
  *
  * Every pin and polarity below is taken from the vendor schematic
- * W12-MB-V0.2 and the vendor pin-assignment sheet, both archived in
- * devdocs/w12/vendor/. Several of them contradict what the Arduino-side
- * variants for this board claim; the schematic decides every time — see
- * devdocs/w12/HANDOVER_MESHNOLOGY_W12.md for the list.
+ * W12-MB-V0.2 and the vendor pin-assignment sheet. Several of them
+ * contradict what the Arduino-side variants for this board claim; the
+ * schematic decides every time.
  *
  * Hardware:
  *   MCU:     ESP32-S3R8 (WROOM-1 N16R8) — 16 MB QIO flash, 8 MB OPI PSRAM

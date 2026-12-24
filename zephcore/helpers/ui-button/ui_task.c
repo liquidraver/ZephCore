@@ -486,8 +486,8 @@ static void action_enter_dfu(void)
 	if (IS_ENABLED(CONFIG_ZEPHCORE_BLE_OTA)) {
 		/* ESP32: open the BLE OTA window; the node keeps running.
 		 * Deferred to the mesh thread (see mesh_ble_ota_open()) --
-		 * the render loop already polls mesh_ble_ota_remaining_s()
-		 * every tick, so the screen catches up on its own. */
+		 * the page reads mesh_ble_ota_remaining_s() at every redraw,
+		 * so the periodic refresh shows the window once it is open. */
 		mesh_ble_ota_open();
 		get_state()->dfu_confirm_time = 0;
 		schedule_render();
@@ -846,21 +846,6 @@ void ui_notify(enum ui_event event)
 #endif
 		break;
 
-	case UI_EVENT_ROOM_MSG:
-		is_msg_event = true;
-#ifdef CONFIG_ZEPHCORE_UI_BUZZER
-		if (!get_state()->app_connected) {
-			buzzer_play(MELODY_MSG_CHANNEL);
-		}
-#endif
-		break;
-
-	case UI_EVENT_ACK:
-#ifdef CONFIG_ZEPHCORE_UI_BUZZER
-		buzzer_play(MELODY_ACK);
-#endif
-		break;
-
 	case UI_EVENT_APP_CONNECTED:
 		set_app_connected(true);
 		break;
@@ -999,16 +984,9 @@ void ui_set_radio_stats(uint32_t packets_rx, uint32_t packets_tx,
 #endif
 }
 
-void ui_set_gps_data(bool has_fix, uint8_t sats,
-			 int32_t lat_mdeg, int32_t lon_mdeg, int32_t alt_mm)
+void ui_set_gps_satellites(uint8_t sats)
 {
-	struct ui_state *s = get_state();
-
-	s->gps_has_fix = has_fix;
-	s->gps_satellites = sats;
-	s->gps_lat_mdeg = lat_mdeg;
-	s->gps_lon_mdeg = lon_mdeg;
-	s->gps_alt_mm = alt_mm;
+	get_state()->gps_satellites = sats;
 }
 
 void ui_set_battery(uint16_t mv, uint8_t pct)
@@ -1060,7 +1038,7 @@ void ui_set_tz(int16_t minutes)
 	schedule_render();
 }
 
-void ui_add_recent(const char *name, int16_t rssi, uint32_t age_s)
+void ui_add_recent(const char *name, uint32_t age_s)
 {
 	struct ui_state *s = get_state();
 
@@ -1082,7 +1060,6 @@ void ui_add_recent(const char *name, int16_t rssi, uint32_t age_s)
 	strncpy(s->recent[0].name, name, sizeof(s->recent[0].name) - 1);
 	s->recent[0].name[sizeof(s->recent[0].name) - 1] = '\0';
 #endif
-	s->recent[0].rssi = rssi;
 	s->recent[0].age_s = age_s;
 }
 

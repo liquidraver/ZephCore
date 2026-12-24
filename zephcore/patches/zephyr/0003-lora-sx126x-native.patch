@@ -16,8 +16,8 @@ The shared operation handling it sits on, common/lora_radio.c, is extended by
 What this patch changes and why, section by section (the base driver, band
 RSSI/AGC calibration, the RX-busy bounds, the Tx timeout, the retention
 list, the FEM receive-path select, the CAD detPeak table, each rebase, and
-why it is one patch): ZephCore devdocs/lld/03-radio-contract.md section 35,
-published as docs/lld/03-radio-contract.md.  Add the reasoning for a new
+why it is one patch): ZephCore docs/lld/03-radio-contract.md section 35,
+updated from the maintainer's copy.  Add the reasoning for a new
 change there, not here.
 
 Regenerate with:
@@ -314,7 +314,7 @@ index 39d7cd469c0..2b875e5809c 100644
 +
 +	/* Host-driven RX paths re-apply the desired gain right after SetRx
 +	 * (after BUSY goes low, before any preamble can arrive) in
-+	 * sx126x_restart_rx() / recv_async.  Note that DS sec 9.6 documents
++	 * sx126x_rx_start().  Note that DS sec 9.6 documents
 +	 * the gain being lost on *warm-start wake from sleep* only -- it does
 +	 * not say SetRx clears it -- so that re-apply is cheap insurance
 +	 * rather than a documented requirement, and is kept on that basis.
@@ -399,7 +399,7 @@ index 39d7cd469c0..2b875e5809c 100644
 + * lost, every window after the first sleep listens at power-saving gain -- a
 + * silent 3 dB with nothing in the log.  This check is what makes it visible.
 + *
-+ * Called from the RX_DONE path *before* sx126x_restart_rx() rewrites the gain,
++ * Called from the RX_DONE path *before* sx126x_rx_start() rewrites the gain,
 + * so what it observes is the gain the packet was actually received with rather
 + * than the one we are about to reapply.  That placement costs two SPI reads
 + * inside the duty-cycle deaf window, which is why this is a debug-only build
@@ -986,7 +986,7 @@ index 39d7cd469c0..2b875e5809c 100644
 +	/* Re-assert PA config, OCP and TX power immediately before SetTx.
 +	 *
 +	 * sx126x_config() is otherwise the only writer of these three, and the
-+	 * C++ adapter's config cache (LoRaRadioBase::configure) short-circuits
++	 * C++ adapter's config cache (LoRaRadio) short-circuits
 +	 * on every transmit after the first -- so between two lora_config()
 +	 * calls nothing re-verifies what the chip is actually holding.  The
 +	 * chip keeps them in warm-start retention RAM across its sleep cycles,
@@ -1465,7 +1465,7 @@ index 39d7cd469c0..2b875e5809c 100644
 +	 * unbounded and no terminal IRQ ever arrived (measured: GetStatus 0x52
 +	 * = RX, IRQ register 0x0000, long past even a 500 ms cadTimeout).
 +	 * The probe therefore arms its Rx explicitly after CAD_DONE instead --
-+	 * see the cad_exit_rx branch in the DIO1 work handler. */
++	 * see cad_exit_rx in lora_radio_zc.c. */
 +	uint32_t cad_timeout = 0U;
 +
 +	buf[0] = sx126x_cad_symb_code(symb_nb);

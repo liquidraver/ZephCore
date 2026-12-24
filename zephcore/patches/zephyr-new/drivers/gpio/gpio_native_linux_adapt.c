@@ -66,13 +66,6 @@ gnl_chip_t gnl_chip_open(const char *path)
 	return (gnl_chip_t)(intptr_t)fd;
 }
 
-void gnl_chip_close(gnl_chip_t chip)
-{
-	if (chip != NULL) {
-		close((int)(intptr_t)chip);
-	}
-}
-
 /* init_val: the level an output line starts at; ignored for inputs. */
 static struct gnl_line_handle *do_request(int chip_fd, unsigned int offset,
 					   uint64_t flags, int init_val)

@@ -15,7 +15,7 @@
  * (the chip lost power or reset), the full configuration is applied again.
  *
  * Best effort: a missing or silent charger is logged and boot continues.
- * Rationale and register decoding: devdocs/lld/10-peripherals-power.md.
+ * Rationale and register decoding: docs/lld/10-peripherals-power.md.
  */
 
 #include <zephyr/kernel.h>

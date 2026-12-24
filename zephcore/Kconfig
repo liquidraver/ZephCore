@@ -17,7 +17,7 @@ config ESP32_WIFI_NET_ALLOC_SPIRAM
 # the heap from measurement instead (72 KB, HEAP_MEM_POOL_SIZE in
 # wifi_companion.conf): measured 2026-09-24 on a XIAO ESP32-S3 built without
 # PSRAM, peak 61.6 KB under devdocs/tools/mem_load.py, and heap exhaustion under
-# a ~10k frames/s flood recovers (devdocs/lld/08-connectivity.md §13). Saves
+# a ~10k frames/s flood recovers (docs/lld/08-connectivity.md §13). Saves
 # ~12 KB of DRAM, spent on contacts. S3 only: C3/C6 and the classic ESP32 run
 # different BLE controllers with different heap needs, not measured here.
 config HEAP_MEM_POOL_IGNORE_MIN
@@ -655,16 +655,8 @@ config ZEPHCORE_NOISE_FLOOR_INTERVAL_MS
 	  both (see set probe.interval); this value applies when that pref is 0,
 	  i.e. CAD probing is switched off but the floor sampler still has to run.
 
-	  This used to be implicit: the sampler ran once per housekeeping tick, so
-	  it inherited that 5 s period.  The sampler lives in shared radio code, so
-	  roles that still tick periodically (companion, room server) keep 5000 —
-	  raising it there would change their RF tracking for no power gain, since
-	  their housekeeping timer wakes them at 5 s regardless.
-
-	  Repeaters use 15 s, matching the default probe.interval pref (set in
-	  initNodePrefs(), helpers/NodePrefs.h) — the only other recurring radio
-	  deadline — so the two do not interleave into separate wakes any more
-	  often than they have to.
+	  The same 15 s for every role, matching the default probe.interval pref
+	  (initNodePrefs(), helpers/NodePrefs.h).
 
 	  On a repeater this is one of the two shortest recurring deadlines, so it
 	  bounds how long the SoC can sleep between wakes.  Raising it stretches
@@ -728,12 +720,10 @@ choice ZEPHCORE_RADIO_TYPE
 	  Select the LoRa radio driver.
 
 config ZEPHCORE_RADIO_NATIVE
-	bool "Zephyr native LoRa driver (SX126x, SX127x, LLCC68, STM32WL)"
+	bool "Zephyr native LoRa driver (SX126x, LLCC68, STM32WL)"
 	help
-	  Uses Zephyr's built-in LoRa driver. Supports all radios that Zephyr
-	  has device tree bindings for:
+	  Uses Zephyr's built-in LoRa driver, for:
 	    SX126x:  SX1261, SX1262, SX1268
-	    SX127x:  SX1272, SX1276, SX1278
 	    LLCC68:  Semtech LLCC68
 	    STM32WL: STM32WL SUBGHZ radio (SX126x-based)
 	  Used by: RAK4631, Wio Tracker L1, all XIAO + Wio-SX1262 boards
@@ -933,9 +923,7 @@ config ZEPHCORE_LORA_RX_DUTY_CYCLE
 	  LR1110/LR20xx use the same chip-level SetRxDutyCycle MODE_RX
 	  (identical preamble-detect-and-extend mechanism) sized by the same
 	  adapter math; the LR1110's earlier "broken" status was a window-
-	  sizing bug, not a chip defect. Both are wired but HW-unverified —
-	  confirm no packet loss on a live board before trusting in
-	  production. LR1110 has no infinite-park failure mode (its DC uses a
+	  sizing bug, not a chip defect. LR1110 has no infinite-park failure mode (its DC uses a
 	  bounded 2*rx+sleep timeout), so it re-arms via the normal RX-timeout
 	  path rather than the SX126x watchdog.
 
@@ -1042,7 +1030,7 @@ config ZEPHCORE_LORA_RETENTION_DEBUG
 	  nothing in the log, which is precisely the failure this check makes
 	  visible.
 
-	  The check runs after RX_DONE and before sx126x_restart_rx() rewrites
+	  The check runs after RX_DONE and before sx126x_rx_start() rewrites
 	  the gain, so it observes the value the packet was actually received
 	  with rather than the one we are about to reapply.
 
@@ -1080,8 +1068,8 @@ config ZEPHCORE_GPS_POLL_INTERVAL_SEC
 	default 300
 	range 10 86400
 	help
-	  How often to wake GPS and acquire a fix.
-	  Default 300 seconds (5 minutes).
+	  How often to wake GPS and acquire a fix, unless "set gps duty" /
+	  "gps period" set another value.  Default 300 seconds (5 minutes).
 
 config ZEPHCORE_GPS_FIX_TIMEOUT_SEC
 	int "GPS fix acquisition timeout in seconds"
@@ -1365,7 +1353,7 @@ config ZEPHCORE_UI_MULTI_TAP
 	help
 	  Enable the multi-tap input filter that counts rapid taps
 	  within a configurable window and emits different key codes
-	  based on tap count. Supports 1-4 tap levels via devicetree.
+	  based on tap count. Supports 1-5 tap levels via devicetree.
 	  Single-tap has ~400ms latency (waits for window to expire).
 
 config ZEPHCORE_UI_BUZZER
@@ -1423,15 +1411,15 @@ config ZEPHCORE_AUTO_SHUTDOWN_MILLIVOLTS
 	  housekeeping tick (no extra polling) and is skipped while externally
 	  powered (USB/charger) via MainBoard::isExternalPowered().
 
-	  3300 mV is ~10% SoC on the default LiPo curve (battery_curve.c) — a
-	  protective floor that still leaves headroom for the under-load voltage
+	  3200 mV is 5% on the default LiPo curve (battery_curve.c):
+	  a protective floor that still leaves headroom for the under-load voltage
 	  sag during a TX burst. Requires CONFIG_POWEROFF to actually power down.
 
 	  This is only the boot DEFAULT: the value is copied into prefs and is
 	  tunable at runtime over the USB CLI ("set autoshutdown <mv>" /
 	  "get autoshutdown", 0 = off or 1-5000 mV), persisted to flash.
 
-	  Defaults ON (3300) for nRF52 only: that is where isExternalPowered()
+	  Defaults ON (3200) for nRF52 only: that is where isExternalPowered()
 	  reads VBUS, so the "plugged in" gate actually works. ESP32 / MG24 /
 	  nRF54L stay at 0 (off) — isExternalPowered() is a stub there, so a
 	  USB/mains-powered node could otherwise self-shutdown on a low ADC

@@ -247,7 +247,6 @@ public:
 		_cursor = (int)strlen(_input);
 		_last_key = -1; _letter_index = 0; _last_press_time = 0;
 	}
-	const char *getInput() const { return _input; }
 	int render(JoystickDisplay &display) override;
 	bool handleInput(char c) override;
 };

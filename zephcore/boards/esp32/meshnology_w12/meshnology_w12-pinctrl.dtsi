@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * Meshnology W12 — Pin Control Definitions
  *
- * Verified against vendor schematic W12-MB-V0.2 (devdocs/w12/vendor/).
+ * Verified against vendor schematic W12-MB-V0.2.
  *
  *   UART0:  TX=GPIO43, RX=GPIO44
  *   I2C0:   SDA=GPIO17, SCL=GPIO18   (SSD1315 OLED + expansion header)

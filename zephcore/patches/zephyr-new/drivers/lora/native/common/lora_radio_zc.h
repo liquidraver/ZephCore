@@ -4,7 +4,7 @@
  * (lora_radio.c): transmit with listen-before-talk from a running reception,
  * CAD and the calibration probe, receptions re-entered in place, and the
  * RX-busy gate. The chip's part is a struct lora_radio_zc_ops.
- * devdocs/lld/03-radio-contract.md, ADR 0016.
+ * docs/lld/03-radio-contract.md, ADR 0016.
  */
 
 #ifndef ZEPHYR_DRIVERS_LORA_NATIVE_COMMON_LORA_RADIO_ZC_H_

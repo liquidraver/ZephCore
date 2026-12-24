@@ -30,7 +30,6 @@ typedef void *gnl_line_t;
 
 /* Open chip. Returns handle or NULL on error. */
 gnl_chip_t gnl_chip_open(const char *path);
-void gnl_chip_close(gnl_chip_t chip);
 
 /* Request a single line as OUTPUT with initial value `init_val` (0/1).
  * Returns handle or NULL on error. */

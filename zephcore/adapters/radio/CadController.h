@@ -5,7 +5,7 @@
  * Pure algorithm over a four-call hardware interface. LoRaRadio decides
  * when to probe, runs the probe and feeds the verdicts in; this class keeps
  * the per-level statistics and moves the operating offset. Design notes:
- * devdocs/lld/03-radio-contract.md §13 and docs/ADAPTIVE_CAD.md.
+ * docs/lld/03-radio-contract.md §13 and docs/ADAPTIVE_CAD.md.
  */
 
 #pragma once

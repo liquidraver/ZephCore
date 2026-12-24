@@ -3,8 +3,7 @@
 #
 # Times every crypto primitive the mesh uses (SHA-256, AES-128-ECB,
 # HMAC-SHA256, Ed25519, X25519), then divides the per-packet total by LoRa
-# airtime. See HANDOVER_crypto_hw_accel.md — this tool is the "measure first"
-# step that gates every option in that document.
+# airtime: measure first, before any hardware acceleration.
 #
 # It compiles src/Utils.cpp, src/Identity.cpp and src/Packet.cpp straight from
 # the main tree, so what is measured is the shipping implementation, not a

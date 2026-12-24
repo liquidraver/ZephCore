@@ -5,7 +5,7 @@
  * after a busy CAD waits one draw. The window grows with the contention
  * estimate (copies heard per forward), which neighbours share, never with this
  * node's own refusals: only the loser would widen, which halves its chance in
- * the next gap. Design and numbers: devdocs/lld/02-core-mesh.md §18-§21.
+ * the next gap. Design and numbers: docs/lld/02-core-mesh.md §18-§21.
  * Zephyr-free so the host tests build it. */
 
 #include <stdint.h>

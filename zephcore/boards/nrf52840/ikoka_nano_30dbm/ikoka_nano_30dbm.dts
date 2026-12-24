@@ -184,9 +184,8 @@
 	};
 };
 
-/* QSPI Flash - P25Q16H (2MB) on XIAO nRF52840
- * Disabled: Flash chip appears damaged or locked on this unit.
- * Re-enable with status = "okay" if working QSPI flash is needed. */
+/* QSPI flash (P25Q16H, 2 MB, on the XIAO nRF52840): unused. The chip on the
+ * unit this port was made with did not answer, so it was never tested here. */
 &qspi {
 	status = "disabled";
 };
