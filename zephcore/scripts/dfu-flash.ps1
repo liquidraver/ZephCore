@@ -49,7 +49,7 @@ $deadline = (Get-Date).AddSeconds(10)
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
     $after = [System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object
-    $newPorts = $after | Where-Object { $_ -notin $before }
+    $newPorts = @($after | Where-Object { $_ -notin $before })
 
     if ($newPorts.Count -gt 0) {
         $dfuPort = $newPorts[0]
