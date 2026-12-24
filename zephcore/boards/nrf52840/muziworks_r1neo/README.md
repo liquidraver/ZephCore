@@ -89,7 +89,7 @@ No QSPI external flash — contacts and channels live in internal flash.
 
 1. **Battery multiplier.** `vbat-mv-multiplier = 6146` is a placeholder. The
    sources disagree on the divider: Arduino MeshCore's constant implies
-   ~1.73 (→ 6259, the RAK4631-family value), the vendor documentation states
+   ~1.71 (→ 6161, the RAK4631-family value), the vendor documentation states
    1.667 (→ 6031). Measure the cell with a DMM, compare against `get batt`,
    and set the value with ZephCore's convention:
    `multiplier = divider_ratio * 1.005 * 3600`.

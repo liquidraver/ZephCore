@@ -73,8 +73,9 @@ void gnl_chip_close(gnl_chip_t chip)
 	}
 }
 
+/* init_val: the level an output line starts at; ignored for inputs. */
 static struct gnl_line_handle *do_request(int chip_fd, unsigned int offset,
-					   uint64_t flags)
+					   uint64_t flags, int init_val)
 {
 	struct gpio_v2_line_request req;
 
@@ -82,6 +83,12 @@ static struct gnl_line_handle *do_request(int chip_fd, unsigned int offset,
 	req.offsets[0] = offset;
 	req.num_lines = 1;
 	req.config.flags = flags;
+	if ((flags & GPIO_V2_LINE_FLAG_OUTPUT) != 0) {
+		req.config.num_attrs = 1;
+		req.config.attrs[0].mask = 1ULL;
+		req.config.attrs[0].attr.id = GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES;
+		req.config.attrs[0].attr.values = init_val ? 1ULL : 0ULL;
+	}
 	strncpy(req.consumer, "zephcore", sizeof(req.consumer) - 1);
 
 	if (ioctl(chip_fd, GPIO_V2_GET_LINE_IOCTL, &req) < 0) {
@@ -112,21 +119,7 @@ gnl_line_t gnl_request_output(gnl_chip_t chip, unsigned int offset,
 	 * in reset.  The driver's port_*_raw contract is physical/raw. */
 	(void)active_low;
 
-	struct gnl_line_handle *h = do_request(chip_fd, offset, flags);
-
-	if (h == NULL) {
-		return NULL;
-	}
-
-	/* Drive the initial value. */
-	struct gpio_v2_line_values vals;
-
-	memset(&vals, 0, sizeof(vals));
-	vals.mask = 1ULL;
-	vals.bits = init_val ? 1ULL : 0ULL;
-	(void)ioctl(h->line_fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &vals);
-
-	return (gnl_line_t)h;
+	return (gnl_line_t)do_request(chip_fd, offset, flags, init_val);
 }
 
 static uint64_t input_flags(bool pull_up, bool pull_down, bool active_low)
@@ -155,7 +148,7 @@ gnl_line_t gnl_request_input(gnl_chip_t chip, unsigned int offset,
 	int chip_fd = (int)(intptr_t)chip;
 	uint64_t flags = input_flags(pull_up, pull_down, active_low);
 
-	return (gnl_line_t)do_request(chip_fd, offset, flags);
+	return (gnl_line_t)do_request(chip_fd, offset, flags, 0);
 }
 
 gnl_line_t gnl_request_input_edge(gnl_chip_t chip, unsigned int offset,
@@ -179,7 +172,7 @@ gnl_line_t gnl_request_input_edge(gnl_chip_t chip, unsigned int offset,
 	default:
 		break;
 	}
-	return (gnl_line_t)do_request(chip_fd, offset, flags);
+	return (gnl_line_t)do_request(chip_fd, offset, flags, 0);
 }
 
 void gnl_line_release(gnl_line_t line)

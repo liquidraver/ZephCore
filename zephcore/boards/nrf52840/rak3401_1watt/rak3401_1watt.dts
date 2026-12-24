@@ -113,12 +113,11 @@
 	};
 
 	/* ---- Battery ADC ---- */
-	/* P0.05 (AIN3), 150K+150K divider — same circuit as RAK4631.
-	 * Arduino ADC_MULTIPLIER=1.73, AREF=3.0V:
-	 * vbat-mv-multiplier = round(3 * 1.73 * 1.187 * 1000) = 6161 */
+	/* P0.05 (AIN3), same circuit and value as RAK4631:
+	 * upstream's 3 * 1.73 * 1.187 * 1000 = 6161 */
 	zephyr,user {
 		io-channels = <&adc 3>;
-		vbat-mv-multiplier = <6259>;  /* 1.73:1 divider, 3.6V ref; corrected from Arduino 3.0V AREF + nRF SAADC gain */
+		vbat-mv-multiplier = <6161>;
 	};
 };
 

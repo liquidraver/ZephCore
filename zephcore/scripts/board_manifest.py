@@ -39,6 +39,7 @@ Readers:
     runs before Zephyr has set up Python), so `check` enforces the literal
     two-space-indented `  <capability>: true|false` form.
   - build.sh:  board_manifest.py matrix <nrf|nrf54l|mg24|stm32wl|esp32|linux> [companions|repeaters]
+  - build.yml: board_manifest.py verify <firmware dir>  (every release build left its files there)
   - gen_provider_catalog.py imports load_boards().
   - docs:      board_manifest.py docs  (rewrites the generated lists in docs/supported_boards.md
                and the board-count table in README.md)
@@ -175,8 +176,8 @@ def check(boards, makers=None):
 def matrix(boards, group, role_filter=None):
     """Release builds for one build.sh group: target|role|variant|confs|stem|sysbuild|host|cross."""
     want = {"nrf": "nrf52"}.get(group, group)
-    if role_filter:
-        role_filter = {"companions": "companion", "repeaters": "repeater"}[role_filter]
+    if role_filter and role_filter not in ("companions", "repeaters"):
+        raise SystemExit(f"unknown role filter '{role_filter}'")
     rows = []
     for b in boards:
         if b.platform != want or b.release is None:
@@ -188,7 +189,8 @@ def matrix(boards, group, role_filter=None):
             rel = os.path.relpath(os.path.join(b.board_dir, v["conf"]), APP_DIR).replace(os.sep, "/")
             builds.append((v["id"], base_confs + [rel]))
         for role in b.release["roles"]:
-            if role_filter and role != role_filter:
+            # "repeaters" is every server role, so no released role is skipped.
+            if role_filter and (role == "companion") != (role_filter == "companions"):
                 continue
             for variant, confs in builds:
                 c = list(confs)
@@ -198,6 +200,19 @@ def matrix(boards, group, role_filter=None):
                 rows.append("|".join([b.target, role, variant, ";".join(c), b.stem, sb,
                                       b.linux.get("host", ""), b.linux.get("cross_compile", "")]))
     return rows
+
+
+def missing_builds(boards, files):
+    """Release builds that left no file named <stem>-<role>[-<variant>]-<commit>... in `files`."""
+    missing = []
+    for group in [*PLATFORM_DIRS.values(), "linux"]:
+        for row in matrix(boards, group):
+            _, role, variant, _, stem = row.split("|")[:5]
+            name = "-".join(filter(None, [stem, role, variant]))
+            pattern = re.compile(re.escape(name) + r"-[0-9a-f]{7,40}([.-]|$)")
+            if not any(pattern.match(f) for f in files):
+                missing.append(name)
+    return missing
 
 
 DOCS_GROUPS = [("nrf52", "nRF52840"), ("esp32", "ESP32"), ("stm32wl", "STM32WL"),
@@ -248,6 +263,12 @@ def main(argv):
         for row in matrix(boards, argv[2], argv[3] if len(argv) > 3 else None):
             print(row)
         return 0
+    if cmd == "verify":
+        missing = missing_builds(boards, os.listdir(argv[2]))
+        for name in missing:
+            print(f"no firmware for {name}", file=sys.stderr)
+        print(f"{len(missing)} release builds missing")
+        return 1 if missing else 0
     if cmd == "docs":
         root = os.path.join(APP_DIR, "..")
         for path in argv[2:] or [os.path.join(root, "docs", "supported_boards.md"),

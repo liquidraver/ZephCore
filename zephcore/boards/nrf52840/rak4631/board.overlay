@@ -128,7 +128,13 @@
 	status = "disabled";
 };
 
+/* As the other RAK4630-based boards: DMA at 8 MHz (upstream: no DMA, 1 MHz). */
+&spi1 {
+	compatible = "nordic,nrf-spim";
+};
+
 &lora {
+	spi-max-frequency = <8000000>;
 	dio1-gpios = <&gpio1 15 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
 	rx-boosted;
 

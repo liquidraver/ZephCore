@@ -142,8 +142,8 @@
 	 * Same shape as rak3401_1watt's lora_pwr_enable, which gates a SKY66122
 	 * the same way.
 	 *
-	 * Never turned off. ZephCore keeps the radio in RX 24/7 and deliberately
-	 * does not PM-suspend it, and there is no fem_txgain pref in this tree to
+	 * Turned off only at power-off (below). ZephCore keeps the radio in RX
+	 * 24/7 and deliberately does not PM-suspend it, and there is no fem_txgain pref in this tree to
 	 * expose the rail as a runtime knob (MeshCore's variant drives it from
 	 * `set radio.fem.txgain`; ZephCore only has fem_rxgain, and that acts on
 	 * lna-bypass-gpios, a different pin class entirely). */
@@ -158,6 +158,12 @@
 		 * NRESET pulse + 5 ms wait + BUSY poll) 15 init priorities later.
 		 * See the identical note on rak3401_1watt. */
 		startup-delay-us = <10000>;
+	};
+
+	/* Power-off: radio and PA supply driven low last, as upstream. LLD 10 §26. */
+	poweroff_gpios: poweroff-gpios {
+		compatible = "zephcore,poweroff-gpios";
+		gpios = <&gpio0 14 GPIO_ACTIVE_HIGH>;
 	};
 
 	/* Battery voltage enable and ADC - on-demand only to save power */

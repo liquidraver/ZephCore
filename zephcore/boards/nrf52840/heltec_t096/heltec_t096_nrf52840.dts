@@ -185,6 +185,13 @@
 		startup-delay-us = <10000>;
 	};
 
+	/* Power-off: FEM supply, then Vext, driven low last. LLD 10 §26. */
+	poweroff_gpios: poweroff-gpios {
+		compatible = "zephcore,poweroff-gpios";
+		gpios = <&gpio0 30 GPIO_ACTIVE_HIGH>,  /* VFEM_Ctrl */
+			<&gpio0 26 GPIO_ACTIVE_HIGH>;
+	};
+
 	/*
 	 * Schematic/datasheet display LED net LEDA: P1.12. MeshCore defines
 	 * PIN_TFT_LEDA_CTL_ACTIVE=LOW for the T096 backlight control.

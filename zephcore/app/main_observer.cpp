@@ -197,8 +197,8 @@ static void print_banner(void)
 	cli_println("set meshtimesync <on|off>  Mesh clock consensus correction");
 	cli_println("");
 	cli_println("--- Configure: radio ---");
-	cli_println("set freq      <MHz|Hz>     300-1000 (e.g. 869.618 or 869618000)");
-	cli_println("set sf        <7-12>       Spreading factor");
+	cli_println("set freq      <MHz|Hz>     150-2500 (e.g. 869.618 or 869618000)");
+	cli_println("set sf        <5-12>       Spreading factor");
 	cli_println("set bw        <idx|kHz>    0=125 1=250 2=500 3=62.5 4=41.7 5=31.25");
 	cli_println("set cr        <5-8>        Coding rate");
 	cli_println("");

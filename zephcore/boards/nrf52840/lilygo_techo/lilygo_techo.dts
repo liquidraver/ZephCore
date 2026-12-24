@@ -178,6 +178,12 @@
 		regulator-boot-on;
 	};
 
+	/* Power-off: the peripheral rail is driven low last, as upstream. LLD 10 §26. */
+	poweroff_gpios: poweroff-gpios {
+		compatible = "zephcore,poweroff-gpios";
+		gpios = <&gpio0 12 GPIO_ACTIVE_HIGH>;
+	};
+
 	/* E-paper front-light enable (P1.11). Boot-on so the display is lit
 	 * out of the box; display.c can drive this off when entering auto-off. */
 	disp_pwr_enable: disp-pwr-enable {

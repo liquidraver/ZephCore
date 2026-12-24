@@ -93,6 +93,8 @@ jobs:
         west build -b rak4631 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/repeater.conf;boards/common/radiacode.conf"
         west build -b rak4631 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/sensor.conf"
         west build -b rak4631 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/room_server.conf"
+        west build -b rak4631 zephcore/tools/crypto_bench --pristine
+        west build -b rak4631 zephcore/tools/rng_selftest --pristine
 
     - name: ccache stats
       if: always()
@@ -423,13 +425,7 @@ jobs:
 
     # An incomplete set here would delete boards from the live feed.
     - name: verify firmware set arrived
-      run: |
-        count=$(find firmware -type f 2>/dev/null | wc -l)
-        echo "Collected $count firmware files"
-        if [ "$count" -eq 0 ]; then
-          echo "::error::No firmware files downloaded — refusing to force-push an empty firmware-dist"
-          exit 1
-        fi
+      run: python zephcore/scripts/board_manifest.py verify firmware
 
     - name: generate provider catalog
       run: |

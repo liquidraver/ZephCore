@@ -38,7 +38,7 @@
 		compatible = "zephcore,gpio-native-linux";
 		gpio-controller;
 		gpio-chip = "/dev/gpiochip0";
-		ngpios = <64>;
+		ngpios = <32>;
 		#gpio-cells = <2>;
 
 		/* RAK6421 Enable_Pins: held high at boot to enable

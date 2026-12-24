@@ -31,6 +31,12 @@
 #define CMD_READ         0x03  /* Read data, 24-bit address */
 #define STATUS_WIP       0x01  /* Write-In-Progress bit in status register */
 
+/* JEDEC capacity byte, log2 of the size: 64 KB to 16 MB, what a 24-bit address
+ * reaches. An SX1262 on the same pins (RAK3401) answers every byte with its
+ * status, which is never in this range. */
+#define CAP_MIN          0x10
+#define CAP_MAX          0x18
+
 /* ── CINSTRCONF length values (opcode + N-1 data bytes) ───── */
 
 #define CINSTR_1B   1  /* opcode only */
@@ -338,8 +344,9 @@ static int probe_one(const struct qspi_pin_config *cfg)
 		type = (dat0 >>  8) & 0xFF;
 		cap  = (dat0 >> 16) & 0xFF;
 
-		/* Validate — reject bus-float (0xFF) and bus-ground (0x00) */
-		if (mfr != 0xFF && mfr != 0x00) {
+		/* Validate — reject bus-float (0xFF), bus-ground (0x00) and parts
+		 * that are not a flash */
+		if (mfr != 0xFF && mfr != 0x00 && cap >= CAP_MIN && cap <= CAP_MAX) {
 			break;
 		}
 		if (cfg->pwr_pin == QPIN_NONE || attempt >= PWR_RETRIES) {

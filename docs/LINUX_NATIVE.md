@@ -399,8 +399,11 @@ that simulator is **file-backed** (not RAM), so everything survives restarts.
 
 The backing file is named **`meshcore_settings_<hostname>.bin`** and created in
 the binary's working directory on first run (`<hostname>` comes from the Linux
-`gethostname()`, so multiple nodes on one host each get their own file). For the
-Femtofox that's `meshcore_settings_femtofox.bin`.
+`gethostname()`). For the Femtofox that's `meshcore_settings_femtofox.bin`.
+
+Two nodes on one host would use the same file if they run in the same directory, and so
+share one identity and overwrite each other's settings. Give each its own working
+directory (`WorkingDirectory=` in its service) or its own `--flash=/path/to/file.bin`.
 
 ```bash
 ls -l meshcore_settings_*.bin     # appears after the first run

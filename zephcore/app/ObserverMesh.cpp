@@ -429,29 +429,26 @@ bool ObserverMesh::handleCLI(const char *command, char *reply, int reply_size)
 			float f = (float)atof(val);
 			/* Accept Hz (e.g. 869618000) or MHz (e.g. 869.618) */
 			if (f > 1000000.0f) f /= 1000000.0f;
-			/* 300..1000 MHz is not the radio's limit — it is what
-			 * RepeaterDataStore::loadPrefs() accepts on the way back in.
-			 * Anything outside it saves fine and is then silently reset to
-			 * defaults on the next boot, taking bw/sf/cr/tx_power with it, so
-			 * refuse it here rather than hand back a value that won't survive. */
-			if (f >= 300.0f && f <= 1000.0f) {
+			/* The range loadPrefs() accepts: anything outside it would be
+			 * reset to defaults on the next boot, with bw/sf/cr/tx_power. */
+			if (f >= ZC_RADIO_FREQ_MIN_MHZ && f <= ZC_RADIO_FREQ_MAX_MHZ) {
 				_prefs.freq = f;
 				_store->savePrefs(_prefs);
 				((LoRaRadio *)_radio)->reconfigure();
 				snprintf(reply, reply_size, "freq=%.3f MHz", (double)_prefs.freq);
 			} else {
-				snprintf(reply, reply_size, "ERR freq must be 300-1000 MHz");
+				snprintf(reply, reply_size, "ERR freq must be 150-2500 MHz");
 			}
 
 		} else if ((val = find_val(rest, "sf")) != nullptr) {
 			int sf = atoi(val);
-			if (sf >= 7 && sf <= 12) {
+			if (sf >= 5 && sf <= 12) {
 				_prefs.sf = (uint8_t)sf;
 				_store->savePrefs(_prefs);
 				((LoRaRadio *)_radio)->reconfigure();
 				snprintf(reply, reply_size, "sf=%u", _prefs.sf);
 			} else {
-				snprintf(reply, reply_size, "ERR sf must be 7-12");
+				snprintf(reply, reply_size, "ERR sf must be 5-12");
 			}
 
 		} else if ((val = find_val(rest, "bw")) != nullptr) {

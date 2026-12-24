@@ -184,7 +184,18 @@ freezes the companion for a few seconds.
 - `start gdfu` now switches the GPS off while it waits for the update, as intended.
 - After a crash, ESP32 boards also report where it happened in `get pwrmgt.bootreason`; before, they often reported nothing, and the
   ESP32-S3 never the address.
+- Power-off now also cuts supplies that stayed on: the radio supply on the GAT562 30S and the Wio Tracker L1 Pro 1W, the
+  peripheral supply on the T-Echo, the display supply on the Heltec T114, T1 and T096, and the T096's amplifier supply. A node that
+  is switched off drains its battery more slowly.
+- The battery voltage of the RAK3401 1W reads 1.6 % lower (about 65 mV on a full battery) and now matches the RAK4631, which has
+  the same circuit; the GAT562 30S reads 0.4 % lower. A value set with `set adc.multiplier` is not changed.
 - On boards without a display the node no longer writes to a fixed I2C address where a display might have been.
+- The app gets longer telemetry and status answers from other nodes: they were cut at 120 bytes, now 168 fit.
+- The ages in a repeater's neighbour list no longer jump when GPS, the internet or `time` sets the clock.
+- On the RAK4631 and the GAT562 30S the processor talks to the radio eight times faster, as on the other nRF52 boards.
+- Observers accept `set freq` from 150 to 2500 MHz and `set sf` from 5, like the other roles, and have more stack in reserve.
+- A room server no longer rewrites its client list when someone who is not an admin logs in.
+- Native Linux: the radio's reset and chip-select lines no longer pulse low for a moment when the program starts.
 
 ## USB console of ESP32 boards
 

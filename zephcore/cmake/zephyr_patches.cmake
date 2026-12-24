@@ -28,6 +28,23 @@
 # Expects ZEPHCORE_SOURCE_DIR, ZEPHCORE_ZEPHYR_DIR and ZEPHCORE_MODULES_DIR to
 # be set by the caller.
 
+# Paths a patch touches, relative to TARGET_DIR (numstat: "adds\tdels\tpath").
+function(zephcore_patch_paths PATCH_FILE TARGET_DIR OUT)
+    execute_process(
+        COMMAND git apply --numstat "${PATCH_FILE}"
+        WORKING_DIRECTORY "${TARGET_DIR}"
+        OUTPUT_VARIABLE _numstat
+        ERROR_QUIET
+    )
+    string(REGEX MATCHALL "[^\t\n]+\t[^\t\n]+\t[^\t\n]+" _lines "${_numstat}")
+    set(_paths "")
+    foreach(_line ${_lines})
+        string(REGEX REPLACE "^[^\t]+\t[^\t]+\t" "" _p "${_line}")
+        list(APPEND _paths "${_p}")
+    endforeach()
+    set(${OUT} "${_paths}" PARENT_SCOPE)
+endfunction()
+
 function(zephcore_apply_patches PATCH_DIR TARGET_DIR LABEL)
     file(GLOB PATCH_FILES "${PATCH_DIR}/*.patch")
     list(SORT PATCH_FILES)
@@ -48,10 +65,19 @@ function(zephcore_apply_patches PATCH_DIR TARGET_DIR LABEL)
         string(APPEND _hash_input "${_h}")
     endforeach()
     string(MD5 _stamp_hash "${_hash_input}")
+    set(_owned_now "")
+    foreach(_pf ${PATCH_FILES})
+        zephcore_patch_paths("${_pf}" "${TARGET_DIR}" _paths)
+        list(APPEND _owned_now ${_paths})
+    endforeach()
+    list(JOIN _owned_now "\n" _owned_lines)
+    set(_stamp_text "${_stamp_hash}\n${_owned_lines}\n")
+    # Stamp file: the hash, then the files the patches touch, one per line.
     set(_stamp "${TARGET_DIR}/.zephcore_${LABEL}.stamp")
+    set(_owned_before "")
     if(EXISTS "${_stamp}")
-        file(READ "${_stamp}" _existing_hash)
-        string(STRIP "${_existing_hash}" _existing_hash)
+        file(STRINGS "${_stamp}" _owned_before)
+        list(POP_FRONT _owned_before _existing_hash)
         if(_existing_hash STREQUAL _stamp_hash)
             # The stamp hashes HEAD + patch contents and says nothing about the
             # working tree.  A `git reset --hard` / `git checkout -- .` in the
@@ -71,19 +97,7 @@ function(zephcore_apply_patches PATCH_DIR TARGET_DIR LABEL)
             # patch workflow still builds your in-progress edits untouched.
             set(_stamp_stale FALSE)
             foreach(_pf ${PATCH_FILES})
-                execute_process(
-                    COMMAND git apply --numstat "${_pf}"
-                    WORKING_DIRECTORY "${TARGET_DIR}"
-                    OUTPUT_VARIABLE _vfy_numstat
-                    ERROR_QUIET
-                )
-                string(REGEX MATCHALL "[^\t\n]+\t[^\t\n]+\t[^\t\n]+"
-                       _vfy_lines "${_vfy_numstat}")
-                set(_vfy_paths "")
-                foreach(_line ${_vfy_lines})
-                    string(REGEX REPLACE "^[^\t]+\t[^\t]+\t" "" _p "${_line}")
-                    list(APPEND _vfy_paths "${_p}")
-                endforeach()
+                zephcore_patch_paths("${_pf}" "${TARGET_DIR}" _vfy_paths)
                 if(_vfy_paths)
                     execute_process(
                         COMMAND git diff --quiet -- ${_vfy_paths}
@@ -102,6 +116,9 @@ function(zephcore_apply_patches PATCH_DIR TARGET_DIR LABEL)
                 endif()
             endforeach()
             if(NOT _stamp_stale)
+                if(NOT _owned_before)  # a stamp from before it listed the files
+                    file(WRITE "${_stamp}" "${_stamp_text}")
+                endif()
                 message(STATUS "  [${LABEL}] Patches already applied, skipping.")
                 return()
             endif()
@@ -109,6 +126,29 @@ function(zephcore_apply_patches PATCH_DIR TARGET_DIR LABEL)
             message(STATUS "  [${LABEL}] Patch set changed, re-applying...")
         endif()
     endif()
+    # Restore files that a patch touched last time and none touches now: a
+    # deleted patch would otherwise stay applied in an existing workspace.
+    foreach(_path IN LISTS _owned_before)
+        if(_path IN_LIST _owned_now)
+            continue()
+        endif()
+        execute_process(
+            COMMAND git diff --quiet -- "${_path}"
+            WORKING_DIRECTORY "${TARGET_DIR}"
+            RESULT_VARIABLE _path_clean
+            OUTPUT_QUIET ERROR_QUIET
+        )
+        if(_path_clean EQUAL 1)
+            message(WARNING "  [${LABEL}] No patch touches ${_path} any more; "
+                "resetting it in ${TARGET_DIR} to HEAD, discarding any local "
+                "edits in it")
+            execute_process(
+                COMMAND git checkout -- "${_path}"
+                WORKING_DIRECTORY "${TARGET_DIR}"
+                ERROR_QUIET
+            )
+        endif()
+    endforeach()
     foreach(PATCH_FILE ${PATCH_FILES})
         get_filename_component(PATCH_NAME ${PATCH_FILE} NAME)
         set(PATCH_FILE_TO_APPLY "${PATCH_FILE}")
@@ -159,20 +199,7 @@ function(zephcore_apply_patches PATCH_DIR TARGET_DIR LABEL)
         endif()
         # Stale patches from previous build: reset affected files, retry
         if(NOT PATCH_CHECK EQUAL 0)
-            # Extract affected file paths from numstat
-            execute_process(
-                COMMAND git apply --numstat "${PATCH_FILE_TO_APPLY}"
-                WORKING_DIRECTORY "${TARGET_DIR}"
-                OUTPUT_VARIABLE PATCH_NUMSTAT
-                ERROR_QUIET
-            )
-            # numstat format: "adds\tdels\tpath"
-            string(REGEX MATCHALL "[^\t\n]+\t[^\t\n]+\t[^\t\n]+" NUMSTAT_LINES "${PATCH_NUMSTAT}")
-            set(PATCH_PATHS "")
-            foreach(_line ${NUMSTAT_LINES})
-                string(REGEX REPLACE "^[^\t]+\t[^\t]+\t" "" _path "${_line}")
-                list(APPEND PATCH_PATHS "${_path}")
-            endforeach()
+            zephcore_patch_paths("${PATCH_FILE_TO_APPLY}" "${TARGET_DIR}" PATCH_PATHS)
             if(PATCH_PATHS)
                 # This discards any uncommitted edits in these files of the
                 # target tree (e.g. an in-progress driver change not yet
@@ -217,7 +244,7 @@ function(zephcore_apply_patches PATCH_DIR TARGET_DIR LABEL)
         endif()
         message(STATUS "  [${LABEL}] Applied: ${PATCH_NAME}")
     endforeach()
-    file(WRITE "${_stamp}" "${_stamp_hash}")
+    file(WRITE "${_stamp}" "${_stamp_text}")
 endfunction()
 
 if(EXISTS ${ZEPHCORE_SOURCE_DIR}/patches/zephyr)

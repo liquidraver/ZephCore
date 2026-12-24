@@ -241,6 +241,12 @@
 		startup-delay-us = <10000>;
 	};
 
+	/* Power-off: the panel supply (VScreen_Ctrl) goes off last. LLD 10 §26. */
+	poweroff_gpios: poweroff-gpios {
+		compatible = "zephcore,poweroff-gpios";
+		gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+	};
+
 	/*
 	 * Schematic net LED_K: P0.15 -> R28 1K -> gate of Q9 (AO3401A,
 	 * P-channel, source on VDD_3V3, R27 10K gate pull-up), drain ->

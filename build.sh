@@ -3,7 +3,7 @@
 # Release matrix.
 #
 #   ./build.sh nrf | nrf54l | mg24 | stm32wl | linux
-#   ./build.sh esp32 companions | repeaters
+#   ./build.sh esp32 companions | repeaters   (repeaters: every server role)
 #
 # WHICH boards are built, in which roles and variants, lives in the board
 # manifests (zephcore/boards/<platform>/<board>/zephcore.yml and

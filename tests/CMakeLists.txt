@@ -46,6 +46,13 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   CompanionMesh::addPendingAck CompanionMesh::findAndRemoveAck
   CompanionMesh::countMissedAcks CompanionMesh::processAck
   COMMAND_ERROR_IS_FATAL ANY)
+set(REPEATER_MESH "${PRODUCTION}/app/RepeaterMesh.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPEATER_MESH}")
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${REPEATER_MESH}" "${CMAKE_CURRENT_BINARY_DIR}/neighbours.inc"
+  RepeaterMesh::putNeighbour RepeaterMesh::formatNeighborsReply
+  COMMAND_ERROR_IS_FATAL ANY)
 set(JOYSTICK_UI "${PRODUCTION}/helpers/ui-joystick")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JOYSTICK_UI}/screens/messaging.cpp"
   "${JOYSTICK_UI}/screens/screen_helpers.h" "${JOYSTICK_UI}/joystick_ui_task.cpp")
@@ -111,6 +118,7 @@ add_executable(zephcore_unit
   unit/companion_serial_tests.cpp
   unit/offline_queue_tests.cpp
   unit/pending_ack_tests.cpp
+  unit/neighbour_tests.cpp
   unit/joystick_message_tests.cpp
   unit/route_hold_tests.cpp
   unit/chat_contacts_tests.cpp

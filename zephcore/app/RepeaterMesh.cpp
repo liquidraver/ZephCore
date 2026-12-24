@@ -159,7 +159,7 @@ void RepeaterMesh::putNeighbour(const mesh::Identity &id, uint32_t timestamp, fl
   // update neighbour info
   neighbour->id = id;
   neighbour->advert_timestamp = timestamp;
-  neighbour->heard_timestamp = getRTCClock()->getCurrentTime();
+  neighbour->heard_timestamp = k_uptime_seconds();  // ZEPHCORE: uptime, a clock set must not move ages
   neighbour->snr = (int8_t)(snr * 4);
   neighbour->side = _side;  // ZEPHCORE
 #endif
@@ -524,7 +524,7 @@ int RepeaterMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, u
         if (results_offset + entry_size > results_max) break;
 
         auto neighbour = sorted_neighbours[index + offset];
-        uint32_t heard_seconds_ago = getRTCClock()->getCurrentTime() - neighbour->heard_timestamp;
+        uint32_t heard_seconds_ago = k_uptime_seconds() - neighbour->heard_timestamp;  // ZEPHCORE
         memcpy(&results_buffer[results_offset], neighbour->id.pub_key, pubkey_prefix_length);
         results_offset += pubkey_prefix_length;
         memcpy(&results_buffer[results_offset], &heard_seconds_ago, 4);
@@ -1519,7 +1519,7 @@ void RepeaterMesh::formatNeighborsReply(char* reply) {
     char hex[10];
     mesh::Utils::toHex(hex, neighbour->id.pub_key, 4);
 
-    uint32_t secs_ago = getRTCClock()->getCurrentTime() - neighbour->heard_timestamp;
+    uint32_t secs_ago = k_uptime_seconds() - neighbour->heard_timestamp;  // ZEPHCORE
     sprintf(dp, "%s:%u:%d", hex, secs_ago, neighbour->snr);
     while (*dp) dp++;
     if (_tag_neighbour_side) {  // ZEPHCORE: forwarder role
@@ -1928,12 +1928,6 @@ void RepeaterMesh::timeSyncTick() {
    * 0 = unset sentinel. */
   int64_t delta = _timesync.lastStepDelta();
   if (delta > 0) {
-#if MAX_NEIGHBOURS > 0
-    for (int i = 0; i < MAX_NEIGHBOURS; i++) {
-      if (neighbours[i].heard_timestamp == 0) continue;
-      neighbours[i].heard_timestamp += (uint32_t)delta;
-    }
-#endif
     for (int i = 0; i < acl.getNumClients(); i++) {
       ClientInfo* c = acl.getClientByIdx(i);
       if (c->last_activity == 0) continue;

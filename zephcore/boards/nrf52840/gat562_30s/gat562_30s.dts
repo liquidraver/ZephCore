@@ -143,10 +143,17 @@
 		};
 	};
 
-	/* Battery sense: AIN3 = P0.05 with the GAT562 divider (~1.73x) */
+	/* Power-off: the hogged radio supply is driven low last. LLD 10 §26. */
+	poweroff_gpios: poweroff-gpios {
+		compatible = "zephcore,poweroff-gpios";
+		gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+	};
+
+	/* Battery sense: AIN3 = P0.05 with the GAT562 divider:
+	 * upstream's 3 * 1.75 * 1.187 * 1000 = 6232 */
 	zephyr,user {
 		io-channels = <&adc 3>;
-		vbat-mv-multiplier = <6259>;	/* 1.73:1 divider, 3.6V ref; corrected from Arduino 3.0V AREF + nRF SAADC gain */
+		vbat-mv-multiplier = <6232>;
 	};
 };
 
@@ -254,7 +261,7 @@
 
 /* LoRa SX1262 on SPI1 — RAK4631 core-module wiring */
 &spi1 {
-	compatible = "nordic,nrf-spi";
+	compatible = "nordic,nrf-spim";
 	status = "okay";
 	cs-gpios = <&gpio1 10 GPIO_ACTIVE_LOW>;		/* NSS P1.10 */
 	pinctrl-0 = <&spi1_default>;
@@ -264,7 +271,7 @@
 	lora: lora@0 {
 		compatible = "semtech,sx1262";
 		reg = <0>;
-		spi-max-frequency = <1000000>;
+		spi-max-frequency = <8000000>;
 		reset-gpios = <&gpio1 6 GPIO_ACTIVE_LOW>;		/* RST  P1.06 */
 		busy-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;		/* BUSY P1.14 */
 		dio1-gpios = <&gpio1 15 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;	/* DIO1 P1.15 */

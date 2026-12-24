@@ -472,10 +472,10 @@ void RoomServerMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret,
     }
     memcpy(client->shared_secret, secret, PUB_KEY_SIZE);
 
-    /* Upstream schedules the write on every non-guest login; a member logging
-     * in again with nothing new (same secret, role and sync point) would
-     * rewrite an identical ACL. */
-    if (perms != PERM_ACL_GUEST &&
+    /* Upstream schedules the write on every non-guest login. Only admins are
+     * saved (saveFilter), and one logging in again with nothing new (same
+     * secret, role and sync point) would rewrite an identical ACL. */
+    if (saveFilter(client) &&
         (client->permissions != prev_perms || client->extra.room.sync_since != prev_sync_since ||
          secret_changed)) {
       if (!dirty_contacts_expiry) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);

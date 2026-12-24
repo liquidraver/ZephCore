@@ -111,6 +111,12 @@
 		enable-gpios = <&gpio0 3 GPIO_ACTIVE_LOW>;
 	};
 
+	/* Power-off: the panel supply goes off last. LLD 10 §26. */
+	poweroff_gpios: poweroff-gpios {
+		compatible = "zephcore,poweroff-gpios";
+		gpios = <&gpio0 3 GPIO_ACTIVE_LOW>;
+	};
+
 	/*
 	 * TFT backlight — P0.15, active-LOW (PIN_TFT_LEDA_CTL LOW = backlight on).
 	 * Named disp_pwr_enable so display.c auto-gates it with the display on/off.

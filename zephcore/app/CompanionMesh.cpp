@@ -1413,7 +1413,7 @@ void CompanionMesh::onContactResponse(const ContactInfo &contact, const uint8_t 
 	if (_pending_status && len > 4 && memcmp(&_pending_status, contact.id.pub_key, 4) == 0) {
 		_pending_status = 0;
 
-		uint8_t rsp[128];
+		uint8_t rsp[MAX_FRAME_SIZE];
 		int i = 0;
 		rsp[i++] = PUSH_CODE_STATUS_RESPONSE;
 		rsp[i++] = 0;  // reserved
@@ -1431,7 +1431,7 @@ void CompanionMesh::onContactResponse(const ContactInfo &contact, const uint8_t 
 	if (len > 4 && tag == _pending_telemetry) {
 		_pending_telemetry = 0;
 
-		uint8_t rsp[128];
+		uint8_t rsp[MAX_FRAME_SIZE];
 		int i = 0;
 		rsp[i++] = PUSH_CODE_TELEMETRY_RESPONSE;
 		rsp[i++] = 0;  // reserved

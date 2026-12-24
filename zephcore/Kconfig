@@ -38,7 +38,7 @@ config ESP32_WIFI_DYNAMIC_TX_BUFFER_NUM
 # contacts added and dumped): companion peak 3008 B on nRF52 (T1000-E), 3828 B
 # on ESP32-S3 with WiFi. 6144 for the companion (the LoRa-E5 companion already
 # ran 6144); the servers keep 8192 (region CLI, uplink). A conf fragment still
-# overrides (stm32wl_common 6144, observer 4096). Ahead of Kconfig.zephyr so it
+# overrides (stm32wl_common 6144). Ahead of Kconfig.zephyr so it
 # beats Zephyr's own default.
 config MAIN_STACK_SIZE
 	default 6144 if ZEPHCORE_ROLE_COMPANION

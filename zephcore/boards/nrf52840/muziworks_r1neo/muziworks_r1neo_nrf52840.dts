@@ -120,9 +120,9 @@
 	 *     multiplier = divider_ratio * 1.005 * 3600
 	 * (3.6 V full scale from ADC_GAIN_1_6 + ADC_REF_INTERNAL, +0.5% for
 	 * nRF SAADC gain error). The divider ratio itself is disputed between
-	 * sources: Arduino MeshCore's constant implies ~1.73 (→ 6259, the
+	 * sources: Arduino MeshCore's constant implies ~1.71 (→ 6161, the
 	 * RAK4631-family value), while the vendor documentation states 1.667
-	 * (→ 6031). 6146 splits them and is within ~2% of either; correct it
+	 * (→ 6031). 6146 is between them and within ~2% of either; correct it
 	 * once the board has been measured. */
 	zephyr,user {
 		io-channels = <&adc 7>;

@@ -77,6 +77,7 @@ target_link_libraries(app PRIVATE monocypher)
 target_include_directories(app PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../helpers/compat
     ${CMAKE_CURRENT_SOURCE_DIR}/../../adapters/rng
     ${CMAKE_CURRENT_SOURCE_DIR}/../../lib/monocypher
 )

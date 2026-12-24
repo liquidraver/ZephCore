@@ -38,8 +38,8 @@
 
 LOG_MODULE_REGISTER(gpio_native_linux, CONFIG_GPIO_LOG_LEVEL);
 
-/* Max pins this driver tracks per chip. SX126x needs ~5; allow plenty. */
-#define GNL_MAX_PINS 64
+/* Max pins this driver tracks per chip: what a Zephyr port mask holds. */
+#define GNL_MAX_PINS GPIO_MAX_PINS_PER_PORT
 
 struct gnl_pin_state {
 	gnl_line_t line;

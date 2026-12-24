@@ -25,7 +25,7 @@
 		compatible = "zephcore,gpio-native-linux";
 		gpio-controller;
 		gpio-chip = "/dev/gpiochip1";
-		ngpios = <64>;
+		ngpios = <32>;
 		#gpio-cells = <2>;
 	};
 

@@ -506,8 +506,8 @@ The observer role (ESP32, `boards/common/observer.conf`) has its own CLI and, ap
 | `get mqtt.tls` | `0` or `1` (default 1) |
 | `get meshtimesync` | Mesh time-sync state and dry-run, same format as on a repeater |
 | `set name <name>` | Node name |
-| `set freq <mhz\|hz>` | 300–1000 MHz; a value above 1000000 is read as Hz (`869618000`) |
-| `set sf <7-12>` | Spreading factor |
+| `set freq <mhz\|hz>` | 150–2500 MHz; a value above 1000000 is read as Hz (`869618000`) |
+| `set sf <5-12>` | Spreading factor |
 | `set bw <idx\|khz>` | Index `0`–`5` = 125, 250, 500, 62.5, 41.7, 31.25 kHz; any other number is kHz and must be a LoRa bandwidth: 7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250 or 500 kHz (LR1110 boards start at 10.4, LR2021 boards at 31.25 and also take 203, 406, 812 and 1000, SX127x boards start at 62.5). Any other value is refused |
 | `set cr <5-8>` | Coding rate |
 | `set lat <-90..90>` / `set lon <-180..180>` | Position in decimal degrees. Once a position is set and the name is no longer the default, the observer publishes its own advert to MQTT |
