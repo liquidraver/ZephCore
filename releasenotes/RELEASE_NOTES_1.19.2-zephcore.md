@@ -139,6 +139,9 @@ discover list and a joined #channel. They are now saved, and a new node name rea
 A companion keeps messages while no app is connected. If that queue was full and another message arrived while the app was
 fetching them, one message was thrown away without ever reaching the app. That is fixed.
 
+The queue also holds more: 256 messages of full length as before, but short ones now take only the room they need, so with
+everyday messages about twice as many fit.
+
 ## Client lists and regions survive a power cut
 
 Repeaters, room servers and sensors deleted the old client list or region list before writing the new one, so losing power at
@@ -191,6 +194,7 @@ freezes the companion for a few seconds.
   the same circuit; the GAT562 30S reads 0.4 % lower. A value set with `set adc.multiplier` is not changed.
 - On boards without a display the node no longer writes to a fixed I2C address where a display might have been.
 - The app gets longer telemetry and status answers from other nodes: they were cut at 120 bytes, now 168 fit.
+- Importing a private key into a companion no longer loses contact changes made in the last few seconds before it.
 - The ages in a repeater's neighbour list no longer jump when GPS, the internet or `time` sets the clock.
 - On the RAK4631 and the GAT562 30S the processor talks to the radio eight times faster, as on the other nRF52 boards.
 - Observers accept `set freq` from 150 to 2500 MHz and `set sf` from 5, like the other roles, and have more stack in reserve.

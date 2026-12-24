@@ -146,7 +146,7 @@ Set them in a board conf or with `-DCONFIG_...=`. The full list with help texts 
 | `ZEPHCORE_LORA_RX_DUTY_CYCLE` | n | Boot default for the RX duty cycle; the runtime setting is `set rxduty` |
 | `ZEPHCORE_MAX_CONTACTS` | 350 | Companion contact slots (boards short on RAM lower it) |
 | `ZEPHCORE_MAX_CHANNELS` | 40 | Companion channel slots |
-| `ZEPHCORE_OFFLINE_QUEUE_SIZE` | 256 | Companion offline message queue |
+| `ZEPHCORE_OFFLINE_QUEUE_SIZE` | 256 | Companion offline message queue, in full-length messages (173 B each); shorter ones leave room for more |
 | `ZEPHCORE_BLE_PASSKEY` | 123456 | BLE pairing PIN |
 | `ZEPHCORE_GPS_POLL_INTERVAL_SEC` | 300 | Companion GPS interval between fixes (10 to 86400); the runtime setting is `set gps duty` |
 | `ZEPHCORE_GPS_FIRST_FIX_TIMEOUT_SEC` | 300 | Window for a fix after a full GPS power-off: boot, `gps on`, and every wake when the GPS interval is above `gps standby` |

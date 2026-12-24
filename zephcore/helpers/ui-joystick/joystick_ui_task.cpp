@@ -531,6 +531,21 @@ JoystickUITask::JoystickUITask()
 	memset(_discover_signals, 0, sizeof(_discover_signals));
 }
 
+/* Construct in place. The tag keeps it apart from the standard placement new,
+ * which Zephyr's minimal C++ library does not have. */
+struct ScreenMemory {};
+inline void *operator new(size_t, void *mem, ScreenMemory) noexcept { return mem; }
+
+/* A screen in static memory of its own, so that the linker counts it; one call
+ * per type. */
+template <typename T, typename... Args>
+static T *make_screen(Args... args)
+{
+	alignas(T) static uint8_t mem[sizeof(T)];
+
+	return new (mem, ScreenMemory()) T(args...);
+}
+
 /* ===== begin() ===== */
 void JoystickUITask::begin(BaseChatMesh *mesh, mesh::ZephyrRTCClock *rtc, NodePrefs *prefs)
 {
@@ -579,34 +594,33 @@ void JoystickUITask::begin(BaseChatMesh *mesh, mesh::ZephyrRTCClock *rtc, NodePr
 	k_msgq_init(&_key_queue, _key_buf, sizeof(char), JOYSTICK_KEY_QUEUE_DEPTH);
 	joystick_queue_initialized = true;
 
-	/* Allocate screens */
-	_splash = new SplashScreen(this);
-	_home = new HomeScreen(this, rtc);
-	_contacts = new ContactsScreen(this, rtc);
-	_unread = new UnreadScreen(this, rtc);
-	_advert = new AdvertScreen(this, rtc);
-	_gps = new GPSSettingsScreen(this, rtc);
-	_system = new SystemScreen(this, rtc);
-	_system_time = new SystemTimeScreen(this, rtc);
-	_telemetry = new TelemetryScreen(this, rtc);
-	_tools = new ToolsScreen(this, rtc);
-	_radio_stats = new RadioStatsScreen(this);
-	_repeaters = new RepeatersScreen(this, rtc);
-	_channels = new ChannelsScreen(this, rtc);
-	_t9_input = new T9InputScreen(this);
-	_rename_node = new RenameNodeScreen(this);
-	_ble_code = new BLECodeScreen(this);
-	_stats = new StatsScreen(this);
+	_splash = make_screen<SplashScreen>(this);
+	_home = make_screen<HomeScreen>(this, rtc);
+	_contacts = make_screen<ContactsScreen>(this, rtc);
+	_unread = make_screen<UnreadScreen>(this, rtc);
+	_advert = make_screen<AdvertScreen>(this, rtc);
+	_gps = make_screen<GPSSettingsScreen>(this, rtc);
+	_system = make_screen<SystemScreen>(this, rtc);
+	_system_time = make_screen<SystemTimeScreen>(this, rtc);
+	_telemetry = make_screen<TelemetryScreen>(this, rtc);
+	_tools = make_screen<ToolsScreen>(this, rtc);
+	_radio_stats = make_screen<RadioStatsScreen>(this);
+	_repeaters = make_screen<RepeatersScreen>(this, rtc);
+	_channels = make_screen<ChannelsScreen>(this, rtc);
+	_t9_input = make_screen<T9InputScreen>(this);
+	_rename_node = make_screen<RenameNodeScreen>(this);
+	_ble_code = make_screen<BLECodeScreen>(this);
+	_stats = make_screen<StatsScreen>(this);
 #ifdef CONFIG_ZEPHCORE_COMPANION_WIFI
-	_wifi = new WifiScreen(this);
+	_wifi = make_screen<WifiScreen>(this);
 #endif
-	_stopwatch = new StopwatchScreen(this);
-	_countdown = new CountdownScreen(this);
-	_snake = new SnakeScreen(this);
+	_stopwatch = make_screen<StopwatchScreen>(this);
+	_countdown = make_screen<CountdownScreen>(this);
+	_snake = make_screen<SnakeScreen>(this);
 #ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
-	_doom = new DoomScreen(this);
+	_doom = make_screen<DoomScreen>(this);
 #endif
-	_repeater_admin = new RepeaterAdminScreen(this, rtc);
+	_repeater_admin = make_screen<RepeaterAdminScreen>(this, rtc);
 
 	setCurrScreen(_splash);
 	_initialized = true;

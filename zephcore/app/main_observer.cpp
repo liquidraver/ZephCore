@@ -433,7 +433,7 @@ int main(void)
 	/* Apply the persisted LED master switch. The observer has no CLI of its own
 	 * to change it, but a unit reflashed from a repeater build keeps the setting
 	 * — and it still drives lora-tx-led on TX-capable boards. */
-	apply_boot_prefs(prefs, false);
+	apply_boot_prefs(prefs, BOOT_GPS_UNUSED);
 	gps_park();  /* unused here; see ZephyrGPSManager.h */
 
 	/* Initialize USB serial for CLI */

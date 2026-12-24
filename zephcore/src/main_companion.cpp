@@ -34,6 +34,7 @@ LOG_MODULE_REGISTER(zephcore_main, CONFIG_ZEPHCORE_MAIN_LOG_LEVEL);
 #if IS_ENABLED(CONFIG_ZEPHCORE_UI_DISPLAY)
 #include "display.h"
 #endif
+#include "boot_prefs.h"
 #include "led_gate.h"
 #include "buzzer_gate.h"
 #if IS_ENABLED(CONFIG_ZEPHCORE_UI_BUZZER)
@@ -1137,65 +1138,11 @@ int main(void)
 	ui_play_startup_chime();
 #endif
 
-	/* Straight to the LED gate: it also governs the TX LED and exists in every
-	 * build, UI or not. */
-	bool leds_off = companion_mesh.prefs.leds_disabled != 0;
-	zephcore_leds_set_disabled(leds_off);
-	zephcore_leds_set_radio_mode(companion_mesh.prefs.leds_radio_mode);
-	zephcore_leds_set_hb_mode(companion_mesh.prefs.leds_hb_mode);
-	zephcore_led_set_brightness_pct(companion_mesh.prefs.led_brightness);
-	ui_set_heartbeat_led(!leds_off);
-	LOG_INF("LEDs: %s (from prefs)", leds_off ? "disabled" : "enabled");
+	apply_boot_prefs(&companion_mesh.prefs, BOOT_GPS_POSITION);
+	ui_set_heartbeat_led(companion_mesh.prefs.leds_disabled == 0);
 
-	/* The GPS is powered at boot: match its power to prefs, then start the
-	 * state machine if enabled. */
-	if (gps_is_available()) {
-#ifdef CONFIG_ZEPHCORE_GPS_GUARD
-		/* No reference on a companion: its lat/lon follows the GPS. */
-		gps_guard_set_enabled(companion_mesh.prefs.gps_guard != 0);
-		if (companion_mesh.prefs.gps_fence >= 0) {
-			gps_guard_set_fence((uint32_t)companion_mesh.prefs.gps_fence);
-		}
-#endif
-		if (companion_mesh.prefs.gps_first_fix >= 0) {
-			gps_set_first_fix_timeout_sec((uint32_t)companion_mesh.prefs.gps_first_fix);
-		}
-		gps_set_poll_interval_sec(companion_mesh.prefs.gps_interval);
-		gps_set_standby_max_sec(companion_mesh.prefs.gps_standby_max);
-		gps_ensure_power_state(companion_mesh.prefs.gps_enabled);
-
-		if (companion_mesh.prefs.gps_enabled) {
-			LOG_INF("GPS: Restoring enabled state from prefs");
-			gps_enable(true);
-		}
-	}
-
-	/* Apply RX boost and duty cycle from prefs */
-	lora_radio.setRxBoost(companion_mesh.prefs.rx_boost != 0);
-	lora_radio.setFemRxEnable(companion_mesh.prefs.fem_rxgain != 0);
-	lora_radio.enableRxDutyCycle(companion_mesh.prefs.rx_duty_cycle != 0);
-	lora_radio.setCadParams(companion_mesh.prefs.cad_auto != 0,
-				companion_mesh.prefs.cad_offset,
-				companion_mesh.prefs.probe_interval,
-				companion_mesh.prefs.cad_busycap,
-				companion_mesh.prefs.cad_base);
-	/* Persist the (offset, base) in force if setCadParams() re-anchored it
-	 * across a base-table change, so the next upgrade has an anchor too. */
-	if (companion_mesh.prefs.cad_base != lora_radio.cadBasePeak() ||
-	    companion_mesh.prefs.cad_offset != lora_radio.getCadOffset()) {
-		companion_mesh.prefs.cad_offset = lora_radio.getCadOffset();
-		companion_mesh.prefs.cad_base = lora_radio.cadBasePeak();
+	if (lora_radio.applyBootPrefs()) {
 		data_store.savePrefs(companion_mesh.prefs);
-	}
-
-	/* LR2021 side detectors (multi-SF RX). A set rejected for the current
-	 * SF/BW leaves them off; other radios report them unsupported. */
-	{
-		uint8_t n = 0;
-		while (n < EXTRA_SF_MAX && companion_mesh.prefs.extra_sf[n] != 0) n++;
-		if (n > 0 && !lora_radio.configSideDetectors(companion_mesh.prefs.extra_sf, n)) {
-			LOG_WRN("extra.sf %u SFs rejected for current SF/BW — side detectors off", n);
-		}
 	}
 	ui_push_radio_state(lora_radio);  /* side detectors changed the runtime state */
 

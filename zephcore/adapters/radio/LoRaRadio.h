@@ -103,6 +103,11 @@ public:
 	/* Multi-SF receive via side detectors (LR2021 only). num = 0 disables.
 	 * False when unsupported or the set violates a chip constraint. */
 	bool configSideDetectors(const uint8_t *sfs, uint8_t num);
+
+	/* At boot, after begin(): RX gain, FEM, duty cycle, CAD and side detectors
+	 * from the prefs of setPrefs(). True when that changed the prefs (the CAD
+	 * offset was re-anchored): save them. */
+	bool applyBootPrefs();
 	int formatFreqErrorStatus(char *buf, int cap) override {
 		return _ops.format_freq_error ? _ops.format_freq_error(_dev, buf, cap) : 0;
 	}
@@ -405,6 +410,7 @@ private:
 
 	/* TX completion thread */
 	static void txWaitThreadFn(void *p1, void *p2, void *p3);
+	void finishTx(bool done);
 	uint32_t txWaitBudgetMs() const;
 	struct k_thread _tx_wait_thread;
 	struct k_sem _tx_start_sem;

@@ -27,7 +27,6 @@ void CompanionMesh::buildVContact(ContactInfo &c) const
 	 * record they live in prefs. Echoing 0 cleared the favourite on every sync. */
 	c.flags = prefs.v_contact_flags;
 	c.out_path_len = 0;  /* zero-hop direct — renders as "0 hops" in the app */
-	c.shared_secret_valid = false;
 	memset(c.out_path, 0, sizeof(c.out_path));
 	c.name[0] = 'v';
 	StrHelper::strzcpy(&c.name[1], prefs.node_name, sizeof(c.name) - 1);
@@ -112,7 +111,7 @@ void CompanionMesh::vcontactQueueText(const char *text)
 	} else {
 		LOG_INF("msgwait: suppressed (hold=%d hidden=%d), %d queued",
 			(int)_vcontact_hold_msgwait, (int)_vcontact_app_hidden,
-			_offline_queue_count);
+			_offline_queue.count());
 	}
 }
 

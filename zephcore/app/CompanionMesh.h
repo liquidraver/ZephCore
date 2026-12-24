@@ -11,6 +11,7 @@
 #include <helpers/TransportKeyStore.h>
 #include <ZephyrDataStore.h>
 #include <NodePrefs.h>
+#include <helpers/OfflineQueue.h>
 #include <helpers/OffgridPolicy.h>
 #include <helpers/RouteHold.h>
 #include <zephyr/kernel.h>
@@ -100,7 +101,7 @@ public:
 	void begin();
 	void loop();
 
-	int getOfflineQueueCount() const { return _offline_queue_count; }
+	int getOfflineQueueCount() const { return _offline_queue.count(); }
 
 	/* The one self-advert path (app command and UI buttons alike), so every
 	 * advert honours the location policy, path-hash mode and default scope.
@@ -314,15 +315,8 @@ private:
 	uint32_t _contact_iter_lastmod;
 	uint32_t _contact_iter_since;  /* only contacts with lastmod > this */
 
-	/* Offline message queue */
-	struct QueuedFrame {
-		uint8_t len;
-		uint8_t buf[172];
-	};
-	QueuedFrame _offline_queue[OFFLINE_QUEUE_SIZE];
-	int _offline_queue_head;
-	int _offline_queue_tail;
-	int _offline_queue_count;
+	/* Messages waiting for the app */
+	OfflineQueue<OFFLINE_QUEUE_SIZE, 172> _offline_queue;
 	bool _sync_pending;  /* the last peeked message is not yet ACKed by the app */
 
 	struct AckEntry {

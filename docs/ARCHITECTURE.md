@@ -331,6 +331,7 @@ Companions spread their originated floods with `getInitialFloodJitter()`, a fixe
 ### 4.8 Encryption
 
 - **Peer-to-peer**: ECDH shared secret (Curve25519) → AES-128-ECB encrypt → 2-byte HMAC-SHA256 MAC. A PATH, REQ, RESPONSE or TXT_MSG addressed to this node that no peer with its source hash accepts counts against that hash; after 4 in a 5-minute window, datagrams with that source hash are not decrypted until the window ends (they are forwarded as if not ours). Every role (`MacFailThrottle`, `Mesh::onRecvPacket`); a forwarder's two sides spend one budget (`Mesh::macFails()`, side a's)
+- **Shared secrets on a companion**: not stored per contact, as upstream does; the last 8 used are cached (`helpers/SharedSecretCache.h`), any other is calculated again (30 ms on nRF52840, 13 ms on ESP32-S3). Servers keep one per ACL client
 - **Group channels**: a 16- or 32-byte channel key, used for AES and the MAC like a shared secret. For a `#name` channel the key is the first 16 bytes of the SHA-256 of the name (with the `#`)
 - **Advertisements**: Ed25519 signature over (pubkey + timestamp + app_data). `Identity::verify` refuses public keys of small order (order 1, 2, 4 or 8, the all-zero key among them): Monocypher's cofactored check would otherwise accept an all-zero signature under them for any message. Such keys also give an all-zero ECDH secret, so they are refused as peers: an ANON_REQ from one is dropped like a bad MAC, and the companion's add/update-contact and anon-request commands, `setperm` and the KISS key exchange reject them (`Identity::isSmallOrder`)
 - **ACKs**: SHA-256 over the text's timestamp, flags and characters, then the sender's public key, truncated to 4 bytes
@@ -708,7 +709,7 @@ mesh::Mesh
 ### 6.2 CompanionMesh
 
 Handles the binary BLE protocol with ~50 command opcodes. Key features:
-- **Offline queue**: circular buffer with peek/confirm pattern (survives BLE drops); when it is full the oldest channel message goes first, and dropping the sent, unconfirmed head ends its confirm; `CONFIG_ZEPHCORE_OFFLINE_QUEUE_SIZE`, default 256 frames (lowered on RAM-bound boards)
+- **Offline queue** (`helpers/OfflineQueue.h`): byte ring of length-prefixed frames with peek/confirm pattern (survives BLE drops); when it is full the oldest channel message goes first, and dropping the sent, unconfirmed head ends its confirm; `CONFIG_ZEPHCORE_OFFLINE_QUEUE_SIZE`, default 256 full-length frames, more when they are shorter (lowered on RAM-bound boards)
 - **ACK tracking**: 16-slot table (`CONFIG_ZEPHCORE_ACK_TABLE_SIZE`), computes expected ACK = SHA256(secret + hash)[0:4]; a late ACK is still pushed to the app
 - **Routes that delivered** (`helpers/RouteHold.h`, RAM only, 8 contacts): a route over which a direct text was ACKed is kept when a path return brings another; the path return's ACK or response is still taken. The hold ends after two direct texts in a row get no ACK within the time given to the app, when the app resets the path, or when the contact repeats a text we ACKed
 - **Flood wait**: the `est_timeout` given to the app for a flooded text, request or login is `500 + 24 x airtime` ms (upstream 16), so the app does not send its next flood before the first can be answered; direct waits are upstream's

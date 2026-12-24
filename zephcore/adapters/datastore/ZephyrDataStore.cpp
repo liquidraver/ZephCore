@@ -467,7 +467,6 @@ static void record_to_contact(const uint8_t rec[CONTACT_DATA_SZ], ContactInfo &c
 	memcpy(&c.gps_lat, p, 4);                p += 4;
 	memcpy(&c.gps_lon, p, 4);                p += 4;
 	c.id = mesh::Identity(pub_key);
-	c.shared_secret_valid = false;
 }
 
 void ZephyrDataStore::loadContacts(DataStoreHost *host)

@@ -207,7 +207,7 @@ void BaseChatMesh::onAdvertRecv(mesh::Packet* packet, const mesh::Identity& id, 
     
     populateContactFromAdvert(*from, id, parser, timestamp);
     from->sync_since = 0;
-    from->shared_secret_valid = false;
+    // ZEPHCORE: no shared_secret_valid (ContactInfo::getSharedSecret)
   }
 
   // update
@@ -906,8 +906,8 @@ void BaseChatMesh::resetPathTo(ContactInfo& recipient) {
 static ContactInfo* table;  // pass via global :-(
 
 static int cmp_adv_timestamp(const void *a, const void *b) {
-  int a_idx = *((int *)a);
-  int b_idx = *((int *)b);
+  int a_idx = *((const uint16_t *)a);  // ZEPHCORE: upstream int
+  int b_idx = *((const uint16_t *)b);
   if (table[b_idx].last_advert_timestamp > table[a_idx].last_advert_timestamp) return 1;
   if (table[b_idx].last_advert_timestamp < table[a_idx].last_advert_timestamp) return -1;
   return 0;
@@ -952,8 +952,7 @@ ContactInfo* BaseChatMesh::lookupContactByPubKey(const uint8_t* pub_key, int pre
 bool BaseChatMesh::addContact(const ContactInfo& contact) {
   ContactInfo* dest = allocateContactSlot(contact.type == ADV_TYPE_NONE);
   if (dest) {
-    *dest = contact;
-    dest->shared_secret_valid = false; // mark shared_secret as needing calculation
+    *dest = contact;  // ZEPHCORE: no shared_secret_valid
     return true;  // success
   }
   return false;

@@ -545,42 +545,6 @@ static void refresh_ui_radio_state(void)
 }
 #endif
 
-#ifdef ZEPHCORE_LORA
-/* RX gain, duty cycle, CAD and side detectors from one radio's prefs. */
-static void apply_radio_prefs(mesh::LoRaRadio &radio, NodePrefs *prefs, CommonCLICallbacks *callbacks)
-{
-	/* Apply RX boost and duty cycle from prefs */
-	radio.setRxBoost(prefs->rx_boost != 0);
-	radio.setFemRxEnable(prefs->fem_rxgain != 0);
-	radio.enableRxDutyCycle(prefs->rx_duty_cycle != 0);
-	radio.setCadParams(prefs->cad_auto != 0, prefs->cad_offset,
-				prefs->probe_interval, prefs->cad_busycap,
-				prefs->cad_base);
-	/* Write back the (offset, base) actually in force.  setCadParams() may
-	 * have re-anchored the offset across a base-table change, and the pair
-	 * has to be persisted for the NEXT upgrade to have an anchor of its own.
-	 * Guarded so a node whose base has not moved never writes flash at boot. */
-	if (prefs->cad_base != radio.cadBasePeak() ||
-	    prefs->cad_offset != radio.getCadOffset()) {
-		prefs->cad_offset = radio.getCadOffset();
-		prefs->cad_base = radio.cadBasePeak();
-		callbacks->savePrefs();
-	}
-
-	/* LR2021 side detectors (multi-SF RX) from prefs.  extra_sf is a
-	 * zero-terminated list; a rejected set (SF/BW changed since it was
-	 * saved) just leaves the feature off, and non-LR2021 radios report it
-	 * unsupported. */
-	{
-		uint8_t n = 0;
-		while (n < EXTRA_SF_MAX && prefs->extra_sf[n] != 0) n++;
-		if (n > 0 && !radio.configSideDetectors(prefs->extra_sf, n)) {
-			LOG_WRN("extra.sf %u SFs rejected for current SF/BW — side detectors off", n);
-		}
-	}
-}
-#endif
-
 /* Server event loop */
 static void server_event_loop(void)
 {
@@ -887,7 +851,7 @@ int server_main(const ServerRole &role)
 
 	/* LED gate and GPS duty from prefs.  After loadPrefs() and ui_init(),
 	 * before begin() -- see boot_prefs.h. */
-	apply_boot_prefs(role.prefs, true);
+	apply_boot_prefs(role.prefs, BOOT_GPS_TIME_SYNC);
 #if IS_ENABLED(CONFIG_ZEPHCORE_RADIACODE)
 	if (radiacode_init(radiacode_event_callback) == 0) {
 		radiacode_set_duty(role.prefs->rad_duty);
@@ -920,7 +884,9 @@ int server_main(const ServerRole &role)
 	/* ESP32 light sleep: `powersaving off` holds a sleep lock. No-op elsewhere. */
 	zc_pm_set_powersaving(prefs->powersaving_enabled != 0);
 
-	apply_radio_prefs(lora_radio, prefs, role.callbacks);
+	if (lora_radio.applyBootPrefs()) {
+		role.callbacks->savePrefs();
+	}
 #if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
 	/* Side b's name: side a's with "-B" until one is set. */
 	if (!prefs_b_loaded) {
@@ -928,7 +894,9 @@ int server_main(const ServerRole &role)
 			 prefs->node_name);
 		role.callbacks_b->savePrefs();
 	}
-	apply_radio_prefs(lora_radio_b, role.prefs_b, role.callbacks_b);
+	if (lora_radio_b.applyBootPrefs()) {
+		role.callbacks_b->savePrefs();
+	}
 #endif
 
 	/* Physical mounting orientation, from prefs.  Both are immediate and

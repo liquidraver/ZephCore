@@ -444,7 +444,8 @@ config ZEPHCORE_OFFLINE_QUEUE_SIZE
 	int "Offline message queue size"
 	default 256
 	help
-	  Size of the offline message queue for incoming messages.
+	  Messages a companion keeps while no app is connected, at full length
+	  (173 bytes of RAM each); shorter ones leave room for more.
 	  Arduino MeshCore uses 256 for both T1000-E and Wio Tracker.
 
 config ZEPHCORE_ACK_TABLE_SIZE

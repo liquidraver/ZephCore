@@ -108,6 +108,51 @@ uint32_t LoRaRadio::txWaitBudgetMs() const
 	return MAX(TX_TIMEOUT_MS, 2U * air + 1000U);
 }
 
+bool LoRaRadio::applyBootPrefs()
+{
+	setRxBoost(_prefs->rx_boost != 0);
+	setFemRxEnable(_prefs->fem_rxgain != 0);
+	enableRxDutyCycle(_prefs->rx_duty_cycle != 0);
+	setCadParams(_prefs->cad_auto != 0, _prefs->cad_offset,
+		     _prefs->probe_interval, _prefs->cad_busycap,
+		     _prefs->cad_base);
+
+	/* LR2021 side detectors (multi-SF RX); extra_sf is zero-terminated. A set
+	 * the current SF/BW does not allow leaves them off; other radios report
+	 * them unsupported. */
+	uint8_t n = 0;
+	while (n < EXTRA_SF_MAX && _prefs->extra_sf[n] != 0) n++;
+	if (n > 0 && !configSideDetectors(_prefs->extra_sf, n)) {
+		LOG_WRN("extra.sf %u SFs rejected for current SF/BW — side detectors off", n);
+	}
+
+	/* setCadParams() may have re-anchored the offset across a change of the
+	 * base table; the pair in force is the anchor of the next upgrade. */
+	if (_prefs->cad_base == cadBasePeak() && _prefs->cad_offset == getCadOffset()) {
+		return false;
+	}
+	_prefs->cad_offset = getCadOffset();
+	_prefs->cad_base = cadBasePeak();
+	return true;
+}
+
+/* Every way a transmit ends. done: the packet went out. */
+void LoRaRadio::finishTx(bool done)
+{
+	/* Latched before the RX re-arm (a full SPI reconfigure) so no dispatcher
+	 * pass sees a finished TX as pending; the _tx_active CAS in startSendRaw()
+	 * makes publishing this early safe. */
+	if (done) {
+		atomic_set(&_tx_complete, 1);
+	}
+	_board->onAfterTransmit();
+	startReceive();
+	atomic_set(&_tx_active, 0);
+	if (_tx_done_cb) {
+		_tx_done_cb(_tx_done_cb_user_data);
+	}
+}
+
 void LoRaRadio::txWaitThreadFn(void *p1, void *p2, void *p3)
 {
 	LoRaRadio *self = static_cast<LoRaRadio *>(p1);
@@ -137,86 +182,35 @@ void LoRaRadio::txWaitThreadFn(void *p1, void *p2, void *p3)
 						 K_POLL_MODE_NOTIFY_ONLY,
 						 &self->_tx_signal),
 		};
-
-		unsigned int signaled;
-		int result;
-		k_poll_signal_check(&self->_tx_signal, &signaled, &result);
-		if (signaled) {
-			/* A negative result is the driver reporting a lost transmit
-			 * (e.g. the SX126x chip Tx timeout), not a completed one. */
-			if (result < 0) {
-				LOG_ERR("TX wait: driver reported failure (%d)",
-					result);
-			} else {
-				LOG_DBG("TX wait: signal already raised (result=%d)", result);
-			}
-			k_poll_signal_reset(&self->_tx_signal);
-			/* Latch before the RX re-arm (a full SPI reconfigure) so no
-			 * dispatcher pass sees a finished TX as pending; the _tx_active
-			 * CAS in startSendRaw() makes publishing this early safe. */
-			if (result >= 0) {
-				atomic_set(&self->_tx_complete, 1);
-			}
-			self->_board->onAfterTransmit();
-			self->startReceive();
-			atomic_set(&self->_tx_active, 0);
-			if (self->_tx_done_cb) {
-				self->_tx_done_cb(self->_tx_done_cb_user_data);
-			}
-			continue;
-		}
-
 		uint32_t budget_ms = self->txWaitBudgetMs();
 
+		/* Returns at once when the driver has already signalled. */
 		int ret = k_poll(events, 1, K_MSEC(budget_ms));
+
 		if (ret == -EAGAIN) {
 			LOG_ERR("TX wait: TIMEOUT after %u ms (len=%u)",
 				budget_ms, (unsigned)self->_tx_len);
-			self->_board->onAfterTransmit();
-			self->startReceive();
-			atomic_set(&self->_tx_active, 0);
-			if (self->_tx_done_cb) {
-				self->_tx_done_cb(self->_tx_done_cb_user_data);
-			}
+			self->finishTx(false);
 			continue;
 		}
 
-		if (ret == 0 && events[0].state == K_POLL_STATE_SIGNALED) {
-			/* Same verdict rule as the already-raised path above. */
-			int sig_result = 0;
-			unsigned int sig_state = 0;
+		unsigned int signaled = 0;
+		int result = 0;
 
-			k_poll_signal_check(&self->_tx_signal, &sig_state,
-					    &sig_result);
-			k_poll_signal_reset(&self->_tx_signal);
-			/* Latched before the RX re-arm, as above. */
-			if (sig_result >= 0) {
-				atomic_set(&self->_tx_complete, 1);
-			}
-			self->_board->onAfterTransmit();
-			self->startReceive();
-			atomic_set(&self->_tx_active, 0);
-			if (sig_result < 0) {
-				LOG_ERR("TX failed: driver reported %d",
-					sig_result);
-			} else {
-				LOG_INF("TX complete, RX restarted");
-			}
+		k_poll_signal_check(&self->_tx_signal, &signaled, &result);
+		k_poll_signal_reset(&self->_tx_signal);
 
-			if (self->_tx_done_cb) {
-				self->_tx_done_cb(self->_tx_done_cb_user_data);
-			}
-		} else {
+		if (ret != 0 || !signaled) {
 			LOG_ERR("TX wait: k_poll returned %d, state=%d — recovering",
 				ret, events[0].state);
-			k_poll_signal_reset(&self->_tx_signal);
-			self->_board->onAfterTransmit();
-			self->startReceive();
-			atomic_set(&self->_tx_active, 0);
-
-			if (self->_tx_done_cb) {
-				self->_tx_done_cb(self->_tx_done_cb_user_data);
-			}
+			self->finishTx(false);
+		} else if (result < 0) {
+			/* The driver lost the transmit (e.g. the SX126x chip Tx timeout). */
+			LOG_ERR("TX failed: driver reported %d", result);
+			self->finishTx(false);
+		} else {
+			self->finishTx(true);
+			LOG_INF("TX complete, RX restarted");
 		}
 	}
 }

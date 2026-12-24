@@ -276,7 +276,7 @@ int main(void)
 	}
 
 	initNodePrefs(&prefs);
-	apply_boot_prefs(&prefs, false);
+	apply_boot_prefs(&prefs, BOOT_GPS_UNUSED);
 	gps_park();
 	env_sensors_init();
 

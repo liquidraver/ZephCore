@@ -119,6 +119,7 @@ add_executable(zephcore_unit
   unit/offline_queue_tests.cpp
   unit/pending_ack_tests.cpp
   unit/neighbour_tests.cpp
+  unit/shared_secret_tests.cpp
   unit/joystick_message_tests.cpp
   unit/route_hold_tests.cpp
   unit/chat_contacts_tests.cpp
