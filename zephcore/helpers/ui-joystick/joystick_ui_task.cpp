@@ -116,9 +116,7 @@ void JoystickUITask::doPendingSend(int slot_idx)
 	 * flood. The clear persists so future DMs to this contact also re-discover. */
 	if (s.attempt == MAX_SEND_ATTEMPTS - 1) {
 		recipient->out_path_len = OUT_PATH_UNKNOWN;
-		if (CompanionMesh *cm = static_cast<CompanionMesh *>(_mesh)) {
-			cm->markContactsDirtyPublic();
-		}
+		contactsChanged();
 	}
 
 	uint32_t expected_ack = 0, est_timeout = 0;
@@ -1333,13 +1331,14 @@ bool JoystickUITask::sendComposedMessage(const char *text)
 	}
 
 	if (_compose_channel_idx == -2) {
-		/* Join public #channel: PSK = SHA256(name)[0..15] */
+		/* Join public #channel: PSK = SHA256(name)[0..15], '#' included */
+		char name[sizeof(ChannelDetails::name)];
+		snprintf(name, sizeof(name), "%s%s", text[0] == '#' ? "" : "#", text);
 		uint8_t psk[16];
-		mesh::Utils::sha256(psk, sizeof(psk), (const uint8_t *)text, (int)strlen(text));
-		if (_mesh->addChannel(text, psk, sizeof(psk))) {
-			return true;
-		}
-		return false;
+		mesh::Utils::sha256(psk, sizeof(psk), (const uint8_t *)name, (int)strlen(name));
+		if (!_mesh->addChannel(name, psk, sizeof(psk))) return false;
+		static_cast<CompanionMesh *>(_mesh)->markChannelsDirtyPublic();
+		return true;
 	}
 
 	if (_compose_channel_idx >= 0) {
@@ -1490,7 +1489,14 @@ bool JoystickUITask::addRepeaterContact(const uint8_t *pubkey)
 	c.lastmod = (uint32_t)_rtc->getCurrentTime();
 	snprintf(c.name, sizeof(c.name), "!%02X%02X%02X%02X",
 			 pubkey[0], pubkey[1], pubkey[2], pubkey[3]);
-	return _mesh->addContact(c);
+	if (!_mesh->addContact(c)) return false;
+	contactsChanged();
+	return true;
+}
+
+void JoystickUITask::contactsChanged()
+{
+	static_cast<CompanionMesh *>(_mesh)->markContactsDirtyPublic();
 }
 
 void JoystickUITask::registerAdminReqTag(uint32_t tag)

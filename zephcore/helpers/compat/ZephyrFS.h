@@ -13,15 +13,25 @@
 class File : public Stream {
 	struct fs_file_t _file;
 	bool _open;
+	bool _write_ok;
+	char _replaces[64];  /* the path close() puts the written file at; "" = reading */
 
 public:
-	File() : _open(false) { fs_file_t_init(&_file); }
-	File(File &&other) : _file(other._file), _open(other._open) { other._open = false; }
+	File() : _open(false), _write_ok(false), _replaces{} { fs_file_t_init(&_file); }
+	File(File &&other) : _file(other._file), _open(other._open), _write_ok(other._write_ok)
+	{
+		memcpy(_replaces, other._replaces, sizeof(_replaces));
+		other._open = false;
+	}
 	File(const File &) = delete;
 	File &operator=(const File &) = delete;
 	~File() { close(); }
 
-	bool openPath(const char *path, fs_mode_t flags);
+	bool openRead(const char *path);
+	/* Write a new version of path: it takes the old one's place in close(), and
+	 * only if every write succeeded, so a power cut or a full volume leaves the
+	 * old file. */
+	bool openReplace(const char *path);
 
 	explicit operator bool() const { return _open; }
 
@@ -45,7 +55,7 @@ public:
 	explicit ZephyrFS(const char *root) : _root(root) {}
 
 	bool exists(const char *path);
-	/* "r" (default): read. "w": truncate or create, then write. */
+	/* "r" (default): read. "w": write a new version (File::openReplace). */
 	File open(const char *path, const char *mode = "r", bool create = false);
 	bool remove(const char *path);
 	bool mkdir(const char *path);

@@ -107,6 +107,12 @@ public:
 	 * False if the packet pool was full. */
 	bool sendSelfAdvert(bool flood) override;
 
+	/* Set and save the node name; Bluetooth and the v-contact follow. */
+	void setNodeName(const char *name, size_t nlen);
+
+	/* Remove a contact and its stored advert, and save. False if unknown. */
+	bool deleteContact(const uint8_t *pub_key);
+
 	/* One companion-protocol frame from the app; true if handled. */
 	bool handleCmdFrame(const uint8_t *data, size_t len);
 
@@ -400,8 +406,9 @@ public:
 	void clearJoystickPingTag()            { _pending_joystick_ping_tag = 0; }
 	void setJoystickAdminTag(uint32_t tag) { _pending_joystick_admin_tag = tag; }
 	void clearJoystickAdminTag()           { _pending_joystick_admin_tag = 0; }
-	/* The joystick UI clears a stale out_path_len on its fallback flood. */
+	/* The joystick UI edits contacts and channels in place. */
 	void markContactsDirtyPublic() { markContactsDirty(); }
+	void markChannelsDirtyPublic() { markChannelsDirty(); }
 private:
 #endif
 

@@ -28,6 +28,8 @@ values: never copy the production algorithm into the test or loosen an expectati
 - `support/identity_utils_boundary.cpp`: the Utils entry points Identity needs for hex, RNG and key recovery
   throw if reached. Signing, verification, ECDH and storage run the real Identity and Monocypher.
 - The Dispatcher runs over a scripted `Radio`, a fake millisecond clock and the real packet pool.
+- `support/extract_functions.py` cuts named functions out of a source that does not build on the host (the offline queue
+  of `app/CompanionMesh.cpp`).
 - `support/extract_sx126x_helpers.py` pulls the Heltec helpers out of `patches/zephyr/0003-lora-sx126x-native.patch`
   so they run against fake SPI, and the LoRa Basics Modem CRC-flag check out of
   `patches/zephyr/0022-lora-lbm-rx-header-crc.patch` so it runs against a fake RAL.

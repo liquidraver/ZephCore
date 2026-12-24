@@ -1425,6 +1425,14 @@ void RepeaterMesh::applyTempRadioParams(float freq, float bw, uint8_t sf, uint8_
   revert_radio_at = futureMillis(2000 + timeout_mins * 60 * 1000); // schedule when to revert radio params
 }
 
+// ZEPHCORE: ours.
+void RepeaterMesh::flushPendingWrites() {
+  if (_store && dirty_contacts_expiry) {
+    acl.save(_store->getFS());
+    dirty_contacts_expiry = 0;
+  }
+}
+
 // ZEPHCORE: ours. Zephyr storage.
 bool RepeaterMesh::formatFileSystem() {
   if (_store) {

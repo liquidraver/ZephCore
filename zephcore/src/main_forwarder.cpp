@@ -23,6 +23,7 @@ static const ServerRole forwarder_role = {
 	.prefs = forwarder_mesh.side(forwarder::SIDE_A).getNodePrefs(),
 	.begin = [](RepeaterDataStore *store) { forwarder_mesh.begin(store); },
 	.loop = [] { forwarder_mesh.loop(); },
+	.flush_pending = [] { forwarder_mesh.flushPendingWrites(); },
 	.handle_command = [](char *command, char *reply) {
 		forwarder_mesh.side(forwarder::SIDE_A).handleCommand(0, command, reply);
 	},

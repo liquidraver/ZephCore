@@ -23,6 +23,7 @@ static const ServerRole room_role = {
 	.prefs = room_mesh.getNodePrefs(),
 	.begin = [](RepeaterDataStore *store) { room_mesh.begin(store); },
 	.loop = [] { room_mesh.loop(); },
+	.flush_pending = [] { room_mesh.flushPendingWrites(); },
 	.handle_command = [](char *command, char *reply) { room_mesh.handleCommand(0, command, reply); },
 	.note_gps_time_sync = [] { room_mesh.noteGPSTimeSync(); },
 #endif

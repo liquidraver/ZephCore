@@ -707,7 +707,7 @@ mesh::Mesh
 ### 6.2 CompanionMesh
 
 Handles the binary BLE protocol with ~50 command opcodes. Key features:
-- **Offline queue**: circular buffer with peek/confirm pattern (survives BLE drops); `CONFIG_ZEPHCORE_OFFLINE_QUEUE_SIZE`, default 256 frames (lowered on RAM-bound boards)
+- **Offline queue**: circular buffer with peek/confirm pattern (survives BLE drops); when it is full the oldest channel message goes first, and dropping the sent, unconfirmed head ends its confirm; `CONFIG_ZEPHCORE_OFFLINE_QUEUE_SIZE`, default 256 frames (lowered on RAM-bound boards)
 - **ACK tracking**: 16-slot table (`CONFIG_ZEPHCORE_ACK_TABLE_SIZE`), computes expected ACK = SHA256(secret + hash)[0:4]; a late ACK is still pushed to the app
 - **Routes that delivered** (`helpers/RouteHold.h`, RAM only, 8 contacts): a route over which a direct text was ACKed is kept when a path return brings another; the path return's ACK or response is still taken. The hold ends after two direct texts in a row get no ACK within the time given to the app, when the app resets the path, or when the contact repeats a text we ACKed
 - **Flood wait**: the `est_timeout` given to the app for a flooded text, request or login is `500 + 24 x airtime` ms (upstream 16), so the app does not send its next flood before the first can be answered; direct waits are upstream's
@@ -1085,6 +1085,7 @@ Repeaters and room servers default to `CONFIG_ZEPHCORE_REPEATER_GPS_INTERVAL_SEC
 - TX LED bracketing for LoRa transmissions (gated by the LED master switch below)
 - Bootloader version detection via flash memory scan
 - Battery reading cached 10 s for every caller (UI, telemetry, stats, alerts), under a mutex
+- **Deferred writes before a clean reboot or power-off:** `zephcore_persist_before_off()` writes a waiting lazy save first (companion: contacts, channels, prefs; servers: the ACL). Off the main thread it hands the write to the main loop and waits at most 5 s
 - `powerOff()` (CLI `poweroff`/`shutdown`, UI power-off, low-battery shutdown all end in `zephcore_power_off()`, `board/zephyr_poweroff.c`): `zephcore_loads_off()` (UI hook for heartbeat and display, GPS/sensor/buzzer rails off, every LoRa radio held in reset; also used by the servers' hibernate), sw0 SENSE armed (nRF), then the board's `zephcore,poweroff-gpios` driven inactive (a soft-power latch, or a GPIO-enabled rail the latch would keep on: RAK4631 P1.05 + WB_IO2, RAK3401 1W FEM enable + WB_IO2), System OFF
 - User I/O (`MainBoard::getGpio()/setGpio()`, the sensor's `io`): the lines of a `zephcore,user-io` node, one bit each (`bit`, `input`); outputs driven inactive at boot (`SYS_INIT`, every role), written output bits kept, inputs read live, as upstream's HT-CT62 board. No node: 0 / no-op, no code. No board in the tree has one yet
 - Upstream's pwrmgt getters: reset cause from `boot_info`, the last fatal error from `fatal_reboot.c`'s `__noinit` record (reason, pc, lr, thread; resolve pc with `addr2line` on the same build), shutdown reason from the `/lfs/shutdn` marker, battery voltage at boot
@@ -1482,8 +1483,8 @@ Codes `0x80`–`0x90` (`PUSH_CODE_*` in `app/CompanionMesh.h`). Most used:
 | `/lfs/channels2` or `/ext/channels2` | Channels | 68B × N records |
 | `/lfs/adv_blobs` or `/ext/adv_blobs` | Advert cache | Fixed-size blob records |
 | `/lfs/repeater/_main.id`, `prefs.json` | Repeater/room-server/sensor/observer identity + prefs (KISS modem: identity only) | `prefs.json` as above; legacy 311B `prefs` kept after migration; atomic-replace writes |
-| `/lfs/repeater/acl` | Client ACL | 136B × N records |
-| `/lfs/repeater/regions2` | Region map | Header + 164B × N entries |
+| `/lfs/repeater/acl` | Client ACL | 136B × N records; atomic replace |
+| `/lfs/repeater/regions2` | Region map | Header + 164B × N entries; atomic replace |
 | `/lfs/repeater/sensor` | Sensor alert rules, series, read interval | One versioned blob (`SensorRules::save()`), atomic replace; a damaged one is ignored for the defaults |
 | `storage_partition` (NVS, 0xD0000 nRF52) | BLE bonds + Zephyr settings | NVS settings backend (≥1.16.2; old `/lfs/settings` file detected by self-heal) |
 

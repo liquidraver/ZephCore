@@ -365,6 +365,7 @@ public:
   // ZEPHCORE: virtual, so the forwarder routes per-side keys to a side.
   virtual void handleCommand(uint32_t sender_timestamp, char* command, char* reply);
   void loop();
+  void flushPendingWrites();  // ZEPHCORE: the lazy ACL save, now if one is waiting
 
   // ZEPHCORE: no hasPendingWork(); the event loop never polls for it.
 

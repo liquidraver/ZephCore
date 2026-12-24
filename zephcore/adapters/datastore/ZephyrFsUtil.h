@@ -38,6 +38,12 @@ typedef bool (*zephcore_fs_writer_t)(struct fs_file_t *file, void *ctx);
 bool zephcore_fs_atomic_write(const char *path, zephcore_fs_writer_t writer, void *ctx,
 			      const char *tag);
 
+/* The two halves of zephcore_fs_atomic_write(), for a caller that writes the
+ * temp file itself. commit closes file; with write_ok false it only discards. */
+bool zephcore_fs_atomic_begin(struct fs_file_t *file, const char *path, const char *tag);
+bool zephcore_fs_atomic_commit(struct fs_file_t *file, const char *path, bool write_ok,
+			       const char *tag);
+
 /* zephcore_fs_atomic_write() of one buffer; every byte must be written. */
 bool zephcore_fs_atomic_replace(const char *path, const uint8_t *buf, size_t len,
 				const char *tag);

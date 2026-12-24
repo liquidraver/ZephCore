@@ -125,6 +125,7 @@ static const ServerRole sensor_role = {
 	.prefs = sensor_mesh.getNodePrefs(),
 	.begin = [](RepeaterDataStore *store) { sensor_mesh.begin(store); },
 	.loop = [] { sensor_mesh.loop(); },
+	.flush_pending = [] { sensor_mesh.flushPendingWrites(); },
 	.handle_command = [](char *command, char *reply) { sensor_mesh.handleCommand(NULL, 0, command, reply); },
 	.note_gps_time_sync = [] { sensor_mesh.noteGPSTimeSync(); },
 #endif

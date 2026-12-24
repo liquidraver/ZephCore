@@ -3,14 +3,26 @@
  */
 
 #include "ZephyrFS.h"
+#include <adapters/datastore/ZephyrFsUtil.h>
 #include <stdio.h>
 #include <string.h>
 
-bool File::openPath(const char *path, fs_mode_t flags)
+bool File::openRead(const char *path)
 {
 	close();
 	fs_file_t_init(&_file);
-	_open = fs_open(&_file, path, flags) == 0;
+	_open = fs_open(&_file, path, FS_O_READ) == 0;
+	return _open;
+}
+
+bool File::openReplace(const char *path)
+{
+	close();
+	_open = zephcore_fs_atomic_begin(&_file, path, "file");
+	if (_open) {
+		_write_ok = true;
+		snprintf(_replaces, sizeof(_replaces), "%s", path);
+	}
 	return _open;
 }
 
@@ -29,6 +41,9 @@ size_t File::write(const uint8_t *buf, size_t size)
 		return 0;
 	}
 	ssize_t n = fs_write(&_file, buf, size);
+	if (n < 0 || (size_t)n != size) {
+		_write_ok = false;
+	}
 	return n > 0 ? (size_t)n : 0;
 }
 
@@ -63,9 +78,15 @@ int File::available()
 
 void File::close()
 {
-	if (_open) {
+	if (!_open) {
+		return;
+	}
+	_open = false;
+	if (_replaces[0]) {
+		zephcore_fs_atomic_commit(&_file, _replaces, _write_ok, "file");
+		_replaces[0] = '\0';
+	} else {
 		fs_close(&_file);
-		_open = false;
 	}
 }
 
@@ -88,10 +109,9 @@ File ZephyrFS::open(const char *path, const char *mode, bool create)
 	fullPath(full, sizeof(full), path);
 	File file;
 	if (mode[0] == 'w') {
-		fs_unlink(full);  /* truncate: LittleFS rewrites a file in place otherwise */
-		file.openPath(full, FS_O_CREATE | FS_O_WRITE);
+		file.openReplace(full);
 	} else {
-		file.openPath(full, FS_O_READ);
+		file.openRead(full);
 	}
 	(void)create;
 	return file;

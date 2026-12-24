@@ -448,12 +448,12 @@ bool RenameNodeScreen::handleInput(char c)
 		}
 		if (_selected_key == 11) {  /* save */
 			while (_cursor > 0 && _input[_cursor - 1] == ' ') _input[--_cursor] = '\0';
-			NodePrefs *prefs = _task->getPrefs();
-			if (prefs) {
-				strncpy(prefs->node_name, _input, sizeof(prefs->node_name) - 1);
-				prefs->node_name[sizeof(prefs->node_name) - 1] = '\0';
-			}
 			resetT9State(_last_key, _letter_index, _last_press_time);
+			if (_cursor == 0) {
+				_task->showAlert("Name is empty", 1000);
+				return true;
+			}
+			static_cast<CompanionMesh *>(_task->getMesh())->setNodeName(_input, _cursor);
 			_loaded = false;
 			_task->showAlert("Node name saved", 1000);
 			_task->gotoSystemScreen();
@@ -1093,6 +1093,7 @@ bool TelemetryScreen::handleInput(char c)
 			else if (_selected == 2) { field = &prefs->telemetry_mode_env; label = "Env"; }
 			if (field) {
 				*field = (*field + 1) % kItemCount;
+				mesh_save_prefs();
 				char notice[32];
 				snprintf(notice, sizeof(notice), "%s: %s", label, kStates[*field]);
 				_task->showAlert(notice, 1000);

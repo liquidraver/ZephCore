@@ -1259,6 +1259,13 @@ void SensorMesh::loop() {
 
 /* ---- ZEPHCORE: methods upstream does not have ---- */
 
+void SensorMesh::flushPendingWrites() {
+  if (_store && dirty_contacts_expiry) {
+    acl.save(_store->getFS());
+    dirty_contacts_expiry = 0;
+  }
+}
+
 void SensorMesh::savePrefs() {
   if (_store) {
     _store->savePrefs(_prefs);

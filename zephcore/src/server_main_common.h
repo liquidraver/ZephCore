@@ -29,6 +29,7 @@ struct ServerRole {
 	NodePrefs *prefs;
 	void (*begin)(RepeaterDataStore *store);
 	void (*loop)(void);
+	void (*flush_pending)(void);       /* write out the ACL if a lazy save is waiting */
 	void (*handle_command)(char *command, char *reply);
 	void (*note_gps_time_sync)(void);
 	/* Forwarder role: the second radio's mesh and prefs (lora1); null for a

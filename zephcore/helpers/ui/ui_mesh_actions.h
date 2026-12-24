@@ -73,6 +73,8 @@ bool mesh_ota_is_gdfu_proxy(void);
 void mesh_ble_ota_open(void);
 uint32_t mesh_ble_ota_remaining_s(void);
 void mesh_save_brightness(uint8_t brightness);
+/* Save prefs the caller has already changed in place (mesh thread only). */
+void mesh_save_prefs(void);
 void mesh_save_and_restart(void);
 void mesh_set_wake_on_msg(bool enabled);
 void mesh_save_screen_off_secs(uint16_t secs);

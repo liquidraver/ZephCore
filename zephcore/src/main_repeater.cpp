@@ -25,6 +25,7 @@ static const ServerRole repeater_role = {
 	.prefs = repeater_mesh.getNodePrefs(),
 	.begin = [](RepeaterDataStore *store) { repeater_mesh.begin(store); },
 	.loop = [] { repeater_mesh.loop(); },
+	.flush_pending = [] { repeater_mesh.flushPendingWrites(); },
 	.handle_command = [](char *command, char *reply) { repeater_mesh.handleCommand(0, command, reply); },
 	.note_gps_time_sync = [] { repeater_mesh.noteGPSTimeSync(); },
 #endif

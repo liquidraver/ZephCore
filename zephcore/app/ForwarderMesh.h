@@ -78,6 +78,7 @@ public:
 	ForwarderSide& side(uint8_t s) { return s == forwarder::SIDE_A ? _a : _b; }
 	void begin(RepeaterDataStore* store);
 	void loop();
+	void flushPendingWrites();
 
 	/* A packet from side `from` may cross to the other side; counts it. */
 	bool allowsCrossing(uint8_t from, const mesh::Packet* pkt);

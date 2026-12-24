@@ -108,6 +108,29 @@ Weeks without sun can still empty the battery completely.
 Sharing a contact from the app, the node's own included, could corrupt memory on a companion when the name was long or
 the advert large. The neighbour list on the joystick screens had a smaller fault of the same kind. Both are fixed.
 
+## Settings and contacts changed on the joystick screens are kept
+
+On boards with the joystick interface (Wio Tracker L1 and L1 Pro 1W, GAT562, ThinkNode M9) several changes were lost at the next
+restart: the node name, the telemetry permissions, an edited path, a favourite, a deleted contact, a repeater added from the
+discover list and a joined #channel. They are now saved, and a new node name reaches Bluetooth at once. Three related fixes:
+
+- "Join #channel" adds the `#` if you leave it out. Before, the channel got a key nobody else uses. If you joined one
+  that way, join it again.
+- Clearing a contact's path in the path editor now makes the node look for a new one; before, it tried to reach the
+  contact directly.
+- The path editor refuses letters that are not hexadecimal.
+
+## A full message queue no longer skips a message
+
+A companion keeps messages while no app is connected. If that queue was full and another message arrived while the app was
+fetching them, one message was thrown away without ever reaching the app. That is fixed.
+
+## Client lists and regions survive a power cut
+
+Repeaters, room servers and sensors deleted the old client list or region list before writing the new one, so losing power at
+that moment lost all of it. The old list now stays until the new one is completely written. A change to the client
+list in the last five seconds before a `reboot` or power-off is also no longer forgotten.
+
 ## USB console of ESP32 boards
 
 On boards whose console is the ESP32's own USB port, anything sent while the board was starting left the console deaf:

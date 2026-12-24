@@ -9,7 +9,7 @@ Status: accepted (recorded 2026-09-25)
 - `/ext` — QSPI external flash (when present): contacts, channels, blob LRU
 - **Power-loss writes:** identity, prefs, and `channels2` use atomic replace (`.tmp` + `fs_sync` + `fs_rename`,
   one implementation: `adapters/datastore/ZephyrFsUtil.c`); contacts are block-sized chunk files, each replaced
-  atomically when its bytes changed (`adapters/datastore/ZephyrFsChunks.c`, both volumes); repeater `/lfs/repeater/` identity and prefs use the same pattern. BLE bonds are handled by the
+  atomically when its bytes changed (`adapters/datastore/ZephyrFsChunks.c`, both volumes); repeater `/lfs/repeater/` identity, prefs, ACL and region map use the same pattern. BLE bonds are handled by the
   Zephyr settings subsystem, not `ZephyrDataStore`, and the backend is **platform-dependent**:
   `zephcore_common.conf` defaults to the file backend at `/lfs/settings`, but `nrf52_common.conf` and
   `esp32_common.conf` both override it to `CONFIG_SETTINGS_NVS=y` (`SETTINGS_FILE=n`), putting bonds in a

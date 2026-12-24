@@ -23,6 +23,15 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_BINARY_DIR}/sx126x_stop.inc"
   "${LORA_RADIO_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/lora_radio_abort.inc"
   COMMAND_ERROR_IS_FATAL ANY)
+set(COMPANION_MESH "${PRODUCTION}/app/CompanionMesh.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${COMPANION_MESH}" "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py")
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${COMPANION_MESH}" "${CMAKE_CURRENT_BINARY_DIR}/offline_queue.inc"
+  isChannelMessage CompanionMesh::addToOfflineQueue CompanionMesh::peekOfflineMessage
+  CompanionMesh::confirmOfflineMessage CompanionMesh::handleCmdSyncNextMessage
+  COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
   unit/packet_tests.cpp
@@ -66,6 +75,7 @@ add_executable(zephcore_unit
   unit/gps_guard_tests.cpp
   unit/kiss_modem_tests.cpp
   unit/companion_serial_tests.cpp
+  unit/offline_queue_tests.cpp
   unit/route_hold_tests.cpp
   unit/chat_contacts_tests.cpp
   unit/client_acl_tests.cpp
@@ -77,6 +87,7 @@ add_executable(zephcore_unit
   unit/gdfu_tests.cpp
   ${PRODUCTION}/adapters/ota/gdfu_session.c
   ${PRODUCTION}/adapters/ota/gdfu_inflate.c
+  support/fs_atomic_none.cpp
   support/hash_capture.cpp
   support/identity_utils_boundary.cpp
   ${PRODUCTION}/src/Dispatcher.cpp
@@ -138,16 +149,18 @@ if(EXISTS "${LITTLEFS_DIR}/lfs.c")
   add_executable(zephcore_fs_unit
     unit/main.cpp
     unit/fs_chunks_tests.cpp
+    unit/zephyr_fs_tests.cpp
     support/lfs/host_fs.cpp
     ${PRODUCTION}/adapters/datastore/ZephyrFsChunks.c
     ${PRODUCTION}/adapters/datastore/ZephyrFsUtil.c
+    ${PRODUCTION}/helpers/compat/ZephyrFS.cpp
     ${LITTLEFS_DIR}/lfs.c
     ${LITTLEFS_DIR}/lfs_util.c
   )
   target_compile_features(zephcore_fs_unit PRIVATE cxx_std_17)
   target_compile_definitions(zephcore_fs_unit PRIVATE LFS_NO_DEBUG LFS_NO_WARN LFS_NO_ERROR)
   target_include_directories(zephcore_fs_unit PRIVATE
-    support/lfs support unit ${PRODUCTION}/adapters/datastore ${LITTLEFS_DIR})
+    support/lfs support unit ${PRODUCTION} ${PRODUCTION}/adapters/datastore ${PRODUCTION}/helpers/compat ${LITTLEFS_DIR})
   zephcore_test_options(zephcore_fs_unit)
   # Zephyr's littlefs fork uses the Zephyr toolchain's __maybe_unused.
   set_source_files_properties(${LITTLEFS_DIR}/lfs.c ${LITTLEFS_DIR}/lfs_util.c PROPERTIES

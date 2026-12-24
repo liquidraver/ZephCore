@@ -283,7 +283,7 @@ it polls external state. Repeater, room server and sensor share one loop (`serve
 | Remote admin | ANON_REQ login → ACL → REQ with CLI text → `CommonCLI` → RESPONSE |
 | Telemetry | REQ → permissions (guest: base only; inverse mask honoured) → battery, `sensors.querySensors()`, MCU temperature → CayenneLPP |
 | Advert | periodic / on demand → signed advert → flood; receivers verify, update contacts/neighbours, feed MeshTimeSync |
-| Persist | dirty contacts/channels flushed lazily; identity, prefs, channels by atomic replace |
+| Persist | dirty contacts/channels flushed lazily; identity, prefs, channels, ACL, regions by atomic replace |
 
 ---
 
@@ -331,7 +331,8 @@ it polls external state. Repeater, room server and sensor share one loop (`serve
   still fails, the companion falls back to `/lfs` and the next boot that mounts `/ext` keeps the `/ext` copy.
 - Prefs are upstream's `prefs.json` (ZephCore fields under `zc`); the legacy binary layouts are migrated once and
   kept for downgrades.
-- Atomic replace for identity, prefs and channels; contacts on `/ext` only.
+- Atomic replace for identity, prefs, channels, the ACL and the region map; contacts in chunk files, each replaced
+  atomically.
 
 ### 8.6 Observability
 - Zephyr logging per module; `debug.conf`; RTT on nRF, console on ESP32.

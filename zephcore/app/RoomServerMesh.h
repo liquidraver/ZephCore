@@ -237,6 +237,7 @@ public:
   void clearStats() override;
   void handleCommand(uint32_t sender_timestamp, char* command, char* reply);
   void loop();
+  void flushPendingWrites();  // ZEPHCORE: the lazy ACL save, now if one is waiting
 
   // ZEPHCORE: CommonCLICallbacks additions.
   uint32_t getDefaultGpsIntervalSec() const override { return CONFIG_ZEPHCORE_REPEATER_GPS_INTERVAL_SEC; }

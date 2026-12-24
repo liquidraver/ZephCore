@@ -100,7 +100,8 @@ static const struct gpio_dt_spec led1 = GPIO_DT_SPEC_GET(LED1_NODE, gpios);
 #define MESH_EVENT_INIT_ADVERT   BIT(MESH_EVENT_ROLE_BASE)      /* Deferred boot advert — send on main thread */
 #define MESH_EVENT_WAKE          BIT(MESH_EVENT_ROLE_BASE + 1)  /* Off-main state set; run loop() promptly */
 #define MESH_EVENT_RADIACODE     BIT(MESH_EVENT_ROLE_BASE + 2)  /* Radiacode BLE step or timer (ZephyrRadiacode.h) */
-#define MESH_EVENT_ALL           (MESH_EVENT_LORA_RX | MESH_EVENT_LORA_TX_DONE | MESH_EVENT_CLI_RX | MESH_EVENT_MAINTENANCE | MESH_EVENT_GPS_ACTION | MESH_EVENT_TX_DRAIN | MESH_EVENT_INIT_ADVERT | MESH_EVENT_WAKE | MESH_EVENT_RADIACODE)
+#define MESH_EVENT_PERSIST       BIT(MESH_EVENT_ROLE_BASE + 3)  /* Flush deferred writes: a reboot/power-off waits on it */
+#define MESH_EVENT_ALL           (MESH_EVENT_LORA_RX | MESH_EVENT_LORA_TX_DONE | MESH_EVENT_CLI_RX | MESH_EVENT_MAINTENANCE | MESH_EVENT_GPS_ACTION | MESH_EVENT_TX_DRAIN | MESH_EVENT_INIT_ADVERT | MESH_EVENT_WAKE | MESH_EVENT_RADIACODE | MESH_EVENT_PERSIST)
 
 /* Maintenance is deadline-driven: after every pass a one-shot is armed for the
  * mesh's soonest deadline. MAINTENANCE_BACKSTOP_MS caps the wait,
@@ -158,6 +159,33 @@ K_TIMER_DEFINE(maintenance_timer, maintenance_timer_fn, NULL);
 #ifdef ZEPHCORE_LORA
 static const ServerRole *server_role;
 static void refresh_ui_radio_state(void);
+
+/* The thread running server_event_loop(), once it is running. */
+static k_tid_t mesh_thread;
+static K_SEM_DEFINE(persist_done, 0, 1);
+
+/* Bounds a reboot/power-off requested off the main thread, as the companion's:
+ * past this the node goes down anyway rather than hang on a wedged main thread. */
+#define PERSIST_WAIT_MS 5000
+
+/* zephyr_poweroff.h: every clean reboot and power-off path calls this. */
+extern "C" void zephcore_persist_before_off(void)
+{
+	if (!server_role) {
+		return;
+	}
+	if (!mesh_thread || k_current_get() == mesh_thread) {
+		server_role->flush_pending();
+		return;
+	}
+	/* The mesh state belongs to the main thread: hand the flush over. */
+	k_sem_reset(&persist_done);
+	k_event_post(&mesh_events, MESH_EVENT_PERSIST);
+	if (k_sem_take(&persist_done, K_MSEC(PERSIST_WAIT_MS)) != 0) {
+		LOG_WRN("persist before off: main thread did not flush in %d ms",
+			PERSIST_WAIT_MS);
+	}
+}
 #endif
 
 /* Print string to USB serial */
@@ -558,6 +586,9 @@ static void apply_radio_prefs(mesh::LoRaRadio &radio, NodePrefs *prefs, CommonCL
 static void server_event_loop(void)
 {
 	LOG_INF("starting event-driven loop");
+#ifdef ZEPHCORE_LORA
+	mesh_thread = k_current_get();
+#endif
 
 	/* Print startup banner (no prompt - Arduino style) */
 	cli_print("\r\n=== ZephCore ");
@@ -575,6 +606,14 @@ static void server_event_loop(void)
 		uint32_t events = k_event_wait(&mesh_events, MESH_EVENT_ALL, false, K_FOREVER);
 		k_event_clear(&mesh_events, events);
 		loopWakeNote(events);
+
+#ifdef ZEPHCORE_LORA
+		/* A reboot/power-off on another thread is waiting for this. */
+		if (events & MESH_EVENT_PERSIST) {
+			server_role->flush_pending();
+			k_sem_give(&persist_done);
+		}
+#endif
 
 		/* GPS state transitions must run on main thread (GNSS driver
 		 * modem_chat blocks on system work queue semaphore). */

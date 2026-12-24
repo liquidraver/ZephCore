@@ -229,6 +229,12 @@ void ForwarderMesh::loop()
 	_b.loop();
 }
 
+void ForwarderMesh::flushPendingWrites()
+{
+	_a.flushPendingWrites();
+	_b.flushPendingWrites();
+}
+
 bool ForwarderMesh::allowsCrossing(uint8_t from, const mesh::Packet* pkt)
 {
 	uint8_t dir = from == SIDE_A ? ForwarderRules::DIR_A_TO_B : ForwarderRules::DIR_B_TO_A;

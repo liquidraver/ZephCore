@@ -60,13 +60,20 @@ bool zephcore_fs_read_file(const char *path, uint8_t *buf, size_t cap, size_t *o
 	return true;
 }
 
-bool zephcore_fs_atomic_write(const char *path, zephcore_fs_writer_t writer, void *ctx,
-			      const char *tag)
-{
-	char tmp_path[64];
-	int pl = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+#define TMP_PATH_MAX 64
 
-	if (pl <= 0 || pl >= (int)sizeof(tmp_path)) {
+static bool tmp_path_of(char tmp_path[TMP_PATH_MAX], const char *path)
+{
+	int pl = snprintf(tmp_path, TMP_PATH_MAX, "%s.tmp", path);
+
+	return pl > 0 && pl < TMP_PATH_MAX;
+}
+
+bool zephcore_fs_atomic_begin(struct fs_file_t *file, const char *path, const char *tag)
+{
+	char tmp_path[TMP_PATH_MAX];
+
+	if (!tmp_path_of(tmp_path, path)) {
 		LOG_ERR("%s: path too long", tag);
 		return false;
 	}
@@ -74,20 +81,24 @@ bool zephcore_fs_atomic_write(const char *path, zephcore_fs_writer_t writer, voi
 	/* A temp left by an interrupted write */
 	zephcore_fs_remove(tmp_path);
 
-	struct fs_file_t file;
-
-	fs_file_t_init(&file);
-	int rc = fs_open(&file, tmp_path, FS_O_CREATE | FS_O_WRITE);
+	fs_file_t_init(file);
+	int rc = fs_open(file, tmp_path, FS_O_CREATE | FS_O_WRITE);
 
 	if (rc < 0) {
 		LOG_ERR("%s: open %s failed: %d", tag, tmp_path, rc);
 		return false;
 	}
+	return true;
+}
 
-	bool write_ok = writer(&file, ctx);
-	int sync_rc = fs_sync(&file);
+bool zephcore_fs_atomic_commit(struct fs_file_t *file, const char *path, bool write_ok,
+			       const char *tag)
+{
+	char tmp_path[TMP_PATH_MAX];
+	int sync_rc = fs_sync(file);
 
-	fs_close(&file);
+	fs_close(file);
+	tmp_path_of(tmp_path, path);  /* fits: begin checked it */
 	if (!write_ok || sync_rc < 0) {
 		if (!write_ok) {
 			LOG_ERR("%s: write failed", tag);
@@ -99,13 +110,25 @@ bool zephcore_fs_atomic_write(const char *path, zephcore_fs_writer_t writer, voi
 		return false;
 	}
 
-	rc = fs_rename(tmp_path, path);
+	int rc = fs_rename(tmp_path, path);
+
 	if (rc < 0) {
 		LOG_ERR("%s: rename %s -> %s failed: %d", tag, tmp_path, path, rc);
 		fs_unlink(tmp_path);
 		return false;
 	}
 	return true;
+}
+
+bool zephcore_fs_atomic_write(const char *path, zephcore_fs_writer_t writer, void *ctx,
+			      const char *tag)
+{
+	struct fs_file_t file;
+
+	if (!zephcore_fs_atomic_begin(&file, path, tag)) {
+		return false;
+	}
+	return zephcore_fs_atomic_commit(&file, path, writer(&file, ctx), tag);
 }
 
 struct replace_ctx {

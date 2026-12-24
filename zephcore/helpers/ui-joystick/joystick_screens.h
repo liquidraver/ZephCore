@@ -440,6 +440,7 @@ private:
 	bool handleMsgViewKey(char key);
 	bool handleSubmenuKey(char key);
 	bool handleEditPathKey(char key);
+	void saveEditedPath();
 };
 
 /* ===== UnreadScreen ===== */

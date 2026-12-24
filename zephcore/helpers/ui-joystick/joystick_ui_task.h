@@ -162,6 +162,8 @@ public:
 	bool getDiscoverByIdx(int idx, uint8_t *pubkey_out, int8_t &snr_out, int8_t &snr_remote_out,
 		uint8_t *path_len_out = nullptr) const;
 	bool addRepeaterContact(const uint8_t *pubkey);
+	/* A contact was changed in place: save the contacts (lazy write). */
+	void contactsChanged();
 	void cancelContactPing();
 
 	/* Mesh access (for screens, safe in mesh thread) */

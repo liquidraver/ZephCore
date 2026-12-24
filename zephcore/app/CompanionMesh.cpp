@@ -456,12 +456,17 @@ void CompanionMesh::addToOfflineQueue(const uint8_t *data, size_t len)
 {
 	LOG_DBG("addToOfflineQueue: len=%u type=0x%02x count_before=%d", (unsigned)len, data[0], _offline_queue_count);
 	if (_offline_queue_count >= OFFLINE_QUEUE_SIZE) {
-		// Queue full - try to drop oldest channel message first
+		// Queue full - try to drop oldest channel message first.
+		// _sync_pending means the head: it ends when the head is dropped, or
+		// the app's next request would confirm a message it never got.
 		int pos = _offline_queue_head;
 		for (int i = 0; i < _offline_queue_count; i++) {
 			int idx = (pos + i) % OFFLINE_QUEUE_SIZE;
 			if (isChannelMessage(_offline_queue[idx].buf)) {
 				// Found a channel message, remove it
+				if (i == 0) {
+					_sync_pending = false;
+				}
 				for (int j = i; j < _offline_queue_count - 1; j++) {
 					int from = (_offline_queue_head + j + 1) % OFFLINE_QUEUE_SIZE;
 					int to = (_offline_queue_head + j) % OFFLINE_QUEUE_SIZE;
@@ -476,6 +481,7 @@ void CompanionMesh::addToOfflineQueue(const uint8_t *data, size_t len)
 		if (_offline_queue_count >= OFFLINE_QUEUE_SIZE) {
 			_offline_queue_head = (_offline_queue_head + 1) % OFFLINE_QUEUE_SIZE;
 			_offline_queue_count--;
+			_sync_pending = false;
 		}
 	}
 	QueuedFrame *f = &_offline_queue[_offline_queue_tail];
@@ -2183,20 +2189,24 @@ bool CompanionMesh::handleCmdGetContacts(const uint8_t *data, size_t len)
 	return true;
 }
 
+void CompanionMesh::setNodeName(const char *name, size_t nlen)
+{
+	if (nlen >= sizeof(prefs.node_name)) nlen = sizeof(prefs.node_name) - 1;
+	memcpy(prefs.node_name, name, nlen);
+	prefs.node_name[nlen] = '\0';
+	_store->savePrefs(prefs);
+#if IS_ENABLED(CONFIG_BT)
+	/* Push the new name to BLE so scanners see it without a reboot. */
+	zephcore_ble_update_name(prefs.node_name);
+#endif
+	/* v-contact name tracks the node name — update the app's copy. */
+	vcontactPushAdvert();
+}
+
 bool CompanionMesh::handleCmdSetAdvertName(const uint8_t *data, size_t len)
 {
 	if (len >= 2) {
-		size_t nlen = len - 1;
-		if (nlen >= sizeof(prefs.node_name)) nlen = sizeof(prefs.node_name) - 1;
-		memcpy(prefs.node_name, &data[1], nlen);
-		prefs.node_name[nlen] = '\0';
-		_store->savePrefs(prefs);
-#if IS_ENABLED(CONFIG_BT)
-		/* Push the new name to BLE so scanners see it without a reboot. */
-		zephcore_ble_update_name(prefs.node_name);
-#endif
-		/* v-contact name tracks the node name — update the app's copy. */
-		vcontactPushAdvert();
+		setNodeName((const char *)&data[1], len - 1);
 	}
 	writeOKFrame();
 	return true;
@@ -2351,13 +2361,21 @@ bool CompanionMesh::handleCmdAddUpdateContact(const uint8_t *data, size_t len)
 	return true;
 }
 
+bool CompanionMesh::deleteContact(const uint8_t *pub_key)
+{
+	ContactInfo *c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+	if (!c || !removeContact(*c)) {
+		return false;
+	}
+	_store->deleteBlobByKey(pub_key, PUB_KEY_SIZE);
+	markContactsDirty();
+	return true;
+}
+
 bool CompanionMesh::handleCmdRemoveContact(const uint8_t *data, size_t len)
 {
 	if (len >= 1 + PUB_KEY_SIZE) {
-		ContactInfo *c = lookupContactByPubKey(&data[1], PUB_KEY_SIZE);
-		if (c && removeContact(*c)) {
-			_store->deleteBlobByKey(&data[1], PUB_KEY_SIZE);
-			markContactsDirty();
+		if (deleteContact(&data[1])) {
 			writeOKFrame();
 		} else {
 			writeErrFrame(ERR_NOT_FOUND);
