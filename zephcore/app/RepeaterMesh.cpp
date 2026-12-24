@@ -1623,7 +1623,7 @@ void RepeaterMesh::handleCommand(uint32_t sender_timestamp, char* command, char*
   _cli.setReplyHeaderUsed(hdr_used);
 
 #if IS_ENABLED(CONFIG_ZEPHCORE_REPEATER_UPLINK) && IS_ENABLED(CONFIG_MQTT_LIB)
-  if (handleUplinkCommand(command, reply)) {
+  if (handleUplinkCommand(command, reply, CLI_REMOTE_REPLY_SIZE - hdr_used)) {
     return;
   }
 #endif

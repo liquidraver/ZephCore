@@ -103,6 +103,11 @@ with `set lowbatt on`.
 
 Weeks without sun can still empty the battery completely.
 
+## Sharing a contact no longer risks a crash
+
+Sharing a contact from the app, the node's own included, could corrupt memory on a companion when the name was long or
+the advert large. The neighbour list on the joystick screens had a smaller fault of the same kind. Both are fixed.
+
 ## USB console of ESP32 boards
 
 On boards whose console is the ESP32's own USB port, anything sent while the board was starting left the console deaf:

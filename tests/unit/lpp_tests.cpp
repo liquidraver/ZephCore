@@ -1,6 +1,7 @@
 // helpers/compat/CayenneLPP.h: upstream's wire format, rounded to nearest.
 #include "test.h"
 #include "CayenneLPP.h"
+#include <helpers/sensors/LPPDataHelpers.h>
 
 #include <vector>
 
@@ -57,4 +58,15 @@ TEST(lpp_radiacode_fields, "UNIT-LPP-005", "The Radiacode channel: analog 0.01, 
     l.addGenericSensor(2, 226.52f);                                   // 227 uSv
     CHECK(bytes(l) == std::vector<uint8_t>({2, 2, 0, 7, 2, 100, 0, 0, 0x03, 0x0A,
                                             2, 120, 92, 2, 100, 0, 0, 0, 227}));
+}
+
+TEST(lpp_records_fit, "UNIT-LPP-006", "Records fit when each, at its type's full size, ends within the capacity") {
+    auto fit = [](std::vector<uint8_t> b) { return LPPData::recordsFit(b.data(), uint8_t(b.size()), 14); };
+    CHECK(fit({1, LPP_VOLTAGE, 0, 10}));
+    CHECK(fit({1, LPP_VOLTAGE, 0, 10, 1, LPP_TEMPERATURE, 0, 5, 2, LPP_TEMPERATURE, 0, 5}));
+    CHECK(fit({1, LPP_GPS, 0, 0, 0, 50}));                      // a distance, 4 of the type's 9 bytes
+    CHECK(fit({1, LPP_RELATIVE_HUMIDITY, 2, 1, LPP_GPS, 0, 0, 0, 50}));   // ends at 14
+    CHECK(!fit({1, LPP_VOLTAGE, 0, 10, 1, LPP_GPS, 0, 0, 0, 50}));        // would end at 15
+    CHECK(!fit({1, LPP_DIGITAL_INPUT, 0, 1, LPP_TEMPERATURE, 0, 5, 1, LPP_TEMPERATURE, 0, 5, 1, LPP_ACCELEROMETER, 0}));
+    CHECK(fit({1, LPP_VOLTAGE, 0, 10, 1, LPP_GPS}));            // a header without data is no record
 }

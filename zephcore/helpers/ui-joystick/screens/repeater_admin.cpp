@@ -243,7 +243,8 @@ void RepeaterAdminScreen::onReqResponse(const uint8_t *pub_key_prefix,
 				}
 				char age_buf[8];
 				formatAge(secs_ago, age_buf, sizeof(age_buf));
-				dp += snprintf(dp, end - dp, "%s %s %+ddB", label, age_buf, (int)(snr / 4));
+				int w = snprintf(dp, end - dp, "%s %s %+ddB", label, age_buf, (int)(snr / 4));
+				dp += MIN(w, (int)(end - dp) - 1);  /* a cut line ends the list */
 				offset += 9;
 			}
 			*dp = '\0';

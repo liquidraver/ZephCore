@@ -100,7 +100,7 @@ protected:
 
 	bool handleCustomCommand(uint32_t sender_timestamp, char *command, char *reply) override
 	{
-		size_t cap = sender_timestamp == 0 ? CLI_REPLY_SIZE : CLI_REMOTE_REPLY_SIZE - 3;
+		size_t cap = (sender_timestamp == 0 ? CLI_REPLY_SIZE : CLI_REMOTE_REPLY_SIZE) - 3;  /* `xx|` header */
 		bool changed;
 		if (!cfg.handleCommand(command, reply, cap, &changed)) {
 			return false;
