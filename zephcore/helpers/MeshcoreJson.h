@@ -14,10 +14,39 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
+/* `in` as the inside of a JSON string; what does not fit is cut. */
+static inline const char *meshcore_json_escape(char *out, size_t out_size, const char *in)
+{
+	size_t n = 0;
+
+	for (; *in; in++) {
+		unsigned char c = (unsigned char)*in;
+		char esc[7];
+
+		if (c == '"' || c == '\\') {
+			snprintf(esc, sizeof(esc), "\\%c", c);
+		} else if (c < 0x20) {
+			snprintf(esc, sizeof(esc), "\\u%04x", c);
+		} else {
+			snprintf(esc, sizeof(esc), "%c", c);
+		}
+		size_t len = strlen(esc);
+
+		if (n + len >= out_size) {
+			break;
+		}
+		memcpy(&out[n], esc, len);
+		n += len;
+	}
+	out[n] = '\0';
+	return out;
+}
+
 struct MeshcorePacketJson {
-	const char *origin;     /* node name */
+	const char *origin;     /* node name, as typed: escaped here */
 	const char *origin_id;  /* pubkey hex */
 	uint32_t    epoch;      /* unix seconds (timestamp/time/date fields) */
 	int         raw_len;
@@ -38,7 +67,7 @@ static inline int meshcore_build_packet_json(char *out, size_t out_size,
 	time_t t = (time_t)p->epoch;
 	gmtime_r(&t, &tm_now);
 
-	char ts_buf[48], time_buf[12], date_buf[32];
+	char ts_buf[48], time_buf[12], date_buf[32], origin[64];
 	snprintf(ts_buf, sizeof(ts_buf), "%04d-%02d-%02dT%02d:%02d:%02d.000000",
 		 tm_now.tm_year + 1900, tm_now.tm_mon + 1, tm_now.tm_mday,
 		 tm_now.tm_hour, tm_now.tm_min, tm_now.tm_sec);
@@ -66,7 +95,7 @@ static inline int meshcore_build_packet_json(char *out, size_t out_size,
 		"\"score\":\"%d\","
 		"\"hash\":\"%s\""
 		"}",
-		p->origin, p->origin_id, ts_buf, time_buf, date_buf,
+		meshcore_json_escape(origin, sizeof(origin), p->origin), p->origin_id, ts_buf, time_buf, date_buf,
 		p->raw_len, p->packet_type, p->route, p->payload_len,
 		p->raw_hex, p->snr, p->rssi, p->score_x1000, p->hash_hex);
 }
@@ -104,7 +133,7 @@ static inline int meshcore_build_status_json(char *out, size_t out_size,
 	time_t t = (time_t)s->epoch;
 	gmtime_r(&t, &tm_now);
 
-	char ts_buf[48];
+	char ts_buf[48], origin[64];
 	snprintf(ts_buf, sizeof(ts_buf), "%04d-%02d-%02dT%02d:%02d:%02d.000000",
 		 tm_now.tm_year + 1900, tm_now.tm_mon + 1, tm_now.tm_mday,
 		 tm_now.tm_hour, tm_now.tm_min, tm_now.tm_sec);
@@ -133,7 +162,7 @@ static inline int meshcore_build_status_json(char *out, size_t out_size,
 			"\"packets_sent\":%u"
 		"}"
 		"}",
-		s->status, ts_buf, s->origin, s->origin_id, s->radio,
+		s->status, ts_buf, meshcore_json_escape(origin, sizeof(origin), s->origin), s->origin_id, s->radio,
 		s->model, s->firmware_version,
 		s->repeat ? "on" : "off",
 		s->battery_mv, s->uptime_secs, s->debug_flags, s->queue_len,

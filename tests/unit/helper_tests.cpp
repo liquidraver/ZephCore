@@ -235,3 +235,22 @@ TEST(mqtt_status_json, "UNIT-MQTT-001", "Status JSON carries the counters CoreSc
                               "\"repeat\":\"on\""})
         CHECK(json.find(field) != std::string::npos);
 }
+TEST(mqtt_json_name, "UNIT-MQTT-002", "A node name with a quote, a backslash or a control character keeps the JSON valid") {
+    MeshcoreStatusJson sj = {"online", 0, "a\"b\\c\n\xC3\xA9", "AB", "r", "board", "fw",
+                             3700, 60, 0, 2, -101, 11, 22, 33, 44, 55, true};
+    MeshcorePacketJson pj = {};
+    char out[1024];
+    const char *want = "\"origin\":\"a\\\"b\\\\c\\u000a\xC3\xA9\",\"origin_id\":\"AB\"";
+    CHECK(meshcore_build_status_json(out, sizeof(out), &sj) > 0);
+    CHECK(std::string(out).find(want) != std::string::npos);
+    pj.origin = sj.origin; pj.origin_id = "AB"; pj.route = "F"; pj.raw_hex = ""; pj.hash_hex = "";
+    CHECK(meshcore_build_packet_json(out, sizeof(out), &pj) > 0);
+    CHECK(std::string(out).find(want) != std::string::npos);
+    char cut[4];
+    CHECK(std::string(meshcore_json_escape(cut, sizeof(cut), "ab\"")) == "ab");   // never half an escape
+}
+TEST(utf8_cut, "UNIT-STRING-007", "A text is cut to a length, never inside a character") {
+    const char *s = "ab\xC3\xA9\xF0\x9F\x98\x80z";                              // a b e-acute emoji z
+    const size_t want[] = {0, 1, 2, 2, 4, 4, 4, 4, 8, 9, 9};
+    for (size_t max = 0; max <= 10; ++max) CHECK(StrHelper::utf8CutLen(s, max) == want[max]);
+}

@@ -32,7 +32,7 @@ SERIAL_ESP32_USB = ("serial_esp32_usb_irq_rx_enable",)
 def functions(source, names):
     found = []
     for name in names:
-        start = re.search(r"^(?:static )?(?:inline )?[a-z_0-9]+ " + name + r"\(", source, re.M)
+        start = re.search(r"^(?:static )?(?:inline )?\w+ \*?" + name + r"\(", source, re.M)
         if start is None:
             raise ValueError("Driver function missing: " + name)
         opening = source.index("{", start.start())

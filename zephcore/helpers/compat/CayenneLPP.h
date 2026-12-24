@@ -49,9 +49,16 @@
 class CayenneLPP {
 public:
 	explicit CayenneLPP(uint8_t size)
-		: _maxsize(size > CAYENNE_LPP_MAX_SIZE ? CAYENNE_LPP_MAX_SIZE : size), _cursor(0) {}
+		: _maxsize(size > CAYENNE_LPP_MAX_SIZE ? CAYENNE_LPP_MAX_SIZE : size),
+		  _limit(_maxsize), _cursor(0) {}
 
-	void reset(void) { _cursor = 0; }
+	void reset(void) { reset(_maxsize); }
+	/* Not in the library: hold at most `limit` bytes until the next reset. */
+	void reset(size_t limit)
+	{
+		_limit = limit < _maxsize ? (uint8_t)limit : _maxsize;
+		_cursor = 0;
+	}
 	uint8_t getSize(void) { return _cursor; }
 	uint8_t *getBuffer(void) { return _buffer; }
 
@@ -111,7 +118,7 @@ public:
 
 	uint8_t addGPS(uint8_t channel, float latitude, float longitude, float altitude)
 	{
-		if (_cursor + 9 + 2 > _maxsize) {
+		if (_cursor + 9 + 2 > _limit) {
 			return 0;
 		}
 		int32_t lat = scaled(latitude, LPP_GPS_LAT_LON_MULT);
@@ -135,6 +142,7 @@ public:
 private:
 	uint8_t _buffer[CAYENNE_LPP_MAX_SIZE];
 	uint8_t _maxsize;
+	uint8_t _limit;
 	uint8_t _cursor;
 
 	/* value * multiplier, rounded to nearest (half away from zero). */
@@ -151,7 +159,7 @@ private:
 	uint8_t addField(uint8_t type, uint8_t channel, float value, uint8_t size,
 			 uint32_t multiplier, bool is_signed)
 	{
-		if (_cursor + size + 2 > _maxsize) {
+		if (_cursor + size + 2 > _limit) {
 			return 0;
 		}
 		bool sign = value < 0;

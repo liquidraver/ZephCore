@@ -183,8 +183,9 @@ mesh::Packet *RoomServerMesh::createSelfAdvert() {
 
 // ZEPHCORE: no openAppend() here: no log file on flash
 
-// ZEPHCORE: ours. ZephCore telemetry, stats and ACL paging.
-int RoomServerMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, uint8_t* payload, size_t payload_len) {
+// ZEPHCORE: ours. ZephCore telemetry, stats and ACL paging; the reply is cut to
+// max_len (maxReplyLen()), where upstream loses a longer one.
+int RoomServerMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, uint8_t* payload, size_t payload_len, size_t max_len) {
   memcpy(reply_data, &sender_timestamp, 4);
 
   if (payload[0] == REQ_TYPE_GET_STATUS) {
@@ -215,7 +216,7 @@ int RoomServerMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp,
   if (payload[0] == REQ_TYPE_GET_TELEMETRY_DATA) {
     uint8_t perm_mask = ~(payload[1]); // NEW: first reserved byte (of 4), is now inverse mask to apply to permissions
 
-    telemetry.reset();
+    telemetry.reset(max_len - 4);
     telemetry.addVoltage(TELEM_CHANNEL_SELF, (float)_board.getBattMilliVolts() / 1000.0f);
 
     // query other sensors -- target specific
@@ -247,7 +248,7 @@ int RoomServerMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp,
     uint8_t res2 = payload[2];
     if (res1 == 0 && res2 == 0) {
       uint8_t ofs = 4;
-      for (int i = 0; i < acl.getNumClients() && (size_t)(ofs + 7) <= sizeof(reply_data) - 4; i++) {
+      for (int i = 0; i < acl.getNumClients() && (size_t)(ofs + 7) <= max_len; i++) {
         auto c = acl.getClientByIdx(i);
         if (c->permissions == 0) continue;
         memcpy(&reply_data[ofs], c->id.pub_key, 6);
@@ -260,7 +261,7 @@ int RoomServerMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp,
 
   if (payload[0] == REQ_TYPE_GET_OWNER_INFO) {
     sprintf((char*)&reply_data[4], "%s\n%s\n%s", FIRMWARE_VERSION, _prefs.node_name, _prefs.owner_info);
-    return 4 + strlen((char*)&reply_data[4]);
+    return 4 + StrHelper::utf8CutLen((char*)&reply_data[4], max_len - 4);
   }
 
   return 0;
@@ -690,7 +691,7 @@ void RoomServerMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int send
           }
         }
       } else {
-        int reply_len = handleRequest(client, sender_timestamp, &data[4], len - 4);
+        int reply_len = handleRequest(client, sender_timestamp, &data[4], len - 4, mesh::maxReplyLen(packet));
         if (reply_len > 0) {
           if (packet->isRouteFlood()) {
             mesh::Packet* path = createPathReturn(client->id, secret, packet->path, packet->path_len,
@@ -1098,6 +1099,7 @@ void RoomServerMesh::loop() {
       }
     }
     /* Service one client per tick (round robin). */
+    if (next_client_idx >= acl.getNumClients()) next_client_idx = 0;  // the last entry was deleted
     ClientInfo* client = acl.getClientByIdx(next_client_idx);
     bool did_push = false;
     if (client->extra.room.pending_ack == 0 && client->last_activity != 0 &&

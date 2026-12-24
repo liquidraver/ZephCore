@@ -131,6 +131,32 @@ Repeaters, room servers and sensors deleted the old client list or region list b
 that moment lost all of it. The old list now stays until the new one is completely written. A change to the client
 list in the last five seconds before a `reboot` or power-off is also no longer forgotten.
 
+## Long answers over many hops arrive
+
+A repeater with many neighbours, asked for them from 12 or more hops away, could send nothing at all: the list and the path
+of the request together did not fit into one packet. The same happened to long access lists, owner texts and telemetry, on
+room servers and sensors too. They now send as much as fits, and the app can ask for the rest of the neighbours.
+
+## WiFi companions: a new connection takes over
+
+When a phone left the WiFi without closing its connection, a WiFi companion went on waiting for it and nobody else could
+connect. A new connection now replaces the old one, as in MeshCore. An app that stops reading also no longer
+freezes the companion for a few seconds.
+
+## Settings that cannot work are refused
+
+- `set lat` and `set lon` accept only numbers in range; before, a typing mistake silently stored 0. `set int.thresh`
+  accepts 0 to 255.
+- A WiFi name longer than 32 characters, or a password that is not 8 to 63 characters long, is refused with the reason;
+  before, the node kept trying to connect without success.
+- A node name with a `"` in it no longer breaks what observers and uplink repeaters publish over MQTT.
+
+## Regions and clients on repeaters
+
+- On a forwarder, `region default` now applies to both radios at once, and deleting a client no longer mixes up
+  over which radio the others were last reached.
+- Removing the default region with `region remove` ends its use at once instead of at the next restart.
+
 ## USB console of ESP32 boards
 
 On boards whose console is the ESP32's own USB port, anything sent while the board was starting left the console deaf:

@@ -146,6 +146,13 @@ void ForwarderSide::takeSharedPrefs(const NodePrefs& from)
 	}
 }
 
+/* The regions are the node's; each side keeps its own copy of the scope key. */
+void ForwarderSide::onDefaultRegionChanged(const RegionEntry* r)
+{
+	RepeaterMesh::onDefaultRegionChanged(r);
+	if (_peer) _peer->RepeaterMesh::onDefaultRegionChanged(r);
+}
+
 /* Routes a CLI line to a side (helpers/ForwarderPolicy.h), then runs it as a
  * repeater would. `fwd` is the node's; the "xx|" reply header is kept. */
 void ForwarderSide::handleCommand(uint32_t sender_timestamp, char* command, char* reply)

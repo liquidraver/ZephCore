@@ -167,10 +167,8 @@ void RepeaterMesh::putNeighbour(const mesh::Identity &id, uint32_t timestamp, fl
 
 // ZEPHCORE: ours. A repeater has one side, so this never changes anything there.
 void RepeaterMesh::noteClientSide(ClientInfo* client) {
-  int idx = (int)(client - acl.getClientByIdx(0));
-  if (idx < 0 || idx >= MAX_CLIENTS) return;
-  if (_shared.client_side[idx] != _side) {
-    _shared.client_side[idx] = _side;
+  if (client->side != _side) {
+    client->side = _side;
     client->out_path_len = OUT_PATH_UNKNOWN;
   }
 }
@@ -332,7 +330,7 @@ uint8_t RepeaterMesh::handleAnonRegionsReq(const mesh::Identity& sender, uint32_
     uint32_t now = getRTCClock()->getCurrentTime();
     memcpy(&reply_data[4], &now, 4);
 
-    return 8 + region_map.exportNamesTo((char*)&reply_data[8], sizeof(reply_data) - 12, REGION_DENY_FLOOD);
+    return 8 + region_map.exportNamesTo((char*)&reply_data[8], mesh::MAX_DATAGRAM_DATA - 8, REGION_DENY_FLOOD);
   }
   return 0;
 }
@@ -393,8 +391,9 @@ uint8_t RepeaterMesh::handleAnonClockReq(const mesh::Identity& sender, uint32_t 
   return 0;
 }
 
-// ZEPHCORE: ours. ZephCore telemetry, stats and ACL paging.
-int RepeaterMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, uint8_t* payload, size_t payload_len) {
+// ZEPHCORE: ours. ZephCore telemetry, stats and ACL paging; the reply is cut to
+// max_len (maxReplyLen()), where upstream loses a longer one.
+int RepeaterMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, uint8_t* payload, size_t payload_len, size_t max_len) {
   memcpy(reply_data, &sender_timestamp, 4);
 
   if (payload[0] == REQ_TYPE_GET_STATUS) {
@@ -425,7 +424,7 @@ int RepeaterMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, u
   if (payload[0] == REQ_TYPE_GET_TELEMETRY_DATA) {
     uint8_t perm_mask = ~(payload[1]); // NEW: first reserved byte (of 4), is now inverse mask to apply to permissions
 
-    telemetry.reset();
+    telemetry.reset(max_len - 4);
     telemetry.addVoltage(TELEM_CHANNEL_SELF, (float)_board.getBattMilliVolts() / 1000.0f);
 
     // query other sensors -- target specific
@@ -457,7 +456,7 @@ int RepeaterMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, u
     uint8_t res2 = payload[2];
     if (res1 == 0 && res2 == 0) {
       uint8_t ofs = 4;
-      for (int i = 0; i < acl.getNumClients() && (size_t)(ofs + 7) <= sizeof(reply_data) - 4; i++) {
+      for (int i = 0; i < acl.getNumClients() && (size_t)(ofs + 7) <= max_len; i++) {
         auto c = acl.getClientByIdx(i);
         if (c->permissions == 0) continue;
         memcpy(&reply_data[ofs], c->id.pub_key, 6);
@@ -519,9 +518,10 @@ int RepeaterMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, u
       int results_count = 0;
       int results_offset = 0;
       uint8_t results_buffer[130];
+      int results_max = MIN((int)sizeof(results_buffer), (int)max_len - 8);
       for (int index = 0; index < count && index + offset < neighbours_count; index++) {
         int entry_size = pubkey_prefix_length + 4 + 1;
-        if (results_offset + entry_size > (int)sizeof(results_buffer)) break;
+        if (results_offset + entry_size > results_max) break;
 
         auto neighbour = sorted_neighbours[index + offset];
         uint32_t heard_seconds_ago = getRTCClock()->getCurrentTime() - neighbour->heard_timestamp;
@@ -548,7 +548,7 @@ int RepeaterMesh::handleRequest(ClientInfo* sender, uint32_t sender_timestamp, u
 
   if (payload[0] == REQ_TYPE_GET_OWNER_INFO) {
     sprintf((char*)&reply_data[4], "%s\n%s\n%s", FIRMWARE_VERSION, _prefs.node_name, _prefs.owner_info);
-    return 4 + strlen((char*)&reply_data[4]);
+    return 4 + StrHelper::utf8CutLen((char*)&reply_data[4], max_len - 4);
   }
 
   return 0;
@@ -965,7 +965,7 @@ void RepeaterMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, c
      * and — under flood.max.unscoped=0 — silently undeliverable. */
     ClientInfo* client = acl.getClient(sender.pub_key, PUB_KEY_SIZE);
     bool have_out_path = client != nullptr && client->out_path_len != OUT_PATH_UNKNOWN
-        && _shared.client_side[client - acl.getClientByIdx(0)] == _side;  // ZEPHCORE: learned on this side
+        && client->side == _side;  // ZEPHCORE: learned on this side
 
     switch (mesh::chooseReplyRoute(packet->isRouteFlood(),
                  reply_path_len != OUT_PATH_UNKNOWN, have_out_path)) {
@@ -1060,7 +1060,7 @@ void RepeaterMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender
     // or CLI (LLD 07 section 28).
     if (timestamp > client->last_req_timestamp) { // prevent replay attacks
       noteClientSide(client);  // ZEPHCORE
-      int reply_len = handleRequest(client, timestamp, &data[4], len - 4);
+      int reply_len = handleRequest(client, timestamp, &data[4], len - 4, mesh::maxReplyLen(packet));
       if (reply_len == 0) return; // invalid command
 
       client->last_req_timestamp = timestamp;

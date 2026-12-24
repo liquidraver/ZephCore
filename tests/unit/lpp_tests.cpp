@@ -70,3 +70,18 @@ TEST(lpp_records_fit, "UNIT-LPP-006", "Records fit when each, at its type's full
     CHECK(!fit({1, LPP_DIGITAL_INPUT, 0, 1, LPP_TEMPERATURE, 0, 5, 1, LPP_TEMPERATURE, 0, 5, 1, LPP_ACCELEROMETER, 0}));
     CHECK(fit({1, LPP_VOLTAGE, 0, 10, 1, LPP_GPS}));            // a header without data is no record
 }
+
+TEST(lpp_reply_limit, "UNIT-LPP-007", "A limited reset leaves out what does not fit; the next plain reset lifts it") {
+    CayenneLPP l(64);
+    l.reset(9);
+    CHECK(l.addVoltage(1, 4.0f) == 4);
+    CHECK(l.addGPS(1, 47.5f, 19.0f, 100.0f) == 0);
+    CHECK(l.addTemperature(1, 20.0f) == 8);
+    CHECK(l.addRelativeHumidity(1, 50.0f) == 0);
+    l.reset(500);                                                     // never more than the constructor's size
+    for (int i = 0; i < 40; i++) l.addVoltage(1, 4.0f);
+    CHECK(l.getSize() == 64);
+    l.reset(9);
+    l.reset();
+    CHECK(l.addGPS(1, 47.5f, 19.0f, 100.0f) == 11);
+}

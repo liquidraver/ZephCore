@@ -118,7 +118,7 @@ class RoomServerMesh : public mesh::Mesh, public CommonCLICallbacks {
   uint8_t getUnsyncedCount(ClientInfo* client);
   bool processAck(const uint8_t *data);
   mesh::Packet* createSelfAdvert();
-  int handleRequest(ClientInfo* sender, uint32_t sender_timestamp, uint8_t* payload, size_t payload_len);
+  int handleRequest(ClientInfo* sender, uint32_t sender_timestamp, uint8_t* payload, size_t payload_len, size_t max_len);
 
   void timeSyncTick();  // ZEPHCORE
   uint32_t msUntilNextPush();  // ZEPHCORE

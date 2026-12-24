@@ -155,7 +155,7 @@ Regions control which flood packets the repeater forwards. The region tree is hi
 | `region save` | Save the current region map to persistent storage |
 | `region def <token> [...]` | Cursor-walk bulk region builder — define a hierarchy in one line (see below) |
 | `region put <name> [<parent>]` | Create a region; default parent is the wildcard root. Flood is **allowed** by default (use `region denyf` to deny) |
-| `region remove <name>` | Remove a region (must have no children) |
+| `region remove <name>` | Remove a region (must have no children). Removing the default region also ends the default scope at once |
 | `region get <name>` | Show a region's parent and flood-allow flag |
 | `region home [<name>]` | Get (no arg) or set the home region |
 | `region default [<name>\|<null>]` | Get (no arg), set, or clear (`<null>`) the default flood scope. Originated floods (self-adverts, etc.) are scoped with this region's TransportKey. Auto-creates the region if it doesn't exist and persists immediately |
@@ -425,8 +425,8 @@ All `set uplink.*` changes are saved immediately and only applied after reboot.
 | `get uplink.mqtt.user` | Configured MQTT username |
 | `get uplink.mqtt.iata` | Configured IATA/site code used in MQTT topic |
 | `set uplink.enable <on\|off>` | Enable or disable repeater uplink *(reboot required)* |
-| `set uplink.wifi.ssid <ssid>` | Set WiFi SSID *(reboot required)* |
-| `set uplink.wifi.psk <psk>` | Set WiFi password *(reboot required)* |
+| `set uplink.wifi.ssid <ssid>` | Set WiFi SSID, 1-32 characters *(reboot required)* |
+| `set uplink.wifi.psk <psk>` | Set WiFi password, 8-63 characters, or empty for an open network *(reboot required)* |
 | `set uplink.mqtt.host <host>` | Set MQTT host *(reboot required)* |
 | `set uplink.mqtt.port <port>` | Set MQTT port 1–65535 *(reboot required)* |
 | `set uplink.mqtt.tls <0\|1>` | Set MQTT TLS mode *(reboot required)* |
@@ -456,8 +456,8 @@ Companion builds of boards whose `zephcore.yml` declares `capabilities: wifi: tr
 
 | Command | Description |
 |---------|-------------|
-| `set wifi.ssid <name>` | Network to join (up to 32 characters; spaces allowed) |
-| `set wifi.pwd <password>` | Its password (up to 63 characters; empty = open network) |
+| `set wifi.ssid <name>` | Network to join (1-32 characters; spaces allowed). A longer one is refused |
+| `set wifi.pwd <password>` | Its password (8-63 characters; empty = open network). Any other length is refused |
 | `get wifi.ssid` / `get wifi.pwd` | The saved values (`(not set)` for no SSID) |
 | `set wifi.enabled <0\|1>` / `get wifi.enabled` | Join the saved network at boot (default 1; nothing happens until an SSID is set) |
 | `set wifi.clear` | Forget SSID and password |
@@ -512,8 +512,8 @@ The observer role (ESP32, `boards/common/observer.conf`) has its own CLI and, ap
 | `set cr <5-8>` | Coding rate |
 | `set lat <-90..90>` / `set lon <-180..180>` | Position in decimal degrees. Once a position is set and the name is no longer the default, the observer publishes its own advert to MQTT |
 | `set meshtimesync <on\|off>` | Mesh clock consensus correction. See `MESHTIMESYNC.md` |
-| `set wifi.ssid <name>` | WiFi network; reconnects WiFi |
-| `set wifi.psk <password>` | WiFi password; reconnects WiFi. There is no `get` for it |
+| `set wifi.ssid <name>` | WiFi network, 1-32 characters; reconnects WiFi |
+| `set wifi.psk <password>` | WiFi password, 8-63 characters, or empty for an open network; reconnects WiFi. There is no `get` for it |
 | `set mqtt.host <host>` | MQTT broker host; reconnects MQTT, as do the four below |
 | `set mqtt.port <port>` | 1–65535 |
 | `set mqtt.tls <0\|1>` | TLS off or on |
@@ -625,8 +625,8 @@ four radio parameters together, since they are one interop-critical set.
 | `set radio <freq>,<bw>,<sf>,<cr>` | freq 150–2500, bw a LoRa bandwidth: 7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250 or 500 kHz (LR1110 boards start at 10.4, LR2021 boards at 31.25 and also take 203, 406, 812 and 1000, SX127x boards start at 62.5). Any other value is refused, sf 5–12, cr 5–8 | **Comma-separated**, not space-separated — spaces parse as a single argument and the command is rejected. Set radio params *(reboot required)*. If freq, bw or sf actually changed, this also performs a full `set cad.reset` and replies `OK - reboot to apply (CAD reset)` — the learned detPeak offset and its probe statistics belong to the old preset. The radio keeps running the old preset, at its learned offset, until the reboot; CAD adaptation is suspended in the meantime so it cannot re-dirty the reset. A cr-only change resets nothing. |
 | `set freq <mhz>` | 150–2500 *(USB only)* | Set frequency alone *(reboot required)*. Same CAD reset as `set radio` when the frequency actually changes. On LR2021 boards a frequency at or above 1500 MHz also moves the radio to its 2.4 GHz front end — see the note below the table. |
 | `set tx <dbm>` | −9 to board max (default 30) | Set TX power |
-| `set lat <latitude>` | | Set stored latitude |
-| `set lon <longitude>` | | Set stored longitude |
+| `set lat <latitude>` | −90 to 90 | Set stored latitude. Anything that is not a number in range is refused |
+| `set lon <longitude>` | −180 to 180 | Set stored longitude, likewise |
 | `set dutycycle <pct>` | 10–100 | Set duty cycle percentage (converted to airtime factor internally as `(100/pct)-1`). The floor is 10%, not Arduino's 1%: the stored airtime factor is bounded to 0–9 on load, so a lower duty cycle would run until the next reboot and then silently become 10%. |
 | `set af <value>` | float, 0–9 | Set raw airtime factor directly. Out-of-range values are rejected: the duty cycle is computed as `100/(af+1)`, so `af = -1` is a divide-by-zero and `af < -1` wraps negative. |
 | `set txdelay <value>` | | Accepted for prefs compatibility — **ignored** (txdelay is adaptive) |
@@ -642,7 +642,7 @@ four radio parameters together, since they are one interop-critical set.
 | `set guest.password <pwd>` | | Set guest access password. One equal to the admin or read-only password is refused: `Error, must differ from admin and ro passwords` |
 | `set ro.password [<pwd>]` | default off | *(upstream 1.19)* Read-only password: a login with it gets the read-only role, kept in RAM only. No value clears it. One equal to the admin or guest password is refused: `Error, must differ from admin and guest passwords`. Saved as `ro_pass` in prefs.json. Used by the repeater; a room server stores it but does not check it, as upstream |
 | `set owner.info <text>` | Use `\|` for newlines | Owner/contact information |
-| `set int.thresh <value>` | | Interference detection threshold |
+| `set int.thresh <value>` | 0–255 | Interference detection threshold |
 | `set buzzer <0\|1\|2\|3>` | or `off` / `on` / `vibrate` / `sound` | *(Companion and room server; upstream's companion takes `on` / `off` only)* `0`/`off` silent, `1`/`on` sound + vibration, `2`/`vibrate` vibration only, `3`/`sound` sound only. Modes 2 and 3 need a vibration motor; without one the node replies `Error: no vibration motor on this board - use 0 or 1`. Applied live and persisted. On a companion also over the air from a contact with remote CLI permission, as upstream. Compiled out on repeater builds. |
 | `set leds <on\|off\|1\|0>` | default **on** | *(ZephCore only)* Master switch for every LED on the node, applied live and persisted: heartbeat, unread-message and LoRa TX-activity LEDs, plus the message and shutdown flashes. Works on every role, including headless repeaters where the TX LED is the only one that ever lights. Does **not** cover the display backlight, which is a separate UI brightness setting. |
 | `set leds.radio <tx\|rx\|all\|off>` | default **tx** | *(ZephCore only)* What the LoRa activity LED reacts to, applied live and persisted. `tx` lights it for the duration of each transmit (the behaviour before this setting existed), `rx` gives a 30 ms blink per valid packet received, `all` does both, `off` keeps it dark. Sits **below** `set leds`: the master switch off keeps it dark whatever this says. Only boards defining a `lora-tx-led` or `lora-tx-pwm-led` alias have this LED; elsewhere the value is stored but does nothing, and the reply says so. |

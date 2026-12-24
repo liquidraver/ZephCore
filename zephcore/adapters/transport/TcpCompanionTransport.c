@@ -8,7 +8,8 @@
  *   App → Node:  [ '<' (0x3C) | length_LSB | length_MSB | payload... ]
  *   Node → App:  [ '>' (0x3E) | length_LSB | length_MSB | payload... ]
  *
- * Frames with type != '<' are skipped (matches Arduino). One client at a time.
+ * Frames with type != '<' are skipped (matches Arduino). One client at a time:
+ * a new one replaces the old, as upstream's.
  *
  * Architecture:
  *   - The listener thread accepts a client, then reads frames into the recv
@@ -52,7 +53,9 @@ static bool transport_enabled = true;
 
 /* Socket state */
 static int listen_fd = -1;
-static int client_fd = -1;
+static atomic_t client_fd = ATOMIC_INIT(-1);  /* written under sock_mu */
+/* Held through a send, so for seconds with a slow client: never take it on the
+ * main thread to read the link state. */
 static struct k_mutex sock_mu;
 
 /* Listen + RX thread. Peak 1524 B with WiFi (XIAO ESP32-S3, 2026-09-24,
@@ -68,12 +71,7 @@ static K_WORK_DEFINE(tx_drain_work, tx_drain_work_fn);
 
 static bool tcp_link_up(void)
 {
-	bool up;
-
-	k_mutex_lock(&sock_mu, K_FOREVER);
-	up = (client_fd >= 0);
-	k_mutex_unlock(&sock_mu);
-	return up;
+	return atomic_get(&client_fd) >= 0;
 }
 
 static void tcp_kick(void)
@@ -83,9 +81,10 @@ static void tcp_kick(void)
 
 static void close_client_locked(void)
 {
-	if (client_fd >= 0) {
-		zsock_close(client_fd);
-		client_fd = -1;
+	int fd = (int)atomic_set(&client_fd, -1);
+
+	if (fd >= 0) {
+		zsock_close(fd);
 	}
 	frame_txq_reset(&tcp_txq);
 }
@@ -113,12 +112,24 @@ static int sock_send_all(int fd, const uint8_t *buf, size_t len)
 }
 
 /* Read exactly `len` bytes (blocking). Returns 0 on success, -errno on
- * error, -ECONNRESET on clean EOF. */
+ * error, -ECONNRESET on clean EOF, -ECONNABORTED when another client waits. */
 static int sock_recv_all(int fd, uint8_t *buf, size_t len)
 {
 	size_t off = 0;
 
 	while (off < len) {
+		struct zsock_pollfd fds[] = {
+			{ .fd = fd, .events = ZSOCK_POLLIN },
+			{ .fd = listen_fd, .events = ZSOCK_POLLIN },
+		};
+
+		if (zsock_poll(fds, ARRAY_SIZE(fds), -1) < 0) {
+			return -errno;
+		}
+		if (fds[1].revents != 0) {
+			return -ECONNABORTED;
+		}
+
 		ssize_t n = zsock_recv(fd, buf + off, len - off, 0);
 
 		if (n < 0) {
@@ -143,7 +154,7 @@ static void tx_drain_work_fn(struct k_work *work)
 
 	while (frame_txq_get(&tcp_txq, &f) == 0) {
 		k_mutex_lock(&sock_mu, K_FOREVER);
-		int fd = client_fd;
+		int fd = (int)atomic_get(&client_fd);
 
 		if (fd < 0) {
 			k_mutex_unlock(&sock_mu);
@@ -173,7 +184,7 @@ static void tx_drain_work_fn(struct k_work *work)
 				LOG_WRN("tx send err=%d, closing client", err);
 			}
 			k_mutex_lock(&sock_mu, K_FOREVER);
-			bool was_open = (client_fd >= 0);
+			bool was_open = tcp_link_up();
 
 			close_client_locked();
 			k_mutex_unlock(&sock_mu);
@@ -258,13 +269,7 @@ static void listen_thread_fn(void *a, void *b, void *c)
 				       &sndtimeo, sizeof(sndtimeo));
 
 		k_mutex_lock(&sock_mu, K_FOREVER);
-		if (client_fd >= 0) {
-			LOG_WRN("Second client rejected (already connected)");
-			zsock_close(fd);
-			k_mutex_unlock(&sock_mu);
-			continue;
-		}
-		client_fd = fd;
+		atomic_set(&client_fd, fd);
 		k_mutex_unlock(&sock_mu);
 
 		LOG_INF("TCP companion client connected");
@@ -327,7 +332,7 @@ static void listen_thread_fn(void *a, void *b, void *c)
 
 		k_mutex_lock(&sock_mu, K_FOREVER);
 		/* The TX path may already have closed it (and reported it) */
-		bool was_open = (client_fd == fd);
+		bool was_open = (atomic_get(&client_fd) == fd);
 
 		if (was_open) {
 			close_client_locked();
@@ -394,8 +399,8 @@ void tcp_companion_set_enabled(bool enable)
 		k_mutex_lock(&sock_mu, K_FOREVER);
 		/* Shutting the socket ends the listener's blocking recv; the
 		 * listener then reports the disconnect. */
-		if (client_fd >= 0) {
-			(void)zsock_shutdown(client_fd, ZSOCK_SHUT_RDWR);
+		if (tcp_link_up()) {
+			(void)zsock_shutdown((int)atomic_get(&client_fd), ZSOCK_SHUT_RDWR);
 		}
 		k_mutex_unlock(&sock_mu);
 	}

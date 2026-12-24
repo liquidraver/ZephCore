@@ -3,6 +3,9 @@
 #include <BaseChatMesh.h>
 #include <cstring>
 #include <AdvertDataHelpers.h>
+#include <RoutingPolicy.h>
+#include <stdexcept>
+#include <utility>
 
 extern int (*test_mac_then_decrypt)(const uint8_t*, uint8_t*, const uint8_t*, int);
 extern bool test_sha256_zeros;
@@ -361,5 +364,29 @@ TEST(flood_ack_path_priority, "UNIT-CHAT-012",
     for (auto& q : pool.queued) {
         if (q.first == PAYLOAD_TYPE_TXT_MSG) CHECK(q.second == 4);         // hop count after our hash is added
         else CHECK(q.second == 0);
+    }
+}
+
+TEST(max_reply_len, "UNIT-POLICY-004", "maxReplyLen() is exactly what a reply packet takes, for every path length") {
+    ChatFixture f;
+    ContactInfo to = makeContact(0x11, ADV_TYPE_CHAT, "a");
+    uint8_t secret[PUB_KEY_SIZE] = {}, data[MAX_PACKET_PAYLOAD] = {};
+    // The stub cipher throws: reaching it means the length was accepted.
+    auto accepted = [&](const mesh::Packet &req, size_t len) {
+        try {
+            return (req.isRouteFlood()
+                ? f.mesh.createPathReturn(to.id, secret, req.path, req.path_len, PAYLOAD_TYPE_RESPONSE, data, len)
+                : f.mesh.createDatagram(PAYLOAD_TYPE_RESPONSE, to.id, secret, data, len)) != nullptr;
+        } catch (const std::runtime_error&) { return true; }
+    };
+    for (uint8_t route : {ROUTE_TYPE_DIRECT, ROUTE_TYPE_FLOOD}) {
+        for (auto [size, hops] : {std::pair<int, int>{1, 0}, {1, 5}, {2, 12}, {3, 21}}) {
+            mesh::Packet req;
+            req.header = route | (PAYLOAD_TYPE_REQ << PH_TYPE_SHIFT);
+            req.setPathHashSizeAndCount(size, hops);
+            size_t max = mesh::maxReplyLen(&req);
+            CHECK(accepted(req, max));
+            CHECK(!accepted(req, max + 1));
+        }
     }
 }

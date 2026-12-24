@@ -105,13 +105,11 @@ struct RepeaterShared {
 #if MAX_NEIGHBOURS
   NeighbourInfo neighbours[MAX_NEIGHBOURS];
 #endif
-  uint8_t client_side[MAX_CLIENTS];  // side each ACL entry's out_path was learned on
 
   RepeaterShared() {
 #if MAX_NEIGHBOURS
     for (int i = 0; i < MAX_NEIGHBOURS; i++) neighbours[i].clear();
 #endif
-    memset(client_side, 0, sizeof(client_side));
   }
 };
 
@@ -189,7 +187,7 @@ class RepeaterMesh : public mesh::Mesh, public CommonCLICallbacks {
   uint8_t handleAnonRegionsReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len);
   uint8_t handleAnonOwnerReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len);
   uint8_t handleAnonClockReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len);
-  int handleRequest(ClientInfo* sender, uint32_t sender_timestamp, uint8_t* payload, size_t payload_len);
+  int handleRequest(ClientInfo* sender, uint32_t sender_timestamp, uint8_t* payload, size_t payload_len, size_t max_len);
   mesh::Packet* createSelfAdvert();
 
   bool isLooped(const mesh::Packet* packet, const uint8_t max_counters[]);

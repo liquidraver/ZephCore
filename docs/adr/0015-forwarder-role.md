@@ -50,7 +50,7 @@ so this role is the **forwarder**.
   (`Dispatcher::holdTxForOtherRadio()`, `LoRaRadio::isReceivingPacket()`), for at most one maximum-length packet's
   airtime at the other side's settings. The hold is checked before the own-radio RX gate, so it never counts toward
   the stuck-radio recovery. It does not help when the other radio starts receiving during a transmit.
-- **ACL clients** remember the side their `out_path` was learned on (`RepeaterShared::client_side`); a request from
+- **ACL clients** remember the side their `out_path` was learned on (`ClientInfo::side`); a request from
   the other side forgets that path, so the reply is routed from the side it came in on.
 - **Storage.** Side a keeps `/lfs/repeater/prefs.json`. Side b is `/lfs/repeater/prefs_b.json`, the same format
   (`serverPrefsToJson`), loaded over a copy of side a. The `prefs.json` format does not change, and nothing is added

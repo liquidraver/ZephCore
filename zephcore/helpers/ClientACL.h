@@ -22,6 +22,7 @@ struct ClientInfo {
   uint32_t last_activity;    // by OUR clock    (transient)
   uint32_t last_req_timestamp;  // ZEPHCORE: by THEIR clock (transient), REQ only; a login resets it
   bool shared_login;         // logged in with a guest or read-only password, never saved (transient)
+  uint8_t side;              // ZEPHCORE: forwarder role: the radio out_path was learned on (transient)
   union  {
     struct {
       uint32_t sync_since;  // sync messages SINCE this timestamp (by OUR clock)
@@ -57,6 +58,7 @@ struct ClientInfo {
     last_activity = 0;
     last_req_timestamp = 0;
     shared_login = false;
+    side = 0;
     memset(&extra, 0, sizeof(extra));
   }
 };

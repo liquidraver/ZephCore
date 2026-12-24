@@ -20,14 +20,9 @@ LOG_MODULE_REGISTER(zephcore_observer, CONFIG_ZEPHCORE_OBSERVER_LOG_LEVEL);
 #include <time.h>
 
 #include <ZephyrMQTTPublisher.h>
+#include <ZephyrWiFiStation.h>
 #include <helpers/PacketLog.h>
 
-/* Forward declaration — implemented in ZephyrWiFiStation.c */
-extern "C" {
-	bool zc_wifi_station_is_connected(void);
-	void zc_wifi_station_reconnect(void);
-	const char *zc_wifi_station_ssid(void);
-}
 
 namespace mesh {
 
@@ -509,6 +504,12 @@ bool ObserverMesh::handleCLI(const char *command, char *reply, int reply_size)
 
 		} else if (!_creds) {
 			snprintf(reply, reply_size, "ERR creds not initialized");
+
+		} else if ((val = find_val(rest, "wifi.ssid")) != nullptr && !zc_wifi_ssid_valid(val)) {
+			snprintf(reply, reply_size, "ERR " ZC_WIFI_SSID_RANGE);
+
+		} else if ((val = find_val(rest, "wifi.psk")) != nullptr && !zc_wifi_psk_valid(val)) {
+			snprintf(reply, reply_size, "ERR " ZC_WIFI_PSK_RANGE);
 
 		} else if ((val = find_val(rest, "wifi.ssid")) != nullptr) {
 			strncpy(_creds->wifi_ssid, val, sizeof(_creds->wifi_ssid) - 1);

@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <zephyr/kernel.h>
 
 #ifdef __cplusplus
@@ -27,6 +28,21 @@ extern "C" {
 extern struct k_event g_wifi_events;
 #define WIFI_READY_BIT   BIT(0)   /* WiFi connected + DHCP + SNTP done */
 #define WIFI_RECONNECT_BIT BIT(1) /* Internal: trigger reconnect */
+
+/* What a WPA2 network allows; the driver refuses anything else at every connect. */
+static inline bool zc_wifi_ssid_valid(const char *ssid)
+{
+	size_t n = strlen(ssid);
+	return n >= 1 && n <= 32;
+}
+/* "" = open network */
+static inline bool zc_wifi_psk_valid(const char *psk)
+{
+	size_t n = strlen(psk);
+	return n == 0 || (n >= 8 && n <= 63);
+}
+#define ZC_WIFI_SSID_RANGE "SSID must be 1-32 characters"
+#define ZC_WIFI_PSK_RANGE  "password must be 8-63 characters"
 
 /*
  * Start the WiFi STA subsystem.

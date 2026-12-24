@@ -38,6 +38,7 @@ public:
 
 	void handleCommand(uint32_t sender_timestamp, char* command, char* reply) override;
 	void savePrefs() override;
+	void onDefaultRegionChanged(const RegionEntry* r) override;
 	const char* getRole() override { return "forwarder"; }
 
 	/* The other side hands over a packet it received; it goes out here. */

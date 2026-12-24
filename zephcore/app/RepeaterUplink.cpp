@@ -80,8 +80,16 @@ bool RepeaterMesh::handleUplinkCommand(const char *command, char *reply, size_t 
 				return true;
 			}
 		} else if (key_len == 9 && memcmp(cfg, "wifi.ssid", 9) == 0) {
+			if (!zc_wifi_ssid_valid(val)) {
+				strcpy(reply, "Error: " ZC_WIFI_SSID_RANGE);
+				return true;
+			}
 			StrHelper::strncpy(_uplink_creds.wifi_ssid, val, sizeof(_uplink_creds.wifi_ssid));
 		} else if (key_len == 8 && memcmp(cfg, "wifi.psk", 8) == 0) {
+			if (!zc_wifi_psk_valid(val)) {
+				strcpy(reply, "Error: " ZC_WIFI_PSK_RANGE);
+				return true;
+			}
 			StrHelper::strncpy(_uplink_creds.wifi_psk, val, sizeof(_uplink_creds.wifi_psk));
 		} else if (key_len == 9 && memcmp(cfg, "mqtt.host", 9) == 0) {
 			StrHelper::strncpy(_uplink_creds.mqtt_host, val, sizeof(_uplink_creds.mqtt_host));

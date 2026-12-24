@@ -171,14 +171,21 @@ static bool cliNum(const char* arg, long def_val, long* out) {
 
 /* Float argument, or "default".  NaN is rejected here so range checks in the
  * callers (every comparison against NaN is false) cannot pass it through. */
-static bool cliFloat(const char* arg, float def_val, float* out) {
+static bool cliDouble(const char* arg, double def_val, double* out) {
 	const char* s = cliSkipSpace(arg);
 	if (cliIsDefault(s)) { *out = def_val; return true; }
 	char* end = NULL;
-	float v = strtof(s, &end);
+	double v = strtod(s, &end);
 	if (end == s || *cliSkipSpace(end) != '\0') return false;
 	if (v != v) return false;
 	*out = v;
+	return true;
+}
+
+static bool cliFloat(const char* arg, float def_val, float* out) {
+	double v;
+	if (!cliDouble(arg, def_val, &v)) return false;
+	*out = (float)v;
 	return true;
 }
 
@@ -1093,8 +1100,8 @@ bool CommonCLI::handleRadioCmd(uint32_t sender_timestamp, const char* command, c
 				strcpy(reply, "Error: not supported on companion");
 			} else {
 				long v;
-				if (!cliNum(&config[11], cliDefaults()->interference_threshold, &v)) {
-					strcpy(reply, "Error: expected a number or default");
+				if (!cliNum(&config[11], cliDefaults()->interference_threshold, &v) || v < 0 || v > 255) {
+					strcpy(reply, "Error: range 0-255, or default");
 				} else {
 					_prefs->interference_threshold = (uint8_t)v;
 					savePrefs();
@@ -1975,17 +1982,25 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, const char* command, cha
 			strcpy(reply, "Error: must be on or off");
 		}
 	} else if (memcmp(config, "lat ", 4) == 0) {
-		_prefs->node_lat = cliIsDefault(&config[4]) ? cliDefaults()->node_lat
-													: atof(&config[4]);
-		gpsGuardReference(_prefs);
-		savePrefs();
-		strcpy(reply, "OK");
+		double v;
+		if (cliDouble(&config[4], cliDefaults()->node_lat, &v) && v >= -90.0 && v <= 90.0) {
+			_prefs->node_lat = v;
+			gpsGuardReference(_prefs);
+			savePrefs();
+			strcpy(reply, "OK");
+		} else {
+			strcpy(reply, "Error: range -90 to 90, or default");
+		}
 	} else if (memcmp(config, "lon ", 4) == 0) {
-		_prefs->node_lon = cliIsDefault(&config[4]) ? cliDefaults()->node_lon
-													: atof(&config[4]);
-		gpsGuardReference(_prefs);
-		savePrefs();
-		strcpy(reply, "OK");
+		double v;
+		if (cliDouble(&config[4], cliDefaults()->node_lon, &v) && v >= -180.0 && v <= 180.0) {
+			_prefs->node_lon = v;
+			gpsGuardReference(_prefs);
+			savePrefs();
+			strcpy(reply, "OK");
+		} else {
+			strcpy(reply, "Error: range -180 to 180, or default");
+		}
 	} else if (memcmp(config, "flood.max.advert ", 17) == 0) {
 		long m;
 		if (cliNum(&config[17], cliDefaults()->flood_max_advert, &m) && m >= 0 && m <= 64) {
@@ -2452,6 +2467,8 @@ void CommonCLI::handleRegionCmd(uint32_t sender_timestamp, char* command, char* 
 		auto region = _region_map->findByName(parts[2]);
 		if (region) {
 			if (_region_map->removeRegion(*region)) {
+				/* the default scope ends with its region */
+				_callbacks->onDefaultRegionChanged(_region_map->getDefaultRegion());
 				strcpy(reply, "OK");
 			} else {
 				strcpy(reply, "Err - not empty");

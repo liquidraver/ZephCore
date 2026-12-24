@@ -85,3 +85,15 @@ TEST(acl_setperm_clears_shared, "UNIT-ACL-005", "setperm on a shared-password lo
     CHECK(acl.applyPermissions(self, key(1).pub_key, PUB_KEY_SIZE, PERM_ACL_READ_WRITE));
     CHECK(!c->shared_login && c->permissions == PERM_ACL_READ_WRITE);
 }
+
+TEST(acl_side_follows, "UNIT-ACL-006", "The forwarder side of a client stays with it when another entry is deleted") {
+    ClientACL acl;
+    acl.putClient(key(1), PERM_ACL_READ_WRITE);
+    acl.putClient(key(2), PERM_ACL_READ_WRITE)->side = 1;
+    acl.putClient(key(3), PERM_ACL_READ_WRITE);
+    mesh::LocalIdentity self = key(250);
+    CHECK(acl.applyPermissions(self, key(1).pub_key, PUB_KEY_SIZE, PERM_ACL_GUEST));
+    CHECK(acl.getClient(key(2).pub_key, PUB_KEY_SIZE)->side == 1);
+    CHECK(acl.getClient(key(3).pub_key, PUB_KEY_SIZE)->side == 0);
+    CHECK(acl.putClient(key(4), PERM_ACL_READ_WRITE)->side == 0);     // the slot left behind
+}

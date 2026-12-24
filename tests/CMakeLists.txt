@@ -32,6 +32,12 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   isChannelMessage CompanionMesh::addToOfflineQueue CompanionMesh::peekOfflineMessage
   CompanionMesh::confirmOfflineMessage CompanionMesh::handleCmdSyncNextMessage
   COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${COMPANION_MESH}" "${CMAKE_CURRENT_BINARY_DIR}/pending_ack.inc"
+  CompanionMesh::addPendingAck CompanionMesh::findAndRemoveAck
+  CompanionMesh::countMissedAcks CompanionMesh::processAck
+  COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
   unit/packet_tests.cpp
@@ -76,6 +82,7 @@ add_executable(zephcore_unit
   unit/kiss_modem_tests.cpp
   unit/companion_serial_tests.cpp
   unit/offline_queue_tests.cpp
+  unit/pending_ack_tests.cpp
   unit/route_hold_tests.cpp
   unit/chat_contacts_tests.cpp
   unit/client_acl_tests.cpp

@@ -66,12 +66,20 @@ void companion_wifi_ui_refresh(void)
 bool companion_wifi_cli(const char *command, NodePrefs &prefs, void (*save)(void), char *reply)
 {
 	if (memcmp(command, "set wifi.ssid ", 14) == 0) {
+		if (!zc_wifi_ssid_valid(&command[14])) {
+			strcpy(reply, "Error: " ZC_WIFI_SSID_RANGE);
+			return true;
+		}
 		StrHelper::strncpy(prefs.wifi_ssid, &command[14], sizeof(prefs.wifi_ssid));
 		save();
 		sprintf(reply, "> wifi.ssid is now %s (set wifi.pwd too, then reboot)", prefs.wifi_ssid);
 		return true;
 	}
 	if (memcmp(command, "set wifi.pwd ", 13) == 0) {
+		if (!zc_wifi_psk_valid(&command[13])) {
+			strcpy(reply, "Error: " ZC_WIFI_PSK_RANGE);
+			return true;
+		}
 		StrHelper::strncpy(prefs.wifi_pwd, &command[13], sizeof(prefs.wifi_pwd));
 		save();
 		strcpy(reply, "> wifi.pwd updated (reboot to apply)");

@@ -107,6 +107,15 @@ public:
 		return true;
 	}
 
+	/* Length of `s` cut to at most `max` bytes, not inside a UTF-8 character. */
+	static size_t utf8CutLen(const char *s, size_t max) {
+		size_t len = strlen(s);
+		if (len <= max) return len;
+		len = max;
+		while (len > 0 && ((uint8_t)s[len] & 0xC0) == 0x80) len--;
+		return len;
+	}
+
 	static bool isBlank(const char *str) {
 		if (str == nullptr) return true;
 		while (*str) {
