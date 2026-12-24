@@ -280,28 +280,23 @@ CountdownScreen::CountdownScreen(JoystickUITask *task)
 
 void CountdownScreen::alarmTimerCb(struct k_timer *t)
 {
-	/* ISR context — just signal refresh; render() detects the elapsed
-	 * deadline against _end_ms and fires the alarm UX in main thread. */
+	/* ISR context — just wake the UI loop, which calls checkAlarm(). */
 	auto *self = static_cast<CountdownScreen *>(k_timer_user_data_get(t));
 	if (self && self->_task) self->_task->notify();
 }
 
-void CountdownScreen::onExit()
+void CountdownScreen::checkAlarm()
 {
-	k_timer_stop(&_alarm_timer);
+	if (!_running || (int32_t)(k_uptime_get_32() - _end_ms) < 0) return;
+	_running = false;
+	_alarmed = true;
+	_task->playCountdownAlarm();
+	if (!_task->getDisplay().isOn()) _task->getDisplay().turnOn();
+	_task->showAlert("Countdown done!", 3000);
 }
 
 int CountdownScreen::render(JoystickDisplay &display)
 {
-	/* Alarm path: timer fired (or any wakeup arrived after deadline);
-	 * fire alarm UX once and clear _running. */
-	if (_running && k_uptime_get_32() >= _end_ms) {
-		_running = false;
-		_alarmed = true;
-		_task->playCountdownAlarm();
-		_task->showAlert("Countdown done!", 1000);
-	}
-
 	renderScreenHeader(display, "Countdown", 0, 0);
 
 	int remaining = _set_seconds;

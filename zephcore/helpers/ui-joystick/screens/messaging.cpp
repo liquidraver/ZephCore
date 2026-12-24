@@ -22,7 +22,8 @@ UnreadScreen::UnreadScreen(JoystickUITask *task, mesh::RTCClock *rtc)
 {
 	for (int i = 0; i < MAX_UNREAD_MSGS; i++) {
 		_entries[i].timestamp = 0;
-		_entries[i].origin[0] = '\0';
+		_entries[i].from[0] = '\0';
+		_entries[i].path_len = OUT_PATH_UNKNOWN;
 		_entries[i].msg[0] = '\0';
 		_entries[i].read = true;
 	}
@@ -46,14 +47,9 @@ void UnreadScreen::markSentEntryStatus(uint32_t ts, const char *contact_name, bo
 {
 	if (!contact_name) return;
 	for (int i = 0; i < MAX_UNREAD_MSGS; i++) {
-		if (_entries[i].timestamp != ts) continue;
-		/* Only touch entries that look like our own sent message to that
-		 * contact — origin currently starts with "(>>" (set by addPreview
-		 * when path_len == OUT_PATH_SENT). */
-		if (strncmp(_entries[i].origin, "(>>", 3) != 0) continue;
-		if (!strstr(_entries[i].origin, contact_name)) continue;
-		snprintf(_entries[i].origin, sizeof(_entries[i].origin),
-				 "(>>%s) %s:", delivered ? "+" : "X", contact_name);
+		if (_entries[i].timestamp != ts || _entries[i].path_len != OUT_PATH_SENT) continue;
+		if (strcmp(_entries[i].from, contact_name) != 0) continue;
+		_entries[i].path_len = delivered ? OUT_PATH_SENT_HEARD : OUT_PATH_SENT_UNHEARD;
 		return;
 	}
 }
@@ -118,7 +114,7 @@ const UnreadScreen::MsgEntry *UnreadScreen::getByListIndex(int idx) const
 }
 
 void UnreadScreen::addPreview(uint8_t path_len, const char *from_name, const char *msg,
-		bool initially_read)
+		uint32_t timestamp, bool initially_read)
 {
 	normalizeUnreadState();
 	_head_index = (_head_index + 1) % MAX_UNREAD_MSGS;
@@ -128,18 +124,15 @@ void UnreadScreen::addPreview(uint8_t path_len, const char *from_name, const cha
 		_visible_unread_count--;
 	}
 	MsgEntry &entry = _entries[_head_index];
-	entry.timestamp = _rtc->getCurrentTime();
+	entry.timestamp = timestamp;
+	entry.path_len = path_len;
 	entry.read = initially_read;
 	if (!initially_read && _visible_unread_count < MAX_UNREAD_MSGS) _visible_unread_count++;
 
 	const char *safe_from = (from_name && from_name[0]) ? from_name : "unknown";
 	const char *safe_msg = msg ? msg : "";
-	if (path_len == OUT_PATH_UNKNOWN)
-		snprintf(entry.origin, sizeof(entry.origin), "(D) %s:", safe_from);
-	else if (path_len == OUT_PATH_SENT)
-		snprintf(entry.origin, sizeof(entry.origin), "(>>) %s:", safe_from);
-	else
-		snprintf(entry.origin, sizeof(entry.origin), "(%d) %s:", (int)path_len, safe_from);
+	strncpy(entry.from, safe_from, sizeof(entry.from) - 1);
+	entry.from[sizeof(entry.from) - 1] = '\0';
 	strncpy(entry.msg, safe_msg, sizeof(entry.msg) - 1);
 	entry.msg[sizeof(entry.msg) - 1] = '\0';
 	_selected = 0;
@@ -150,49 +143,13 @@ int UnreadScreen::getStoredMsgCount() const
 	return _entry_count;
 }
 
-bool UnreadScreen::getStoredMessageForSourceAt(const char *source_name, uint32_t timestamp,
-											   const char *&out_msg) const
-{
-	if (!source_name || !source_name[0]) return false;
-	for (int i = 0; i < _entry_count; i++) {
-		int pos = (_head_index - i + MAX_UNREAD_MSGS) % MAX_UNREAD_MSGS;
-		const MsgEntry &e = _entries[pos];
-		if (e.timestamp != timestamp) continue;
-		char sender[32] = {};
-		parseMessageOriginAndPath(e.origin, sender, sizeof(sender), nullptr);
-		if (strcmp(sender, source_name) != 0) continue;
-		out_msg = e.msg;
-		return true;
-	}
-	return false;
-}
-
-bool UnreadScreen::getLatestStoredMessageForSource(const char *source_name,
-												   const char *&out_msg, uint32_t *out_ts) const
-{
-	if (!source_name || !source_name[0]) return false;
-	for (int i = 0; i < _entry_count; i++) {
-		int pos = (_head_index - i + MAX_UNREAD_MSGS) % MAX_UNREAD_MSGS;
-		const MsgEntry &e = _entries[pos];
-		char sender[32] = {};
-		parseMessageOriginAndPath(e.origin, sender, sizeof(sender), nullptr);
-		if (strcmp(sender, source_name) != 0) continue;
-		out_msg = e.msg;
-		if (out_ts) *out_ts = e.timestamp;
-		return true;
-	}
-	return false;
-}
-
 int UnreadScreen::getContactMsgCount(const char *contact_name) const
 {
 	if (!contact_name || !contact_name[0]) return 0;
 	int count = 0;
 	for (int i = 0; i < _entry_count; i++) {
 		int pos = (_head_index - i + MAX_UNREAD_MSGS) % MAX_UNREAD_MSGS;
-		char sender[32] = {};
-		parseMessageOriginAndPath(_entries[pos].origin, sender, sizeof(sender), nullptr);
-		if (strcmp(sender, contact_name) == 0) count++;
+		if (strcmp(_entries[pos].from, contact_name) == 0) count++;
 	}
 	return count;
 }
@@ -205,14 +162,11 @@ bool UnreadScreen::getContactMsgAt(const char *contact_name, int idx,
 	for (int i = 0; i < _entry_count; i++) {
 		int pos = (_head_index - i + MAX_UNREAD_MSGS) % MAX_UNREAD_MSGS;
 		const MsgEntry &e = _entries[pos];
-		uint8_t path_len = OUT_PATH_UNKNOWN;
-		char sender[32] = {};
-		parseMessageOriginAndPath(e.origin, sender, sizeof(sender), &path_len);
-		if (strcmp(sender, contact_name) != 0) continue;
+		if (strcmp(e.from, contact_name) != 0) continue;
 		if (count == idx) {
 			out_msg = e.msg;
 			out_ts = e.timestamp;
-			if (out_path) *out_path = path_len;
+			if (out_path) *out_path = e.path_len;
 			return true;
 		}
 		count++;
@@ -266,18 +220,14 @@ int UnreadScreen::render(JoystickDisplay &display)
 		const MsgEntry *entry = getByListIndex(_selected);
 		if (!entry) { _details = false; return 200; }
 
-		char sender_name[32] = {};
-		uint8_t path_len = OUT_PATH_UNKNOWN;
-		parseMessageOriginAndPath(entry->origin, sender_name, sizeof(sender_name), &path_len);
-
 		char msg_safe[sizeof(entry->msg)];
 		sanitizeForDisplay(entry->msg, msg_safe, sizeof(msg_safe));
 
 		char route_line[48];
-		buildMessageRouteLineForName("", sender_name, path_len, route_line, sizeof(route_line));
+		buildMessageRouteLine("", entry->path_len, route_line, sizeof(route_line));
 
-		return renderMessageDetailView(display, _selected, _visible_unread_count, entry->timestamp,
-				sender_name[0] ? sender_name : "unknown",
+		return renderMessageDetailView(display, _selected, _visible_unread_count,
+				_task->localTime(entry->timestamp), entry->from,
 				route_line, msg_safe, _detail_scroll);
 	}
 
@@ -294,9 +244,10 @@ int UnreadScreen::render(JoystickDisplay &display)
 	for (int li = _list_scroll; li < _visible_unread_count && y < display.height() - 2; li++) {
 		const MsgEntry *entry = getByListIndex(li);
 		if (!entry) continue;
-		char origin_safe[sizeof(entry->origin)];
+		char origin[48], origin_safe[sizeof(origin)];
 		char msg_safe[sizeof(entry->msg)];
-		sanitizeForDisplay(entry->origin, origin_safe, sizeof(origin_safe));
+		formatMessageOrigin(entry->path_len, entry->from, origin, sizeof(origin));
+		sanitizeForDisplay(origin, origin_safe, sizeof(origin_safe));
 		sanitizeForDisplay(entry->msg,    msg_safe,    sizeof(msg_safe));
 		y = renderMessagePreviewEntry(display, y, li == _selected, origin_safe, msg_safe,
 				ROW_H, LINES_PER_MSG, 20, 10, 4);
@@ -324,17 +275,13 @@ bool UnreadScreen::handleInput(char key)
 		}
 		if (key == KEY_ENTER_LONG) {
 			if (!entry) return true;
-			/* Determine if this is a channel message by checking origin for '#' */
-			char origin_sender[32] = {};
-			uint8_t path_len_origin = OUT_PATH_UNKNOWN;
-			parseMessageOriginAndPath(entry->origin, origin_sender, sizeof(origin_sender),
-					&path_len_origin);
-			if (origin_sender[0] == '#') {
-				/* Channel message: channel name follows '#' in origin_sender.
+			/* A channel message's sender starts with '#' */
+			if (entry->from[0] == '#') {
+				/* Channel message: the channel name follows the '#'.
 				 * Resolve the channel slot by name — sendComposedMessage()
 				 * routes only by numeric index, so passing -1 here would let
 				 * the user compose and then silently fail to send (F3). */
-				const char *ch_name = origin_sender + 1;
+				const char *ch_name = entry->from + 1;
 				auto *mesh = _task->getMesh();
 				int ch_idx = -1;
 				ChannelDetails ch_lookup;
@@ -345,12 +292,12 @@ bool UnreadScreen::handleInput(char key)
 						break;
 					}
 				}
-				/* Unknown channel (e.g. long name truncated in origin[32]) —
-				 * can't reply without a valid slot; swallow the long-press. */
+				/* Unknown channel (removed since) — can't reply without a
+				 * valid slot; swallow the long-press. */
 				if (ch_idx < 0) return true;
 				_task->setComposeChannel(ch_idx, ch_name);
 				char at_buf[38];
-				if (buildChannelReplyPrefix(entry->msg, path_len_origin,
+				if (buildChannelReplyPrefix(entry->msg, entry->path_len,
 						at_buf, sizeof(at_buf))) {
 					_task->gotoT9InputScreenWithPrefix(at_buf);
 				} else {
@@ -383,6 +330,14 @@ ChannelsScreen::ChannelsScreen(JoystickUITask *task, mesh::RTCClock *rtc)
 	  _msg_details(false), _msg_detail_scroll(0)
 {
 	_msg_channel[0] = '\0';
+	_key_name[0] = _key_hex[0] = '\0';
+}
+
+void ChannelsScreen::showKey(const char *name, const uint8_t *psk)
+{
+	snprintf(_key_name, sizeof(_key_name), "%s", name);
+	mesh::Utils::toHex(_key_hex, psk, 16);
+	_key_hex[32] = '\0';
 }
 
 int ChannelsScreen::getChannelCount() const
@@ -410,6 +365,19 @@ bool ChannelsScreen::getChannelByListIndex(int listIdx, ChannelDetails &ch, int 
 
 int ChannelsScreen::render(JoystickDisplay &display)
 {
+	if (_key_hex[0]) {
+		char half[17];
+		renderScreenHeader(display, "Channel key", 0, 0);
+		display.drawTextEllipsized(0, kContentY, display.width(), _key_name);
+		display.setColor(JoystickDisplay::LIGHT);
+		snprintf(half, sizeof(half), "%.16s", _key_hex);
+		display.drawTextLeftAlign(0, kContentY + 13, half);
+		display.drawTextLeftAlign(0, kContentY + 24, &_key_hex[16]);
+		display.setColor(JoystickDisplay::GREEN);
+		display.drawTextLeftAlign(0, kContentY + 38, "Press OK to close");
+		return 1000;
+	}
+
 	/* Message view */
 	if (_show_msgs) {
 		int total = _task->getChannelPreviewCountFor(_msg_channel);
@@ -443,7 +411,7 @@ int ChannelsScreen::render(JoystickDisplay &display)
 			formatHopCount(path_len, hop_buf, sizeof(hop_buf));
 			snprintf(source_with_hops, sizeof(source_with_hops), "%s %s", _msg_channel, hop_buf);
 
-			return renderMessageDetailView(display, _msg_scroll, total, ts,
+			return renderMessageDetailView(display, _msg_scroll, total, _task->localTime(ts),
 					source_with_hops, "", msg_safe,
 					_msg_detail_scroll);
 		}
@@ -463,7 +431,7 @@ int ChannelsScreen::render(JoystickDisplay &display)
 			char msg_safe[96];
 			sanitizeForDisplay(msg, msg_safe, sizeof(msg_safe));
 			char time_buf[12];
-			formatClockHM(ts, time_buf, sizeof(time_buf));
+			formatClockHM(_task->localTime(ts), time_buf, sizeof(time_buf));
 			y = renderMessagePreviewEntry(display, y, i == _msg_scroll,
 					time_buf, msg_safe, ROW_H, LINES_PER_MSG, 20, 10, 4);
 		}
@@ -504,6 +472,11 @@ int ChannelsScreen::render(JoystickDisplay &display)
 
 bool ChannelsScreen::handleInput(char key)
 {
+	if (_key_hex[0]) {
+		if (key == KEY_ENTER || key == KEY_CANCEL || key == KEY_HOME) _key_hex[0] = '\0';
+		return true;
+	}
+
 	/* Message view input */
 	if (_show_msgs) {
 		int total = _task->getChannelPreviewCountFor(_msg_channel);
@@ -596,16 +569,16 @@ bool ChannelsScreen::handleInput(char key)
 			return true;
 		}
 		if (_selected == ch_count) {
-			_task->setComposeChannel(-2, "+Join #channel");
+			_task->setComposeChannel(COMPOSE_JOIN_HASHTAG, "+Join #channel");
 			_task->gotoT9InputScreen();
 			return true;
 		}
 		if (_selected == ch_count + 1) {
-			_task->setComposeChannel(-3, "+Join private");
+			_task->setComposeChannel(COMPOSE_JOIN_PRIVATE, "+Join: name");
 			_task->gotoT9InputScreen();
 			return true;
 		}
-		_task->setComposeChannel(-4, "+Create private");
+		_task->setComposeChannel(COMPOSE_CREATE_PRIVATE, "+Create: name");
 		_task->gotoT9InputScreen();
 		return true;
 	}

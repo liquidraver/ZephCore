@@ -149,7 +149,7 @@ static bool sendBinaryReqHelper(JoystickUITask *task, const uint8_t *contact_pub
 void RepeaterAdminScreen::onReqResponse(const uint8_t *pub_key_prefix,
 										const uint8_t *data, uint8_t data_len)
 {
-	if (memcmp(_contact_pubkey, pub_key_prefix, 4) != 0) return;
+	if (!isFor(pub_key_prefix)) return;
 	if (_pending != PENDING_BINARY_STATUS && _pending != PENDING_BINARY_NEIGHBOURS &&
 		_pending != PENDING_BINARY_TELEMETRY && _pending != PENDING_BINARY_OWNER_INFO) return;
 

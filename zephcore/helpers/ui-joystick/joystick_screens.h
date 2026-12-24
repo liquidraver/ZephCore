@@ -86,7 +86,6 @@ class AdvertScreen : public UIScreen {
 	int _selected;
 	int _last_rendered_selected;
 	uint32_t _marquee_start_ms;
-	bool _settings_open;
 	struct AdvertPath _recent_adverts[16];
 	int _recent_advert_count;
 	uint32_t _recent_refresh_at;
@@ -210,11 +209,15 @@ class ChannelsScreen : public UIScreen {
 	int _msg_scroll;
 	bool _msg_details;
 	int _msg_detail_scroll;
+	char _key_name[32];
+	char _key_hex[33];  /* a new channel's key on show, "" = none */
 
 	int getChannelCount() const;
 	bool getChannelByListIndex(int listIdx, ChannelDetails &ch, int *slot_out = nullptr) const;
 public:
 	ChannelsScreen(JoystickUITask *task, mesh::RTCClock *rtc);
+	/* Show a new channel's 16-byte key until a key press. */
+	void showKey(const char *name, const uint8_t *psk);
 	int render(JoystickDisplay &display) override;
 	bool handleInput(char c) override;
 };
@@ -327,7 +330,9 @@ public:
 	CountdownScreen(JoystickUITask *task);
 	int render(JoystickDisplay &display) override;
 	bool handleInput(char c) override;
-	void onExit() override;
+	/* Sounds the alarm once the time is up. Called on every pass of the UI
+	 * loop: the countdown runs on with the screen off, locked or left. */
+	void checkAlarm();
 };
 
 /* ===== SnakeScreen ===== */
@@ -450,7 +455,8 @@ class UnreadScreen : public UIScreen {
 
 	struct MsgEntry {
 		uint32_t timestamp;
-		char origin[32];
+		char from[33];     /* contact name, or '#' and the channel name */
+		uint8_t path_len;  /* as received, or an OUT_PATH_SENT* status */
 		char msg[240];
 		bool read;
 	};
@@ -482,13 +488,10 @@ public:
 	 *                       (used for sent messages, and for received messages
 	 *                       when a BLE phone is connected and will sync them). */
 	void addPreview(uint8_t path_len, const char *from_name, const char *msg,
-			bool initially_read = false);
-	/* Update the origin prefix of an existing sent-message entry to reflect
-	 * delivery outcome. Looks up by (timestamp, contact_name) — these are
-	 * unique-per-second for outgoing DMs. */
+			uint32_t timestamp, bool initially_read = false);
+	/* Record the outcome of a sent message, found by the timestamp it was
+	 * sent with (unique) and its contact. */
 	void markSentEntryStatus(uint32_t ts, const char *contact_name, bool delivered);
-	bool getStoredMessageForSourceAt(const char *source, uint32_t ts, const char *&out_msg) const;
-	bool getLatestStoredMessageForSource(const char *source, const char *&out_msg, uint32_t *out_ts = nullptr) const;
 	int getContactMsgCount(const char *contact_name) const;
 	bool getContactMsgAt(const char *contact_name, int idx, const char *&out_msg,
 						 uint32_t &out_ts, uint8_t *out_path = nullptr) const;
@@ -510,6 +513,8 @@ public:
 	void onCliResponse(const char *text);
 	void onReqResponse(const uint8_t *pub_key_prefix, const uint8_t *data, uint8_t data_len);
 	void onPacketSent();
+	/* The node this screen talks to; prefix is at least 6 bytes. */
+	bool isFor(const uint8_t *pub_key_prefix) const { return memcmp(_contact_pubkey, pub_key_prefix, 6) == 0; }
 	int render(JoystickDisplay &display) override;
 	bool handleInput(char c) override;
 	void onExit() override;

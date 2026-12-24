@@ -217,40 +217,30 @@ static inline int buildWrappedLines(const char *src, int chars_per_line,
 	return total;
 }
 
-/* ===== parseMessageOriginAndPath ===== */
-static inline void parseMessageOriginAndPath(const char *origin,
-		char *sender_out, size_t sender_out_len,
-		uint8_t *path_len_out)
+/* ===== formatMessageOrigin ===== */
+/* "(route) sender:": D = received over a path, a number = hops flooded,
+ * >> = sent, >>+ = delivered, >>X = no ACK. */
+[[maybe_unused]] static inline void formatMessageOrigin(uint8_t path_len, const char *from,
+		char *out, size_t out_len)
 {
-	if (sender_out_len == 0) return;
-	sender_out[0] = '\0';
-	if (path_len_out) *path_len_out = OUT_PATH_UNKNOWN;
-	if (!origin || !origin[0]) return;
+	const char *mark = path_len == OUT_PATH_UNKNOWN ? "D"
+		: path_len == OUT_PATH_SENT ? ">>"
+		: path_len == OUT_PATH_SENT_HEARD ? ">>+"
+		: path_len == OUT_PATH_SENT_UNHEARD ? ">>X" : nullptr;
 
-	if (origin[1] == 'D') {
-		sscanf(origin, "(D) %31[^:]", sender_out);
-		return;
-	}
-	if (origin[1] == '>') {
-		sscanf(origin, "(>>) %31[^:]", sender_out);
-		if (path_len_out) *path_len_out = OUT_PATH_SENT;
-		return;
-	}
-	int hops = 0;
-	if (sscanf(origin, "(%d) %31[^:]", &hops, sender_out) >= 1) {
-		if (path_len_out) *path_len_out = (hops <= 0) ? 0 : (uint8_t)hops;
-	}
+	if (mark) snprintf(out, out_len, "(%s) %s:", mark, from);
+	else snprintf(out, out_len, "(%d) %s:", (int)(path_len & 63), from);
 }
 
-/* ===== buildMessageRouteLineForName ===== */
-static inline void buildMessageRouteLineForName(const char *origin_label,
-		const char * /*contact_name*/,
+/* ===== buildMessageRouteLine ===== */
+static inline void buildMessageRouteLine(const char *origin_label,
 		uint8_t path_len,
 		char *out, size_t out_len)
 {
 	if (out_len == 0) return;
 	char hop_text[24];
-	formatHopCount(path_len, hop_text, sizeof(hop_text));
+	/* A message without a hop count came over a path; it was not flooded. */
+	formatHopCount(path_len == OUT_PATH_UNKNOWN ? 0 : path_len, hop_text, sizeof(hop_text));
 	if (origin_label && origin_label[0]) {
 		strncpy(out, origin_label, out_len - 1);
 		out[out_len - 1] = '\0';
@@ -416,6 +406,13 @@ static const float kScreenGpsDeg2Rad = 3.14159265f / 180.0f;
 	return fmodf(b + 360.0f, 360.0f);
 }
 
+/* Heading moved 35 % of the way to `bearing`, the short way round. */
+[[maybe_unused]] static inline float gpsSmoothHeading(float heading, float bearing)
+{
+	float d = fmodf(bearing - heading + 540.0f, 360.0f) - 180.0f;
+	return fmodf(heading + d * 0.35f + 360.0f, 360.0f);
+}
+
 [[maybe_unused]] static inline const char *compassDir(float bearing)
 {
 	int idx = (int)((bearing + 22.5f) / 45.0f) % 8;
@@ -573,7 +570,7 @@ static inline void leaveComposeInput(JoystickUITask *task)
 {
 	if (task->isComposeContact()) {
 		task->gotoContactsScreen();
-	} else if (task->getComposeChannelIndex() != -1) {
+	} else if (task->getComposeChannelIndex() != COMPOSE_NONE) {
 		task->gotoChannelsScreen();
 	} else {
 		task->gotoHomeScreen();

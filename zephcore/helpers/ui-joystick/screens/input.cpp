@@ -55,7 +55,13 @@ int T9InputScreen::render(JoystickDisplay &display)
 	}
 
 	char display_text[258];
-	snprintf(display_text, sizeof(display_text), "%s|", _input);
+	if (_task->getComposeChannelIndex() == COMPOSE_JOIN_KEY) {
+		/* Longer than a line: how many digits, and the last ones */
+		snprintf(display_text, sizeof(display_text), "%d/%d %s|", _cursor, CHANNEL_KEY_HEX_LEN,
+				 _input + (_cursor > 14 ? _cursor - 14 : 0));
+	} else {
+		snprintf(display_text, sizeof(display_text), "%s|", _input);
+	}
 	display.drawTextLeftAlign(0, 10, display_text);
 
 	renderT9Keypad(display, getT9KeyLabels(_kb_mode_letters, false), _selected_key, 22);
@@ -101,7 +107,17 @@ bool T9InputScreen::handleInput(char c)
 			return true;
 		}
 		if (_selected_key == 11) {      /* send */
-			if (_cursor > 0) {
+			if (_cursor > 0 && _task->isChannelInput()) {
+				JoystickUITask::ChannelInputResult r = _task->submitChannelInput(_input);
+				resetT9State(_last_key, _letter_index, _last_press_time);
+				if (r == JoystickUITask::CHANNEL_INPUT_RETRY) return true;
+				clearInput();
+				if (r == JoystickUITask::CHANNEL_INPUT_NEXT) {
+					_kb_mode_letters = false;
+					return true;
+				}
+				_kb_mode_letters = true;
+			} else if (_cursor > 0) {
 				if (_task->sendComposedMessage(_input))
 					_task->showAlert("Message sent", 1000);
 				else
@@ -122,6 +138,7 @@ bool T9InputScreen::handleInput(char c)
 	}
 
 	if (c == KEY_CANCEL || c == KEY_HOME) {
+		if (_task->getComposeChannelIndex() == COMPOSE_JOIN_KEY) clearInput();  /* a key is never kept as a draft */
 		if (_cursor > 0) {
 			_confirm_exit = true;
 			_confirm_selected = 0;

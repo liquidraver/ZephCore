@@ -120,6 +120,20 @@ discover list and a joined #channel. They are now saved, and a new node name rea
   contact directly.
 - The path editor refuses letters that are not hexadecimal.
 
+## Joystick screens: messages, private channels and the alarm
+
+- **Sent messages stay in the chat.** Before, a message disappeared from the contact's chat as soon as it was delivered or had
+  failed. The detail view shows `sent+` when it was delivered and `sent?` when no answer came.
+- **"Delivered" is right more often.** A late confirmation of an earlier try now counts. Before, it was ignored, the message
+  was shown as failed, and the contact's known path was thrown away.
+- **Private channels work.** "Join private" asks for the name and then the 32-digit key. "Create private" makes a new
+  channel and shows its key so that you can pass it on. Write it down: the screen does not show it again, but the phone app
+  can.
+- **The countdown alarm always sounds**, also with the screen off or locked, or after you leave the countdown.
+- Message times follow the time zone (`set tz.offset`), the GPS heading no longer jumps when it passes north, and
+  the repeater admin screen ignores answers from other nodes.
+- The "Settings" entries in Contacts and Advert, which did nothing, are gone.
+
 ## A full message queue no longer skips a message
 
 A companion keeps messages while no app is connected. If that queue was full and another message arrived while the app was

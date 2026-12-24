@@ -143,7 +143,7 @@ void ContactsScreen::openForPubKey(const uint8_t *prefix, int prefix_len)
 		if (!_task->getMesh()->getContactByIdx(i, c)) continue;
 		if (!matchesFilter(c, _filter)) continue;
 		if (memcmp(c.id.pub_key, prefix, prefix_len) == 0) {
-			_selected = list_idx + 2;
+			_selected = list_idx + 1;
 			break;
 		}
 		list_idx++;
@@ -319,9 +319,8 @@ int ContactsScreen::render(JoystickDisplay &display)
 			char msg_safe[480];
 			sanitizeForDisplay(msg, msg_safe, sizeof(msg_safe));
 			char route_line[48];
-			buildMessageRouteLineForName("contact", _active_contact.name, path_len,
-										 route_line, sizeof(route_line));
-			return renderMessageDetailView(display, _chat_selected, total, ts,
+			buildMessageRouteLine("contact", path_len, route_line, sizeof(route_line));
+			return renderMessageDetailView(display, _chat_selected, total, _task->localTime(ts),
 										   _active_contact.name, route_line, msg_safe,
 										   _chat_detail_scroll);
 		}
@@ -339,7 +338,7 @@ int ContactsScreen::render(JoystickDisplay &display)
 			uint8_t path_len = OUT_PATH_UNKNOWN;
 			if (!_task->getContactMsgAt(_active_contact.name, i, msg, ts, &path_len)) continue;
 			char time_buf[12], msg_safe[192];
-			formatClockHM(ts, time_buf, sizeof(time_buf));
+			formatClockHM(_task->localTime(ts), time_buf, sizeof(time_buf));
 			sanitizeForDisplay(msg, msg_safe, sizeof(msg_safe));
 			y = renderMessagePreviewEntry(display, y, i == _chat_selected,
 										  time_buf, msg_safe, ROW_H, LINES_PER_MSG, 20, 10, 4);
@@ -410,7 +409,7 @@ int ContactsScreen::render(JoystickDisplay &display)
 
 	/* Contact list */
 	int contactCount = getFilteredContactCount();
-	int itemCount = 2 + contactCount;
+	int itemCount = 1 + contactCount;  /* the filter, then the contacts */
 
 	renderScreenHeader(display, "Contacts", _selected, itemCount);
 
@@ -422,16 +421,14 @@ int ContactsScreen::render(JoystickDisplay &display)
 	for (int i = start; i < itemCount && i < start + UI_RECENT_LIST_SIZE; i++) {
 		char line[48];
 		if (i == 0) {
-			snprintf(line, sizeof(line), "Settings");
-		} else if (i == 1) {
 			snprintf(line, sizeof(line), "Filter: %s", kFilterLabels[_filter & 3]);
 		} else {
 			ContactInfo c;
-			if (!getFilteredContactByIndex(i - 2, c)) continue;
+			if (!getFilteredContactByIndex(i - 1, c)) continue;
 			display.translateUTF8ToBlocks(line, c.name, sizeof(line));
 		}
-		renderMenuListText(display, y, i == _selected, line, i >= 2, 450, _header_marquee_ms);
-		if (i == 1) {
+		renderMenuListText(display, y, i == _selected, line, i >= 1, 450, _header_marquee_ms);
+		if (i == 0) {
 			display.setColor(JoystickDisplay::LIGHT);
 			display.drawRect(0, y + kLineH, display.width(), 1);
 		}
@@ -709,19 +706,17 @@ bool ContactsScreen::handleInput(char key)
 
 	/* Contact list input */
 	int contactCount = getFilteredContactCount();
-	int itemCount = 2 + contactCount;
+	int itemCount = 1 + contactCount;  /* the filter, then the contacts */
 
 	if (handleCommonListNavigation(key, _selected, itemCount)) return true;
 
 	if (key == KEY_ENTER) {
-		if (_selected == 0) { return true; } /* Settings placeholder — no action yet */
-		if (_selected == 1) {
+		if (_selected == 0) {
 			_filter = (_filter + 1) % 4;
-			_selected = 1;
 			return true;
 		}
 		ContactInfo c;
-		if (getFilteredContactByIndex(_selected - 2, c)) {
+		if (getFilteredContactByIndex(_selected - 1, c)) {
 			_active_contact = c;
 			_active_contact_valid = true;
 			_submenu_selected = 0;

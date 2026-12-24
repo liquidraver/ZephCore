@@ -38,6 +38,25 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   CompanionMesh::addPendingAck CompanionMesh::findAndRemoveAck
   CompanionMesh::countMissedAcks CompanionMesh::processAck
   COMMAND_ERROR_IS_FATAL ANY)
+set(JOYSTICK_UI "${PRODUCTION}/helpers/ui-joystick")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JOYSTICK_UI}/screens/messaging.cpp"
+  "${JOYSTICK_UI}/screens/screen_helpers.h" "${JOYSTICK_UI}/joystick_ui_task.cpp")
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${JOYSTICK_UI}/screens/messaging.cpp" "${CMAKE_CURRENT_BINARY_DIR}/joystick_messages.inc"
+  UnreadScreen::normalizeUnreadState UnreadScreen::addPreview UnreadScreen::markSentEntryStatus
+  UnreadScreen::getContactMsgCount UnreadScreen::getContactMsgAt
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${JOYSTICK_UI}/joystick_ui_task.cpp" "${CMAKE_CURRENT_BINARY_DIR}/joystick_sends.inc"
+  JoystickUITask::doPendingSend JoystickUITask::processPendingRetries JoystickUITask::tryMatchPendingAck
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${JOYSTICK_UI}/screens/screen_helpers.h" "${CMAKE_CURRENT_BINARY_DIR}/joystick_helpers.inc"
+  formatMessageOrigin gpsSmoothHeading
+  COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
   unit/packet_tests.cpp
@@ -83,6 +102,7 @@ add_executable(zephcore_unit
   unit/companion_serial_tests.cpp
   unit/offline_queue_tests.cpp
   unit/pending_ack_tests.cpp
+  unit/joystick_message_tests.cpp
   unit/route_hold_tests.cpp
   unit/chat_contacts_tests.cpp
   unit/client_acl_tests.cpp

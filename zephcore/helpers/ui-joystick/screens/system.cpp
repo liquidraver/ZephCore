@@ -568,14 +568,13 @@ bool BLECodeScreen::handleInput(char c)
 	return false;
 }
 
-static const int ADVERT_ITEM_SETTINGS = 0;
-static const int ADVERT_ITEM_SEND_ZEROHOP = 1;
-static const int ADVERT_ITEM_SEND_FLOOD = 2;
-static const int ADVERT_ITEM_BASE_COUNT = 3;
+static const int ADVERT_ITEM_SEND_ZEROHOP = 0;
+static const int ADVERT_ITEM_SEND_FLOOD = 1;
+static const int ADVERT_ITEM_BASE_COUNT = 2;
 
 AdvertScreen::AdvertScreen(JoystickUITask *task, mesh::RTCClock *rtc)
 	: _task(task), _rtc(rtc), _selected(0), _last_rendered_selected(-1),
-	  _marquee_start_ms(0), _settings_open(false),
+	  _marquee_start_ms(0),
 	  _recent_advert_count(0), _recent_refresh_at(0)
 {
 	memset(_recent_adverts, 0, sizeof(_recent_adverts));
@@ -607,13 +606,6 @@ bool AdvertScreen::getRecentAdvertByIndex(int idx, struct AdvertPath &path) cons
 
 int AdvertScreen::render(JoystickDisplay &display)
 {
-	if (_settings_open) {
-		renderScreenHeader(display, "Advert settings", 0, 0);
-		display.setColor(JoystickDisplay::GREEN);
-		display.drawTextCentered(display.width() / 2, 28, "No settings yet");
-		return 1000;
-	}
-
 	refreshRecentAdverts();
 	int recent_count = getRecentAdvertCount();
 	int item_count = ADVERT_ITEM_BASE_COUNT + recent_count;
@@ -630,9 +622,7 @@ int AdvertScreen::render(JoystickDisplay &display)
 	int y = kContentY + 1;
 	for (int i = start; i < item_count && i < start + UI_RECENT_LIST_SIZE; i++) {
 		char line[48];
-		if (i == ADVERT_ITEM_SETTINGS) {
-			snprintf(line, sizeof(line), "Settings");
-		} else if (i == ADVERT_ITEM_SEND_ZEROHOP) {
+		if (i == ADVERT_ITEM_SEND_ZEROHOP) {
 			snprintf(line, sizeof(line), "Send advert 0hop");
 		} else if (i == ADVERT_ITEM_SEND_FLOOD) {
 			snprintf(line, sizeof(line), "Send advert flood");
@@ -655,14 +645,6 @@ int AdvertScreen::render(JoystickDisplay &display)
 
 bool AdvertScreen::handleInput(char key)
 {
-	if (_settings_open) {
-		if (key == KEY_CANCEL || key == KEY_HOME || key == KEY_ENTER) {
-			_settings_open = false;
-			return true;
-		}
-		return false;
-	}
-
 	int item_count = ADVERT_ITEM_BASE_COUNT + getRecentAdvertCount();
 	if (item_count < ADVERT_ITEM_BASE_COUNT) item_count = ADVERT_ITEM_BASE_COUNT;
 	if (handleCommonListNavigation(key, _selected, item_count)) return true;
@@ -671,10 +653,6 @@ bool AdvertScreen::handleInput(char key)
 		const char *node_name = _task->getPrefs() ? _task->getPrefs()->node_name : "Node";
 		auto *mesh = _task->getMesh();
 
-		if (_selected == ADVERT_ITEM_SETTINGS) {
-			_settings_open = true;
-			return true;
-		}
 		if (_selected == ADVERT_ITEM_SEND_ZEROHOP) {
 			mesh::Packet *pkt = mesh->createSelfAdvert(node_name);
 			if (pkt) { mesh->sendZeroHop(pkt); _task->showAlert("Advert 0hop sent", 1000); }
@@ -782,7 +760,7 @@ void GPSSettingsScreen::sampleGPS()
 
 	if (dist >= GPS_HEADING_MIN_M) {
 		float bearing = gpsBearingDeg(_prev_lat_e6, _prev_lon_e6, lat, lon);
-		_heading_deg = _heading_deg * 0.65f + bearing * 0.35f;
+		_heading_deg = _heading_valid ? gpsSmoothHeading(_heading_deg, bearing) : bearing;
 		_heading_valid = true;
 		_heading_hold_until = now + GPS_HEADING_HOLD_MS;
 	} else if (now > _heading_hold_until) {
