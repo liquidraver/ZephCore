@@ -6,6 +6,7 @@
 #include "gdfu_target.h"
 #include "gdfu_session.h"
 #include "../../helpers/pm_sleep_guard.h"
+#include "../../helpers/reset_ram.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -35,15 +36,9 @@ LOG_MODULE_REGISTER(gdfu_target);
 /* Longest wait for a frame, so the session timeouts are checked. */
 #define RX_WINDOW_MS 2000
 
-/* Survives the reset and the bootloader, as ZephyrRTCClock's backup time. */
-#if defined(CONFIG_SOC_FAMILY_ESPRESSIF_ESP32)
-#define REQUEST_ATTR Z_GENERIC_SECTION(.rtc_noinit)
-#else
-#define REQUEST_ATTR __noinit
-#endif
 #define REQUEST_MAGIC 0x47444600U   /* "GDF", profile in the low byte */
-static REQUEST_ATTR uint32_t request;
-static REQUEST_ATTR int32_t max_tx_power;   /* valid with the request */
+static ZC_RESET_RAM uint32_t request;
+static ZC_RESET_RAM int32_t max_tx_power;   /* valid with the request */
 static uint8_t profile;
 
 static const struct device *const radio = DEVICE_DT_GET(DT_ALIAS(lora0));

@@ -40,7 +40,7 @@ int zephcore_boot_reset_cause_str(char *buf, size_t cap, bool hints);
 uint32_t zephcore_boot_reset_cause_labelled(void);
 
 /* The fatal error that ended the previous run (helpers/fatal_reboot.c). pc
- * and lr are 0 on Xtensa. */
+ * and lr are 0 when the exception left no usable frame. */
 struct zephcore_crash {
 	uint32_t reason;        /* K_ERR_* */
 	uint32_t pc;

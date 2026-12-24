@@ -22,7 +22,6 @@ LOG_MODULE_REGISTER(zephcore_server_main, CONFIG_ZEPHCORE_MAIN_LOG_LEVEL);
 #include <zephyr/sys/ring_buffer.h>
 #include <zephyr/drivers/hwinfo.h>
 #include <zephyr/sys/reboot.h>
-#include "oled_power.h"
 #include "boot_prefs.h"
 
 /* BLE controller assert handler — BT is compiled even for the servers (via zephcore_common.conf) */
@@ -763,10 +762,8 @@ int server_main(const ServerRole &role)
 		if (mc_display_init() == 0) {
 			mc_display_off();
 		}
-#else
-		oled_sleep();
 #endif
-		gps_ensure_power_state(false);
+		gps_park();
 		gdfu_target_run();
 		(void)rtc_clock.getCurrentTime();  /* backs the time up for the next boot */
 		sys_reboot(SYS_REBOOT_COLD);
@@ -822,9 +819,6 @@ int server_main(const ServerRole &role)
 	 * transitions to STATUS page.  Display sleeps after auto-off timeout;
 	 * user button is the only wake source for a server. */
 	ui_init();
-#if !IS_ENABLED(CONFIG_ZEPHCORE_UI_DISPLAY)
-	oled_sleep();
-#endif
 
 	/* Log environment sensor availability */
 	if (env_sensors_available()) {

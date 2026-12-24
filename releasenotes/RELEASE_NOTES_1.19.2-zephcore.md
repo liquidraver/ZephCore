@@ -177,6 +177,15 @@ freezes the companion for a few seconds.
   over which radio the others were last reached.
 - Removing the default region with `region remove` ends its use at once instead of at the next restart.
 
+## Smaller fixes
+
+- `set radio.rxgain` always takes effect at once. Sent while the node was transmitting, it was answered with OK but ignored until
+  the next restart.
+- `start gdfu` now switches the GPS off while it waits for the update, as intended.
+- After a crash, ESP32 boards also report where it happened in `get pwrmgt.bootreason`; before, they often reported nothing, and the
+  ESP32-S3 never the address.
+- On boards without a display the node no longer writes to a fixed I2C address where a display might have been.
+
 ## USB console of ESP32 boards
 
 On boards whose console is the ESP32's own USB port, anything sent while the board was starting left the console deaf:

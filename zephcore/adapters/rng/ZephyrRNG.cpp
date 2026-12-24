@@ -346,15 +346,16 @@ void ZephyrRNG::mixIdentitySeed(uint8_t *out, size_t out_len,
 	/* Stage 4: hardware-timing entropy, 200 ms of the two-clock beat. Skipped
 	 * where no independent slow clock exists, and on POSIX (the simulated clock
 	 * does not advance while this loop spins). */
+	bool beat_ok = false;
 #if defined(HAVE_TWO_CLOCK_BEAT) && !defined(CONFIG_ARCH_POSIX)
 	struct beat_stats js = {};
-	bool health_ok = sample_two_clock_beat(pool, sizeof(pool), 112, 200, &js);
+	beat_ok = sample_two_clock_beat(pool, sizeof(pool), 112, 200, &js);
 	report_beat("stage4 beat 200ms", &js);
-	if (!health_ok) {
+	if (!beat_ok) {
 		RNG_RPT("[RNG] stage4 FAILED — resampling at 400ms\n");
-		health_ok = sample_two_clock_beat(pool, sizeof(pool), 112, 400, &js);
+		beat_ok = sample_two_clock_beat(pool, sizeof(pool), 112, 400, &js);
 		report_beat("stage4 beat 400ms", &js);
-		if (!health_ok) {
+		if (!beat_ok) {
 			RNG_RPT("[RNG] stage4 STILL FAILING — continuing with mixed sources\n");
 		}
 	}
@@ -387,6 +388,12 @@ void ZephyrRNG::mixIdentitySeed(uint8_t *out, size_t out_len,
 #endif
 	RNG_RPT("[RNG] === end (extracting %u bytes via AES-256-CTR) ===\n",
 	       (unsigned)out_len);
+
+	/* Both draws failed and no beat: what is left is the public device ID.
+	 * Reboot and try again, as random() does. */
+	if (rc1 != 0 && rc5 != 0 && !beat_ok) {
+		Utils::cryptoPanicReboot("no entropy source for the identity");
+	}
 
 	/* Final conditioning: AES-256-CTR over the pool. Extracts a 32-byte
 	 * AES key via SHA-256(pool), then expands to out_len bytes via

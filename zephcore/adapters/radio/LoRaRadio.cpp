@@ -1038,7 +1038,7 @@ uint32_t LoRaRadio::getEstAirtimeFor(int len_bytes)
 
 float LoRaRadio::packetScore(float snr, int packet_len)
 {
-	int sf = _prefs->sf;
+	int sf = getActiveSpreadingFactor();
 	if (sf < 7 || sf > 12) return 0.0f;
 	if (snr < lora_snr_threshold[sf - 7]) return 0.0f;
 
@@ -1783,9 +1783,8 @@ bool LoRaRadio::setRxBoost(bool enable)
 	_rx_boost_enabled = enable;
 	LOG_INF("RX boost %s (+3dB sensitivity, +2mA)",
 		enable ? "enabled" : "disabled");
-	if (atomic_get(&_in_recv_mode)) {
-		hwSetRxBoost(enable);
-	}
+	/* In any state: the drivers write it at the next RX entry otherwise. */
+	hwSetRxBoost(enable);
 	return true;
 }
 

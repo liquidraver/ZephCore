@@ -3,7 +3,7 @@
 Usage: extract_sx126x_helpers.py <0003 patch> <helpers.inc> <lora_radio_zc.c> <zc.inc>
                                  <sx126x_zc.c> <sx126x_zc.inc> <0022 patch> <lbm.inc>
                                  <0023 patch> <serial_esp32_usb.inc> <sx126x_stop.inc>
-                                 <0021 patch> <lora_radio_abort.inc>
+                                 <0021 patch> <lora_radio_abort.inc> <sx126x_rx_boost.inc>
 
 The chip helpers come from the added lines of patch 0003 and the LoRa Basics
 Modem CRC-flag check from patch 0022; the RX enable of the ESP32 USB
@@ -17,6 +17,7 @@ from pathlib import Path
 
 HELPERS = ("sx126x_retention_debug_check", "sx126x_apply_heltec_rx_patch", "sx126x_install_retention_list")
 STOP = ("sx126x_stop",)
+RX_BOOST = ("sx126x_set_rx_boost",)
 ABORT = ("lora_radio_op_abort",)
 ZC = ("op_is_rx", "zc_reset_rx_busy", "zc_now_stamp", "zc_cad_rx_note", "zc_cad_rx_resolve",
       "lora_radio_zc_rx_reset", "lora_radio_zc_count_dc_restart", "lora_radio_zc_irq_note",
@@ -32,7 +33,7 @@ SERIAL_ESP32_USB = ("serial_esp32_usb_irq_rx_enable",)
 def functions(source, names):
     found = []
     for name in names:
-        start = re.search(r"^(?:\[\[maybe_unused\]\] )?(?:static )?(?:inline )?\w+ \*?" + name + r"\(", source, re.M)
+        start = re.search(r"^(?:\[\[maybe_unused\]\] )?(?:static )?(?:inline )?\w+ \*?" + name + r"\([^;{]*\{", source, re.M)
         if start is None:
             raise ValueError("Driver function missing: " + name)
         opening = source.index("{", start.start())
@@ -59,6 +60,7 @@ if __name__ == "__main__":
     patch = Path(sys.argv[1]).read_text()
     Path(sys.argv[2]).write_text(extract(patch), encoding="utf-8")
     Path(sys.argv[11]).write_text(extract(patch, STOP), encoding="utf-8")
+    Path(sys.argv[14]).write_text(extract(patch, RX_BOOST), encoding="utf-8")
     Path(sys.argv[13]).write_text(extract(Path(sys.argv[12]).read_text(), ABORT,
                                           "drivers/lora/native/common/lora_radio.c"),
                                   encoding="utf-8")

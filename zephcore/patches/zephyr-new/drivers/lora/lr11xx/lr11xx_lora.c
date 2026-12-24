@@ -100,7 +100,7 @@ struct lr11xx_data {
 	struct k_work_q dio1_wq;
 
 	bool rx_boost_enabled;
-	bool rx_boost_applied;  /* RX boost register written to hardware */
+	bool rx_boost_applied;  /* what the chip has; a reset turns it off */
 
 	/* The chip is known to be in STDBY_RC (a packet ended the reception, or
 	 * a standby was issued), so the next RX entry needs no SetStandby. */
@@ -587,9 +587,9 @@ static int lr11xx_rx_prepare(const struct device *dev)
 	lr11xx_system_clear_irq_status(&data->hal_ctx, LR11XX_SYSTEM_IRQ_ALL_MASK);
 	lr11xx_apply_modem_config(data, cfg, false);
 
-	if (data->rx_boost_enabled && !data->rx_boost_applied) {
-		lr11xx_radio_cfg_rx_boosted(&data->hal_ctx, true);
-		data->rx_boost_applied = true;
+	if (data->rx_boost_applied != data->rx_boost_enabled) {
+		lr11xx_radio_cfg_rx_boosted(&data->hal_ctx, data->rx_boost_enabled);
+		data->rx_boost_applied = data->rx_boost_enabled;
 	}
 
 	return 0;
@@ -1064,10 +1064,8 @@ void lr11xx_set_rx_boost(const struct device *dev, bool enable)
 		if (dc) {
 			lora_radio_rx_restart(dev);
 		}
-	} else {
-		/* Applied at the next RX entry, with the radio configured */
-		data->rx_boost_applied = false;
 	}
+	/* Otherwise lr11xx_rx_prepare() writes it, with the radio configured */
 	k_mutex_unlock(&data->common.lock);
 }
 

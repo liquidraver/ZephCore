@@ -34,7 +34,6 @@ LOG_MODULE_REGISTER(zephcore_main, CONFIG_ZEPHCORE_MAIN_LOG_LEVEL);
 #if IS_ENABLED(CONFIG_ZEPHCORE_UI_DISPLAY)
 #include "display.h"
 #endif
-#include "oled_power.h"
 #include "led_gate.h"
 #include "buzzer_gate.h"
 #if IS_ENABLED(CONFIG_ZEPHCORE_UI_BUZZER)
@@ -1003,13 +1002,10 @@ int main(void)
 		}
 	}
 
-	/* Buttons, buzzer, display; without a display UI, put any OLED to sleep. */
+	/* Buttons, buzzer, display */
 	ui_init();
 #if IS_ENABLED(CONFIG_ZEPHCORE_UI_DESIGN_JOYSTICK)
 	joystick_ui_hooks_register(&joystick_ui_task, joystick_signal_refresh, joystick_signal_tx);
-#endif
-#if !IS_ENABLED(CONFIG_ZEPHCORE_UI_DISPLAY)
-	oled_sleep();
 #endif
 
 	if (gps_is_available()) {

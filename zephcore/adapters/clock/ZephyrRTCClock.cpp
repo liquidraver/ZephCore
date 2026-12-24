@@ -4,6 +4,7 @@
 
 #include "ZephyrRTCClock.h"
 #include "ZephyrRTCDiscover.h"
+#include <helpers/reset_ram.h>
 #include <zephyr/kernel.h>
 #include <zephyr/devicetree.h>
 
@@ -34,17 +35,10 @@ static void rtc_save(ZephyrRTCClock *clock)
 }
 #endif
 
-/* The last time read, kept across a reset that keeps RAM (reboot, crash,
- * watchdog), as upstream's ESP32RTCClock does. ESP32 keeps it in RTC slow
- * memory: the bootloader may reuse ordinary noinit RAM. Power-on leaves
- * garbage, which the magic rejects. */
-#if defined(CONFIG_SOC_FAMILY_ESPRESSIF_ESP32)
-#define RTC_BACKUP_ATTR Z_GENERIC_SECTION(.rtc_noinit)
-#else
-#define RTC_BACKUP_ATTR __noinit
-#endif
-static RTC_BACKUP_ATTR uint32_t _rtc_backup_time;
-static RTC_BACKUP_ATTR uint32_t _rtc_backup_magic;
+/* The last time read, kept across a reset that keeps RAM, as upstream's
+ * ESP32RTCClock does. */
+static ZC_RESET_RAM uint32_t _rtc_backup_time;
+static ZC_RESET_RAM uint32_t _rtc_backup_magic;
 #define RTC_BACKUP_MAGIC  0xAA55CC33
 #define RTC_TIME_MIN      1772323200  // 1 Mar 2026
 

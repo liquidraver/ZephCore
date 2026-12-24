@@ -52,6 +52,9 @@ struct sensor_entry {
 /* Worst case: every part present, INA3221 as three. */
 #define MAX_SENSORS 16
 static struct sensor_entry s_sensors[MAX_SENSORS];
+/* A driver keeps one sample between fetch and get, and two threads read:
+ * telemetry on the main thread, the Sensors page on the work queue. */
+static K_MUTEX_DEFINE(s_read_lock);
 static uint8_t s_count;
 
 /* Is this sensor usable? A node marked zephyr,deferred-init (a part behind a
@@ -292,12 +295,14 @@ int env_sensor_read(int index, struct env_sensor_reading *r)
 	}
 	const struct sensor_entry *e = &s_sensors[index];
 
+	k_mutex_lock(&s_read_lock, K_FOREVER);
 	int rc = power_monitor_pm(e, PM_DEVICE_ACTION_RESUME);
 
 	if (rc == 0) {
 		rc = read_entry(e, r);
 	}
 	power_monitor_suspend(e);
+	k_mutex_unlock(&s_read_lock);
 	return rc;
 #else
 	ARG_UNUSED(index);

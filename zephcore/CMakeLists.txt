@@ -403,7 +403,6 @@ target_sources(app PRIVATE
   # Captures the reset cause before anything consumes it; every role needs it
   # at boot, so it is never conditional.
   helpers/boot_info.c
-  helpers/oled_power.c
   helpers/fatal_reboot.c
   # LED master gate ("set leds on|off"). Always compiled: helpers/ui/ui_common.c
   # only exists in UI builds, but a headless repeater still drives lora-tx-led.
@@ -427,6 +426,11 @@ target_sources(app PRIVATE
   helpers/PrefsJson.cpp
   helpers/ConfigSerializer.cpp
 )
+if(CONFIG_XTENSA)
+  # The layout of the exception frame, for the crash record's pc and lr
+  set_source_files_properties(helpers/fatal_reboot.c PROPERTIES
+    INCLUDE_DIRECTORIES ${ZEPHYR_BASE}/arch/xtensa/include)
+endif()
 
 # Boot-time hardware-RTC auto-discovery (compact raw-I2C). Always compiled so
 # the zephcore_rtc_* symbols exist on every board; it self-stubs internally

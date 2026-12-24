@@ -55,7 +55,6 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_UART_CONSOLE) ||
 #include <adapters/transport/ZephyrUartStream.h>
 #include <ZephyrSensorManager.h>
 #include "../adapters/datastore/ZephyrFsFormat.h"
-#include "oled_power.h"
 #if IS_ENABLED(CONFIG_ZEPHCORE_UI_DISPLAY)
 #include "display.h"
 #endif
@@ -260,8 +259,6 @@ int main(void)
 	if (mc_display_init() == 0) {
 		mc_display_off();
 	}
-#else
-	oled_sleep();
 #endif
 
 	if (!data_store.hasRoleData()) {

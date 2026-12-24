@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "boot_info.h"
+#include "reset_ram.h"
 
 #if IS_ENABLED(CONFIG_ZEPHCORE_RESET_ON_FATAL_ERROR)
 
@@ -32,14 +33,16 @@
 #include <zephyr/sys/reboot.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
+#if defined(CONFIG_XTENSA)
+#include <xtensa_asm2_context.h>
+#include <xtensa_stack.h>
+#endif
 
 LOG_MODULE_REGISTER(zephcore_fatal, CONFIG_ZEPHCORE_BOARD_LOG_LEVEL);
 
 #define CRASH_MAGIC 0x7A43F417u
 
-/* Survives the warm reboot on nRF; on ESP32 the bootloader in between may
- * reuse the RAM, which the magic and check reject. */
-static __noinit struct {
+static ZC_RESET_RAM struct {
 	uint32_t magic;
 	struct zephcore_crash crash;
 	uint32_t check;
@@ -70,6 +73,18 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
 #elif defined(CONFIG_RISCV)
 		s_record.crash.pc = (uint32_t)esf->mepc;
 		s_record.crash.lr = (uint32_t)esf->ra;
+#elif defined(CONFIG_XTENSA)
+		/* The frame is the interrupted stack, whose first word points to
+		 * the saved registers. a0 has the caller's window size in its top
+		 * two bits. */
+		_xtensa_irq_stack_frame_raw_t *frame = (void *)esf;
+
+		if (xtensa_is_frame_pointer_valid(frame)) {
+			const _xtensa_irq_bsa_t *bsa = frame->ptr_to_bsa;
+
+			s_record.crash.pc = bsa->pc;
+			s_record.crash.lr = (bsa->a0 & 0x3FFFFFFFU) | (bsa->pc & 0xC0000000U);
+		}
 #endif
 	}
 	const char *name = k_thread_name_get(k_current_get());

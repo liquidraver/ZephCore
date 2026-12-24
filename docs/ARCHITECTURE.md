@@ -124,7 +124,7 @@ zephcore/
 │   ├── ContactInfo.h, ChannelDetails.h, NodePrefs.h  # Data structures
 │   ├── RateLimiter.h, IdentityStore.h, StatsFormatHelper.h
 │   ├── tz_offset.h               # Display timezone: quarter-hour checks, minutes, CLI/UI text (C and C++)
-│   ├── battery_curve.c/h, fatal_reboot.c, oled_power.c/h
+│   ├── battery_curve.c/h, fatal_reboot.c, reset_ram.h
 │   ├── sensors/                  # LPPDataHelpers, TimeSeriesData (upstream text); SensorRules (sensor alerts, series)
 │   ├── ui/                       # Shared UI plumbing: display, buzzer, multi-tap input, Doom
 │   ├── ui-button/                # Single-button page UI (pages, task)
@@ -939,8 +939,8 @@ deadline. Differences from upstream:
 - Protocol v2 FEM control is RX gain only, where the board wires `lna-bypass-gpios` (answered by `KissBoard` in
   `main_kiss_modem.cpp`, as upstream's board CLI would); boosted RX gain on SX126x, LR11xx and LR2021, not SX127x.
 Radio settings live in RAM only (upstream: the same); the identity is `/lfs/repeater/_main.id`, shared with the
-server roles. No UI: at boot the LEDs are driven off and a display is blanked (`mc_display_off()`, or
-`oled_sleep()` without the display UI), as a server leaves them after its auto-off. Host tests: `UNIT-KISS-*`
+server roles. No UI: at boot the LEDs are driven off and a display is blanked (`mc_display_off()`),
+as a server leaves them after its auto-off. Host tests: `UNIT-KISS-*`
 (`tests/unit/kiss_modem_tests.cpp`). Not released from `zephcore.yml`; the release workflow compiles it for rak4631
 and xiao_esp32c3. Build with `boards/common/kiss_modem.conf`.
 
@@ -1089,7 +1089,7 @@ Repeaters and room servers default to `CONFIG_ZEPHCORE_REPEATER_GPS_INTERVAL_SEC
 - **Deferred writes before a clean reboot or power-off:** `zephcore_persist_before_off()` writes a waiting lazy save first (companion: contacts, channels, prefs; servers: the ACL). Off the main thread it hands the write to the main loop and waits at most 5 s
 - `powerOff()` (CLI `poweroff`/`shutdown`, UI power-off, low-battery shutdown all end in `zephcore_power_off()`, `board/zephyr_poweroff.c`): `zephcore_loads_off()` (UI hook for heartbeat and display, GPS/sensor/buzzer rails off, every LoRa radio held in reset; also used by the servers' hibernate), sw0 SENSE armed (nRF), then the board's `zephcore,poweroff-gpios` driven inactive (a soft-power latch, or a GPIO-enabled rail the latch would keep on: RAK4631 P1.05 + WB_IO2, RAK3401 1W FEM enable + WB_IO2), System OFF
 - User I/O (`MainBoard::getGpio()/setGpio()`, the sensor's `io`): the lines of a `zephcore,user-io` node, one bit each (`bit`, `input`); outputs driven inactive at boot (`SYS_INIT`, every role), written output bits kept, inputs read live, as upstream's HT-CT62 board. No node: 0 / no-op, no code. No board in the tree has one yet
-- Upstream's pwrmgt getters: reset cause from `boot_info`, the last fatal error from `fatal_reboot.c`'s `__noinit` record (reason, pc, lr, thread; resolve pc with `addr2line` on the same build), shutdown reason from the `/lfs/shutdn` marker, battery voltage at boot
+- Upstream's pwrmgt getters: reset cause from `boot_info`, the last fatal error from `fatal_reboot.c`'s record in RAM a reset keeps (`helpers/reset_ram.h`: `__noinit`, on ESP32 RTC slow memory; reason, pc, lr, thread; resolve pc with `addr2line` on the same build), shutdown reason from the `/lfs/shutdn` marker, battery voltage at boot
 
 **Telemetry** (`REQ_TYPE_GET_TELEMETRY_DATA`, every role, upstream's shape): battery on channel 1, then `sensors.querySensors()` (`adapters/sensors/ZephyrSensorManager.cpp`): GPS position on channel 1 while the GPS is on and has a fix, each environment sensor and power-monitor channel found at boot on its own channel from 2 up (probe order), board-local analog sensors (T1000-E) on channel 1; then the MCU temperature on channel 1 (the SoC's die sensor: the `die-temp0` alias, which is `coretemp` on ESP32-S3/C3/C6, else the Nordic nodelabel `temp`; omitted where there is none: classic ESP32, STM32WL, MG24). Power monitors are suspended after probe and resumed only around each read. Of the INA drivers only the INA219 has PM, and its suspend is power-down (`patches/zephyr/0020`); a monitor that fails to wake is left out of that reply. On a repeater or room server built with `boards/common/radiacode.conf`, or a sensor on a board with Bluetooth, with `set rad on`, a Radiacode meter's last read follows on the next free channel (dose rate uSv/h as analog input, CPM, the meter's temperature, battery percentage, accumulated dose uSv as generic sensor; `docs/CLI_commands.md`), and the request (or `get rad`) starts a fresh BLE read for the next one (`adapters/sensors/ZephyrRadiacode.c`: scan for the first meter by service UUID, connect, three requests, disconnect, at most one read per 30 s; the state machine runs on the main thread on `MESH_EVENT_RADIACODE`, BLE callbacks and its timer only post the event). Servers give guests battery + MCU temperature only and honour the requester's inverse permission mask, as upstream. Encoded by `helpers/compat/CayenneLPP.h`: upstream's library API and wire format, but values round to the nearest step where the library truncates.
 

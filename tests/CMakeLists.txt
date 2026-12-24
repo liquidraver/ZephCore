@@ -22,6 +22,14 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${SERIAL_ESP32_USB_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/serial_esp32_usb.inc"
   "${CMAKE_CURRENT_BINARY_DIR}/sx126x_stop.inc"
   "${LORA_RADIO_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/lora_radio_abort.inc"
+  "${CMAKE_CURRENT_BINARY_DIR}/sx126x_rx_boost.inc"
+  COMMAND_ERROR_IS_FATAL ANY)
+set(LR11XX_LORA "${PRODUCTION}/patches/zephyr-new/drivers/lora/lr11xx/lr11xx_lora.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LR11XX_LORA}")
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${LR11XX_LORA}" "${CMAKE_CURRENT_BINARY_DIR}/lr11xx_rx_boost.inc"
+  op_is_rx lr11xx_rx_prepare lr11xx_set_rx_boost
   COMMAND_ERROR_IS_FATAL ANY)
 set(COMPANION_MESH "${PRODUCTION}/app/CompanionMesh.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -83,6 +91,7 @@ add_executable(zephcore_unit
   unit/sx126x_heltec_tests.cpp
   unit/sx126x_rx_gate_tests.cpp
   unit/sx126x_stop_tests.cpp
+  unit/rx_boost_tests.cpp
   unit/lora_radio_abort_tests.cpp
   unit/sx126x_zc_tests.cpp
   unit/lbm_crc_tests.cpp
