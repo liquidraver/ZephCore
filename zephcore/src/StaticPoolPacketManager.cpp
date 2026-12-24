@@ -92,6 +92,9 @@ mesh::Packet* StaticPoolPacketManager::removeOutboundByIdx(int i) {
 uint32_t StaticPoolPacketManager::getOutboundSchedule(int i) const {
   return send_queue.scheduleAt(i);
 }
+uint8_t StaticPoolPacketManager::getOutboundPriority(int i) const {
+  return send_queue.priorityAt(i);
+}
 uint8_t StaticPoolPacketManager::peekNextOutboundPriority(uint32_t now) const {
   return send_queue.peekPriority(now);
 }

@@ -97,6 +97,7 @@ public:
       return idx;
     }
     uint32_t scheduleAt(int i) const { return (i < _num) ? _schedule_table[i] : 0; }
+    uint8_t priorityAt(int i) const { return (i < _num) ? _pri_table[i] : 0xFF; }
     uint8_t peekPriority(uint32_t now) const {   // what get(now) would return; 0xFF if none due
       uint8_t best = 0xFF;
       for (int j = 0; j < _num; j++) {
@@ -136,6 +137,7 @@ public:
   mesh::Packet* removeOutboundByIdx(int i) override;
   // ZEPHCORE: no inbound queue (see mesh::PacketManager); schedule access instead.
   uint32_t getOutboundSchedule(int i) const override;
+  uint8_t getOutboundPriority(int i) const override;
   uint8_t peekNextOutboundPriority(uint32_t now) const override;
   void requeueOutbound(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) override;  // ZEPHCORE
   uint32_t getAllocFails() const override;  // ZEPHCORE

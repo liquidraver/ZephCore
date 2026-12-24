@@ -511,3 +511,34 @@ TEST(dispatch_tx_retry, "UNIT-DISPATCH-036", "A transmit the radio did not finis
     CHECK(f.radio.sent.size() == 5);
     f.complete(); CHECK(f.dispatcher.getNumSentFlood() == 2 && f.pool.getFreeCount() == 32);
 }
+TEST(dispatch_budget_relayed_admin, "UNIT-DISPATCH-037", "A relayed admin packet waits for the budget like any other") {
+    for (uint8_t type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_RESPONSE, PAYLOAD_TYPE_ANON_REQ, PAYLOAD_TYPE_CONTROL}) {
+        Fixture f; f.begin(10);  // 100 ms budget, 50 ms threshold
+        f.dispatcher.sendPacket(f.packet(), 0); f.dispatcher.loop(); f.complete();
+        f.dispatcher.action = ACTION_RETRANSMIT_DELAYED(0, 1);
+        f.radio.incoming = {{uint8_t((type << 2) | ROUTE_TYPE_FLOOD), 0, 0xBB}}; f.dispatcher.loop();
+        f.clock.now += 10; f.dispatcher.loop();
+        CHECK(f.radio.attempts == 1 && f.pool.getOutboundTotal() == 1);
+        CHECK(f.dispatcher.wakes.back() > 400);
+        f.clock.now += 600; f.dispatcher.loop(); CHECK(f.radio.attempts == 2);
+        f.complete(); CHECK(f.pool.getFreeCount() == 32);
+    }
+}
+TEST(dispatch_budget_only_own_admin, "UNIT-DISPATCH-038", "Over budget only the node's own admin packets go, best priority first, and a refused one keeps its place") {
+    Fixture f; f.begin(10);
+    f.dispatcher.sendPacket(f.packet(), 0); f.dispatcher.loop(); f.complete();
+    auto text = f.packet(), low = f.packet(PAYLOAD_TYPE_REQ), high = f.packet(PAYLOAD_TYPE_RESPONSE);
+    low->payload[0] = 0x01; high->payload[0] = 0x02;
+    f.dispatcher.sendPacket(text, 0); f.dispatcher.sendPacket(low, 3); f.dispatcher.sendPacket(high, 2);
+    f.radio.accept = false; f.dispatcher.loop();
+    CHECK(f.radio.sent.size() == 1 && f.pool.getOutboundByIdx(0) == high && f.pool.getOutboundPriority(0) == 2);
+    f.radio.accept = true; f.clock.now += 100; f.dispatcher.loop();
+    CHECK(f.radio.sent.size() == 2 && f.radio.sent[1].back() == 0x02);
+    f.complete();                                                      // then the other, the text still waits
+    CHECK(f.radio.sent.size() == 3 && f.radio.sent[2].back() == 0x01);
+    f.complete();
+    CHECK(f.radio.sent.size() == 3 && f.pool.getOutboundTotal() == 1 && f.pool.getOutboundByIdx(0) == text);
+    f.clock.now += 600; f.dispatcher.loop();
+    CHECK(f.radio.sent.size() == 4 && f.radio.sent[3].back() == 0xAA);
+    f.complete(); CHECK(f.pool.getFreeCount() == 32);
+}

@@ -137,6 +137,12 @@ A repeater with many neighbours, asked for them from 12 or more hops away, could
 of the request together did not fit into one packet. The same happened to long access lists, owner texts and telemetry, on
 room servers and sensors too. They now send as much as fits, and the app can ask for the rest of the neighbours.
 
+## The duty-cycle limit also holds for relayed requests
+
+A node that has used up its duty cycle (`set dutycycle`, 10 % by default) stops sending until it has recovered. Requests, their
+replies and logins were exempt so that the node can still be managed, but that included everything it relayed for
+others. Now only its own are exempt; relayed ones wait for a few seconds like any other packet.
+
 ## WiFi companions: a new connection takes over
 
 When a phone left the WiFi without closing its connection, a WiFi companion went on waiting for it and nobody else could

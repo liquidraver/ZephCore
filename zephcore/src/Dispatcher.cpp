@@ -352,6 +352,7 @@ void Dispatcher::processRecvPacket(Packet* pkt) {
 
 // ZEPHCORE: upstream's inline queueOutbound() from processRecvPacket().
 void Dispatcher::queueRetransmit(Packet* pkt, uint8_t priority, uint32_t delay_millis) {
+  pkt->_zc_own = false;
   stampQueued(pkt, delay_millis);  // ZEPHCORE: LBT logging, per-hop delay
   _mgr->queueOutbound(pkt, priority, futureMillis(delay_millis));
   if (delay_millis > 0) notifyTxQueued(delay_millis);  // ZEPHCORE: wake for the deferred TX
@@ -359,24 +360,27 @@ void Dispatcher::queueRetransmit(Packet* pkt, uint8_t priority, uint32_t delay_m
 
 // ZEPHCORE: duty-cycle budget gate. Defers while the remaining budget is under
 // half an MTU's airtime (as upstream) and schedules the wake for when it will be
-// enough. Due admin packets (REQ/RESPONSE/ANON_REQ/CONTROL) are exempt so a node
-// that burned its budget stays reachable for management — strictly outside
-// EN 300 220, accepted: an unreachable managed node is worse.
-bool Dispatcher::txBudgetAllowsSend(uint32_t now) {
+// enough. Exempt: a due admin packet (REQ/RESPONSE/ANON_REQ/CONTROL) of this node
+// itself, never a relayed one; only_idx is then the one queue entry that may go
+// (-1 = any). LLD 02 section 37.
+bool Dispatcher::txBudgetAllowsSend(uint32_t now, int& only_idx) {
+  only_idx = -1;
   uint8_t duty_pct = getDutyCyclePercent();
   if (duty_pct == 0) return true;
-
-  int total = _mgr->getOutboundTotal();
-  for (int i = 0; i < total; i++) {
-    Packet* pkt = _mgr->getOutboundByIdx(i);
-    if (pkt && (int32_t)(_mgr->getOutboundSchedule(i) - now) <= 0 && isAdminPacket(pkt)) {
-      return true;
-    }
-  }
 
   uint32_t est_airtime = _radio->getEstAirtimeFor(MAX_TRANS_UNIT);
   uint32_t threshold = est_airtime / MIN_TX_BUDGET_AIRTIME_DIV;
   if (tx_budget_ms >= threshold) return true;
+
+  int total = _mgr->getOutboundTotal();
+  for (int i = 0; i < total; i++) {
+    Packet* pkt = _mgr->getOutboundByIdx(i);
+    if (pkt->_zc_own && isAdminPacket(pkt) && (int32_t)(_mgr->getOutboundSchedule(i) - now) <= 0
+        && (only_idx < 0 || _mgr->getOutboundPriority(i) < _mgr->getOutboundPriority(only_idx))) {
+      only_idx = i;
+    }
+  }
+  if (only_idx >= 0) return true;
 
   uint32_t needed = threshold - tx_budget_ms;
   uint32_t delay_ms = (needed * 100U + (uint32_t)duty_pct - 1U) / (uint32_t)duty_pct;
@@ -548,7 +552,8 @@ void Dispatcher::checkSend() {
 
   updateTxBudget();
 
-  if (!txBudgetAllowsSend(now)) return;  // ZEPHCORE: percentage budget, admin exempt
+  int only_idx;
+  if (!txBudgetAllowsSend(now, only_idx)) return;  // ZEPHCORE: percentage budget, own admin packets exempt
 
   // ZEPHCORE: a deferral waits for the reception it deferred to, then retries a
   // random number of LBT slots after its end, not on a timer drawn before it
@@ -631,8 +636,14 @@ void Dispatcher::checkSend() {
   }
   cad_busy_start = 0;  // reset busy state
 
-  outbound_priority = _mgr->peekNextOutboundPriority(now);  // ZEPHCORE: kept for a re-queue
-  outbound = _mgr->getNextOutbound(now);
+  // ZEPHCORE: the priority is kept for a re-queue; over budget only the exempt packet goes.
+  if (only_idx >= 0) {
+    outbound_priority = _mgr->getOutboundPriority(only_idx);
+    outbound = _mgr->removeOutboundByIdx(only_idx);
+  } else {
+    outbound_priority = _mgr->peekNextOutboundPriority(now);
+    outbound = _mgr->getNextOutbound(now);
+  }
   if (outbound) {
     int len = 0;
     uint8_t raw[MAX_TRANS_UNIT];
@@ -722,6 +733,7 @@ void Dispatcher::sendPacket(Packet* packet, uint8_t priority, uint32_t delay_mil
     MESH_DEBUG_PRINTLN("%s Dispatcher::sendPacket(): ERROR: invalid packet... path_len=%d, payload_len=%d", getLogDateTime(), (uint32_t) packet->path_len, (uint32_t) packet->payload_len);
     _mgr->free(packet);
   } else {
+    packet->_zc_own = true;  // ZEPHCORE
     stampQueued(packet, delay_millis);  // ZEPHCORE: LBT logging, per-hop delay
     _mgr->queueOutbound(packet, priority, futureMillis(delay_millis));
     // ZEPHCORE: wake the loop even for delay 0. Every sender runs on the mesh
