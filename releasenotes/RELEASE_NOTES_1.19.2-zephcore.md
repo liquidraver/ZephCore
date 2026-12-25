@@ -61,6 +61,12 @@ With `set rxduty 1`, an LR1110 board (T1000-E and others) could stop hearing any
 command that reached the radio just as it fell asleep between two listening windows left it asleep. SX1262 and LR2021
 boards could ignore the command in the same moment and carry on in the wrong mode. All now notice and repeat it at once.
 
+## Listening again right after sending
+
+After sending a packet, a node that was busy with something else, such as saving a setting, went back to listening only when
+that was done, up to a third of a second later. A quick answer could be missed. It now listens again within a few milliseconds,
+whatever else it is doing. This applies to every board and role.
+
 ## A stuck transmit no longer silences the node
 
 If the radio never reported the end of a transmit, the node neither heard nor sent anything until it was restarted. It now

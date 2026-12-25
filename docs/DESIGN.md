@@ -260,7 +260,7 @@ sequenceDiagram
 | Main thread | 6 KB companion, 8 KB servers (4 KB observer, 6 KB STM32WL) | role event loop, all mesh state, GPS state machine, joystick UI loop |
 | System work queue | 4 KB | timers, BLE/USB callbacks, button UI rendering, GNSS parsing, the hardware-RTC write |
 | Radio DIO1 queues | per driver | IRQ decode, RX-busy latch, watchdogs |
-| `lora_tx_wait` | 2 KB | TX-done wait (bounded), RX restart |
+| `lora_tx_wait` | 2 KB | TX-done wait (bounded), RX restart; above the main thread |
 | `buzzer_wq`, `mqtt_pub_thread`, TCP listener | small / 12 KB / — | melodies; MQTT publish; TCP companion accept |
 
 ### 6.3 Main event loop

@@ -423,7 +423,8 @@ The three native drivers share `zc_lora_timing.h`: the true LoRa bandwidths (`zc
 **TX Flow** (LBT — current default; `cad.mode == LORA_CAD_MODE_LBT` is set unconditionally in `buildModemConfig`):
 1. `startSendRaw()` → `isReceiving()` final gate → `_tx_active = 1` → **skip** `hwCancelReceive()` and leave `_in_recv_mode = 1` so the driver sees state == RX → `configureTx()` → async send.
 2. SX126x `send_async` (`sx126x_zc.c`) claims the radio from rest or from the running reception, which it remembers in `rx_resume`. The LBT branch stops the reception (standby), runs the CAD as `LORA_RADIO_OP_CAD` and waits for the verdict. On CAD-busy or a failed CAD the radio goes back to that reception (`lora_radio_rx_restart()`) before `-EBUSY` returns; from rest it goes back to sleep. C++ failure path calls `startReceive()`, which the driver's `recv_async` short-circuits when a reception is already running.
-3. On TX success: `_in_recv_mode = 0`, TX wait thread blocks on semaphore (5 s timeout).
+3. On TX success: `_in_recv_mode = 0`, TX wait thread (`lora_tx_wait`, cooperative, above the main thread) waits for the driver's signal: twice the airtime + 1 s, at least 5 s.
+   It runs before anything the main thread is doing, because the radio does not receive until it has restarted RX.
 4. On DIO1 `TX_DONE` interrupt → signal raised → restart RX → update stats.
 5. Every attempt is counted for `get lbt.stats`: CAD clear (TX started), CAD busy, other driver error, or refused before
    the driver (not ready, receiving, previous TX winding down). A busy verdict arms a one-max-packet window in which

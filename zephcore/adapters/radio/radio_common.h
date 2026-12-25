@@ -50,7 +50,9 @@ static inline uint32_t rssi_settle_delay_us(uint16_t bw_khz)
 
 /* --- TX wait thread --- */
 #define TX_WAIT_THREAD_STACK_SIZE 2048
-#define TX_WAIT_THREAD_PRIORITY   10     /* preemptible, below main thread */
+/* Above the main thread: after a transmit the radio receives only once this
+ * thread has run. */
+#define TX_WAIT_THREAD_PRIORITY   K_PRIO_COOP(8)
 #define TX_TIMEOUT_MS             5000   /* hard timeout for TX completion signal */
 
 /* --- SNR thresholds per spreading factor (SF7..SF12) --- */
