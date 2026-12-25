@@ -61,6 +61,13 @@ With `set rxduty 1`, an LR1110 board (T1000-E and others) could stop hearing any
 command that reached the radio just as it fell asleep between two listening windows left it asleep. SX1262 and LR2021
 boards could ignore the command in the same moment and carry on in the wrong mode. All now notice and repeat it at once.
 
+## Companions store 250 contacts
+
+The limit was 350 on most boards. If you have more than 250, the update keeps your favourites and the contacts heard most recently, and drops
+the rest. **Mark the ones you want to be sure of as favourites before updating, or export them in the app.** Dropped contacts come
+back when their next advert is heard. The XIAO ESP32-C3 (300), XIAO ESP32-C6 and T-LoRa C6 (270) now have 250 as well. nRF54L boards and Linux nodes
+keep their higher limits, and small boards their lower ones.
+
 ## Listening again right after sending
 
 After sending a packet, a node that was busy with something else, such as saving a setting, went back to listening only when

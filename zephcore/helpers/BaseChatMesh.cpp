@@ -958,6 +958,24 @@ bool BaseChatMesh::addContact(const ContactInfo& contact) {
   return false;
 }
 
+// ZEPHCORE: a contact read from flash, which may hold more than MAX_CONTACTS (a
+// build with a lower limit). Favourites stay, then those with the latest lastmod.
+void BaseChatMesh::addStoredContact(const ContactInfo& contact) {
+  if (num_contacts < MAX_CONTACTS) {
+    contacts[num_contacts++] = contact;
+    return;
+  }
+  auto below = [](const ContactInfo& a, const ContactInfo& b) {
+    bool fav_a = (a.flags & 0x01) != 0, fav_b = (b.flags & 0x01) != 0;
+    return fav_a != fav_b ? fav_b : a.lastmod < b.lastmod;
+  };
+  int lowest = 0;
+  for (int i = 1; i < num_contacts; i++) {
+    if (below(contacts[i], contacts[lowest])) lowest = i;
+  }
+  if (below(contacts[lowest], contact)) contacts[lowest] = contact;
+}
+
 bool BaseChatMesh::removeContact(ContactInfo& contact) {
   int idx = 0;
   while (idx < num_contacts && (contacts[idx].isEmptySlot() || !contacts[idx].id.matches(contact.id))) {

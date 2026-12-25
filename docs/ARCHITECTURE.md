@@ -1393,7 +1393,7 @@ Build strings: `docs/supported_boards.md`. Flash methods: `docs/BUILDING.md`. Ad
 | XIAO MG24 | EFR32MG24 | SX1262 | - | - | - |
 | Seeed LoRa-E5 mini | STM32WL | STM32WL sub-GHz (SX1262-class) | - | - | UART companion/CLI; contacts capped at 12 |
 
-Contact capacity is `CONFIG_ZEPHCORE_MAX_CONTACTS` (default 350) unless capped per-board as noted. Native-Linux presets (Femtofox, RAK6421) are `EXTRA_CONF_FILE` presets, not boards — see `LINUX_NATIVE.md`.
+Contact capacity is `CONFIG_ZEPHCORE_MAX_CONTACTS` (default 250) unless set per board as noted. When flash holds more, `addStoredContact()` loads the favourites and then the most recently changed ones. Native-Linux presets (Femtofox, RAK6421) are `EXTRA_CONF_FILE` presets, not boards — see `LINUX_NATIVE.md`.
 
 ---
 

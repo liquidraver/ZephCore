@@ -430,9 +430,10 @@ if ZEPHCORE_ROLE_COMPANION
 
 config ZEPHCORE_MAX_CONTACTS
 	int "Maximum number of contacts"
-	default 350
+	default 250
 	help
-	  Maximum number of contacts that can be stored.
+	  Maximum number of contacts that can be stored. When flash holds more,
+	  the favourites and the most recently changed ones are loaded.
 
 config ZEPHCORE_MAX_CHANNELS
 	int "Maximum number of channels"

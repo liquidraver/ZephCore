@@ -367,6 +367,28 @@ TEST(flood_ack_path_priority, "UNIT-CHAT-012",
     }
 }
 
+TEST(stored_contacts_over_limit, "UNIT-CHAT-014", "With more contacts on flash than fit, the favourites and the most recently changed ones are loaded, in any stored order") {
+    const int extra = 40;
+    for (bool newest_first : {false, true}) {
+        ChatFixture f;
+        for (int n = 0; n < MAX_CONTACTS + extra; ++n) {
+            int age = newest_first ? n : MAX_CONTACTS + extra - 1 - n;   // 0 = changed last
+            ContactInfo c = makeContact(0, ADV_TYPE_CHAT, "x");
+            memset(c.id.pub_key, 0x55, PUB_KEY_SIZE);
+            c.id.pub_key[0] = uint8_t(age); c.id.pub_key[1] = uint8_t(age >> 8);
+            c.lastmod = 1700000000u - uint32_t(age);
+            c.flags = age >= MAX_CONTACTS + extra - 3 ? 0x01 : 0;        // the three oldest are favourites
+            f.mesh.addStoredContact(c);
+        }
+        CHECK(f.mesh.getNumContacts() == MAX_CONTACTS);
+        for (int age = 0; age < MAX_CONTACTS + extra; ++age) {
+            uint8_t key[PUB_KEY_SIZE]; memset(key, 0x55, sizeof(key));
+            key[0] = uint8_t(age); key[1] = uint8_t(age >> 8);
+            bool expected = age < MAX_CONTACTS - 3 || age >= MAX_CONTACTS + extra - 3;
+            CHECK((f.mesh.lookupContactByPubKey(key, PUB_KEY_SIZE) != nullptr) == expected);
+        }
+    }
+}
 TEST(max_reply_len, "UNIT-POLICY-004", "maxReplyLen() is exactly what a reply packet takes, for every path length") {
     ChatFixture f;
     ContactInfo to = makeContact(0x11, ADV_TYPE_CHAT, "a");

@@ -674,7 +674,8 @@ bool CompanionMesh::onContactLoaded(const ContactInfo &c)
 	if (lookupContactByPubKey(c.id.pub_key, PUB_KEY_SIZE)) {
 		return true;
 	}
-	return addContact(c);
+	addStoredContact(c);
+	return true;
 }
 
 bool CompanionMesh::getContactForSave(uint32_t idx, ContactInfo &c)

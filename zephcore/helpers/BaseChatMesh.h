@@ -200,6 +200,7 @@ public:
   ContactInfo* lookupContactByPubKey(const uint8_t* pub_key, int prefix_len);
   bool  removeContact(ContactInfo& contact);
   bool  addContact(const ContactInfo& contact);
+  void  addStoredContact(const ContactInfo& contact);  // ZEPHCORE: at boot, keeps the best MAX_CONTACTS
   int getTotalContactSlots() const { return num_contacts; }
   int getNumContacts() const { return num_contacts; }  // ZEPHCORE: no reserved slots; anon slots are counted
   bool getContactByIdx(uint32_t idx, ContactInfo& contact);
