@@ -96,15 +96,20 @@ public:
 	}
 
 	/* Send the held reply to its client if it has room now; drop it if that
-	 * client is gone. */
-	void retry()
+	 * client is gone. True when it was dropped unsent. */
+	bool retry()
 	{
 		if (_held_len == 0) {
-			return;
+			return false;
 		}
-		if (!listening(_held_for) || _held_for->writeFrame(_held, _held_len) == _held_len) {
+		if (!listening(_held_for)) {
+			drop();
+			return true;
+		}
+		if (_held_for->writeFrame(_held, _held_len) == _held_len) {
 			drop();
 		}
+		return false;
 	}
 
 	void drop()

@@ -104,7 +104,7 @@ TEST(companion_serial_reply_held_for_asker, "UNIT-CSER-002",
     CHECK(c.serial.holding());
     CHECK(c.ble.got.empty());
     c.ble.room = SIZE_MAX;
-    c.serial.retry();
+    CHECK(!c.serial.retry());                          // sent, not dropped
     c.serial.retry();
     CHECK(!c.serial.holding());
     CHECK(c.ble.times(REPLY_A) == 1);
@@ -121,8 +121,9 @@ TEST(companion_serial_asker_disconnects, "UNIT-CSER-003",
     CHECK(c.serial.holding());
     CHECK(c.ble.times(REPLY_A) == 1);
     c.usb.connected = false;
-    c.serial.retry();
+    CHECK(c.serial.retry());                           // dropped unsent: the caller keeps its message
     CHECK(!c.serial.holding());
+    CHECK(!c.serial.retry());
     CHECK(c.ble.times(REPLY_A) == 1);
     CHECK(c.usb.got.empty());
     c.ble.connected = false;
