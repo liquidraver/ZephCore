@@ -131,7 +131,7 @@ bool nextRec(void *ctx, uint32_t *pos, uint8_t *rec)
 bool save(const List& l)
 {
 	uint32_t count = 0;
-	bool ok = zephcore_chunks_save(BASE, REC, nextRec, const_cast<List *>(&l), &count);
+	bool ok = zephcore_chunks_save(BASE, REC, nextRec, const_cast<List *>(&l), &count, nullptr);
 	return ok && count == l.size();
 }
 
@@ -301,4 +301,53 @@ TEST(chunks_shrink, "UNIT-CHUNK-008", "A shorter list removes the chunks past it
 	CHECK(save(List{}));
 	CHECK(!exists(chunk(0)));
 	CHECK(load().empty());
+}
+
+TEST(chunks_save_in_steps, "UNIT-CHUNK-009", "A save in steps writes one chunk per call and copes with changes in between") {
+	makeVolume();
+	List l = makeList(350);
+	long before = host_fs_ops();
+	CHECK(save(l));
+	const long full = host_fs_ops() - before;
+	l.erase(l.begin() + 3);
+	uint32_t fresh = 1000;
+	int steps = 0;
+	struct zephcore_chunks_step at = {};
+	do {
+		CHECK(++steps < 60);
+		uint32_t count = 0;
+		zephcore_chunks_step step = at;
+		const std::vector<uint8_t> image = snapshot();
+		before = host_fs_ops();
+		CHECK(zephcore_chunks_save(BASE, REC, nextRec, &l, &count, &step));
+		const long ops = host_fs_ops() - before;
+		CHECK(ops < full / 5);
+		// Cut the power inside this step: no stored contact is missing afterwards.
+		for (long cut = 0; cut <= ops; cut += ops / 8 + 1) {
+			restore(image);
+			host_fs_cut_after(cut);
+			step = at;
+			zephcore_chunks_save(BASE, REC, nextRec, &l, &count, &step);
+			host_fs_remount();
+			const List got = load(true);
+			for (const Rec& r : l) {
+				bool found = idOf(r.data()) >= 1000;  // added since: may not be stored yet
+				for (const Rec& g : got) found = found || idOf(g.data()) == idOf(r.data());
+				CHECK(found);
+			}
+		}
+		restore(image);
+		CHECK(zephcore_chunks_save(BASE, REC, nextRec, &l, &count, &at));
+		if (at.idx == 0) CHECK(count == l.size());
+		const size_t size = l.size();
+		// The list changes while the save is half done.
+		if (steps == 4) l.erase(l.begin() + 10);    // in a chunk already written
+		if (steps == 6) l.erase(l.begin() + 300);   // in one still to come
+		if (steps == 7) l[0] = makeRec(0, 5), at = {};
+		if (steps == 9) l.push_back(makeRec(fresh++));
+		if (l.size() != size) at = {};
+	} while (at.idx != 0 || steps < 10);
+	CHECK(steps > 13);
+	host_fs_remount();
+	CHECK(load() == l);
 }

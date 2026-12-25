@@ -277,7 +277,7 @@
 
 		/* DIO3 provides TCXO reference voltage at 3.3V */
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_3V3>;
-		tcxo-power-startup-delay-ms = <10>;
+		tcxo-power-startup-delay-ms = <5>;
 
 		/* RX boosted mode for better sensitivity (SX126X_RX_BOOSTED_GAIN=1) */
 		rx-boosted;

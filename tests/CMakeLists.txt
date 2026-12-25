@@ -55,7 +55,8 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   COMMAND_ERROR_IS_FATAL ANY)
 set(JOYSTICK_UI "${PRODUCTION}/helpers/ui-joystick")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JOYSTICK_UI}/screens/messaging.cpp"
-  "${JOYSTICK_UI}/screens/screen_helpers.h" "${JOYSTICK_UI}/joystick_ui_task.cpp")
+  "${JOYSTICK_UI}/screens/screen_helpers.h" "${JOYSTICK_UI}/joystick_ui_task.cpp"
+  "${JOYSTICK_UI}/screens/repeater_admin.cpp")
 execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
   "${JOYSTICK_UI}/screens/messaging.cpp" "${CMAKE_CURRENT_BINARY_DIR}/joystick_messages.inc"
@@ -71,6 +72,22 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
   "${JOYSTICK_UI}/screens/screen_helpers.h" "${CMAKE_CURRENT_BINARY_DIR}/joystick_helpers.inc"
   formatMessageOrigin gpsSmoothHeading
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${JOYSTICK_UI}/screens/repeater_admin.cpp" "${CMAKE_CURRENT_BINARY_DIR}/joystick_admin.inc"
+  RepeaterAdminScreen::handlePasswordKey
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${COMPANION_MESH}" "${CMAKE_CURRENT_BINARY_DIR}/contact_response.inc"
+  CompanionMesh::onContactResponse
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${COMPANION_MESH}" "${CMAKE_CURRENT_BINARY_DIR}/contacts_save.inc"
+  CompanionMesh::loop CompanionMesh::markContactsDirty CompanionMesh::contactsSaveDue
+  CompanionMesh::flushDirtyContacts CompanionMesh::flushDirtyChannels
   COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
@@ -120,6 +137,8 @@ add_executable(zephcore_unit
   unit/pending_ack_tests.cpp
   unit/neighbour_tests.cpp
   unit/shared_secret_tests.cpp
+  unit/joystick_login_tests.cpp
+  unit/contacts_save_tests.cpp
   unit/joystick_message_tests.cpp
   unit/route_hold_tests.cpp
   unit/chat_contacts_tests.cpp

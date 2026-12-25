@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "ZephyrFsChunks.h"
 #include <mesh/Identity.h>
 #include <mesh/MeshCore.h>
 #include <NodePrefs.h>
@@ -32,7 +33,8 @@ public:
 	void loadPrefs(NodePrefs &prefs);
 	void savePrefs(const NodePrefs &prefs);
 	void loadContacts(DataStoreHost *host);
-	void saveContacts(DataStoreHost *host);
+	/* With step: one chunk file per call, until step->idx is 0 again. */
+	void saveContacts(DataStoreHost *host, struct zephcore_chunks_step *step = nullptr);
 	void loadChannels(DataStoreHost *host);
 	void saveChannels(DataStoreHost *host);
 	uint8_t getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_buf[]);

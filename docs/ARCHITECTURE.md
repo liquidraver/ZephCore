@@ -469,7 +469,7 @@ isReceiving()
 For SX126x, `hwIsReceiving()` → `sx126x_is_receiving()` reads in this order:
 1. **`zc.rx_packet_active`** latch (no SPI). Set on `HEADER_VALID` when the interrupt work reads the status (`lora_radio_zc_irq_note()`); cleared on every terminal event and RX (re)start. Covers the full payload phase. Bounded by a payload deadline: `header_seen_at_ms` is stamped when the latch is promoted, and once `sx126x_max_payload_ms()` (255-byte airtime at the current SF/BW, CR 4/8, LDRO on, +25% +100 ms) has elapsed the latch is released and the sticky PREAMBLE/SYNC/HEADER bits cleared. Continuous RX has no symbol timer, so without this a `HEADER_VALID` whose packet never completes would hold the TX gate closed until reboot; the DC parked-RX watchdog does not cover it (DC-only, and it treats the latch as a legitimate in-flight packet).
 2. **Mutex-busy conservative** — if the radio mutex is taken and the operation is a reception, return true (the interrupt work is likely mid-`RxDone`).
-3. **Duty-cycle sleep phase** — with `LORA_RADIO_OP_RX_DUTY_CYCLE` and BUSY high, return false without SPI: the chip is asleep, and a status read would wait for the next RX window. `checkSend()` then defers on `isRadioReady()` (`hold-ready`, one slot draw) instead of transmitting at the start of that window (ADR 0006 amendment 2026-11-30). After a preamble the chip stays in RX with BUSY low, so steps 4-5 still run.
+3. **Duty-cycle sleep phase** — with `LORA_RADIO_OP_RX_DUTY_CYCLE` and BUSY high, return false without SPI: the chip is asleep, and a status read would wait for the next RX window. A due transmit does not wait for that window either: `isRadioReady()` counts a sleeping duty cycle as ready, and the driver wakes the chip for the LBT CAD (ADR 0006 amendment 2026-12-25). After a preamble the chip stays in RX with BUSY low, so steps 4-5 still run.
 4. **`HEADER_VALID` raw bit** — covers the microseconds between DIO1 firing and the work handler running.
 5. **`PREAMBLE_DETECTED` raw bit with SF-aware grace** — `PREAMBLE_DETECTED` is masked off DIO1 (fires on noise), but visible in the IRQ register. On first observation, `is_receiving` records `zc.preamble_seen_at_ms`; subsequent calls return true until either `HEADER_VALID` promotes the latch (timestamp reset) or `(preamble_len + 8) × 2^SF / BW` ms elapses — at which point the bit is explicitly cleared and TX is allowed. Grace scales with SF: ~82 ms at SF8, ~786 ms at SF12.
 
@@ -540,8 +540,8 @@ the signal (no preamble race), and the driver reports the first terminal event
 within one max-packet airtime: a packet or CRC error → `tp`; a timeout after a
 preamble, header or header error was seen → `u` (real, undecoded; not an FP,
 since 2026-11-09); a timeout with nothing seen → `fp`; no terminal event → the
-sample is withdrawn (`*_cad_rx_outcome()`, LLD 03 §18). Counters decay 6-hourly,
-reset on any RF param change.
+sample is withdrawn (`*_cad_rx_outcome()`, LLD 03 §18). Counters halve every
+`CAD_STATS_DECAY_PROBES` (1440) probes, reset on any RF param change.
 
 With `cad.auto on` the staircase is **knee-seeking**: probes sample op / op−1 /
 op+1 (½/¼/¼); it steps **up** when the level above is ≥`CAD_KNEE_SLOPE_PERMILLE`
@@ -716,7 +716,7 @@ Handles the binary BLE protocol with ~50 command opcodes. Key features:
 - **Lost ACK**: the first repeat of a text already received (same sender and timestamp, `TextRepeats`, 8 texts) is ACKed by flood instead of over the route; a flooded text is answered with a flooded path return as before
 - **Contact iteration**: Streaming protocol with `lastmod` filtering for incremental sync. The dump advances only
   while a client is connected and the client that asked for it has room; it is cancelled when the last client leaves
-- **Lazy write batching**: dirty contacts and channels are written 5 s after the last change, so a burst (a contacts import) is written once; a contact change that only refreshes liveness waits up to an hour (`LAZY_WRITE_LIVENESS_MS`)
+- **Lazy write batching**: dirty contacts and channels are written 5 s after the last change, so a burst (a contacts import) is written once; a contact change that only refreshes liveness waits up to an hour (`LAZY_WRITE_LIVENESS_MS`). A contacts save writes one chunk file per loop pass, so packets are handled in between; a change during the save compares from the first file again
 - **Protocol versioning**: V2/V3 frame format negotiation with phone app
 - **Ed25519 signing**: 3-phase flow (start→data→finish) for signing up to 8KB
 - **Flood scope**: Transport key filtering for region-scoped sends

@@ -214,10 +214,23 @@ TEST(cad_pending, "UNIT-CAD-008", "Pending verdicts book tp, fp or undecoded-rea
     c.recordProbe(0, true); c.setPending(0, 900);
     c.resetStats();
     CHECK(!c.hasPending() && c.pendingDeadline() == 0 && c.stats(0).probes == 0);
-    for (int i = 0; i < 0xFFF0; ++i) c.recordProbe(3, false);
-    CHECK(c.stats(3).probes == 0xFFF0);
-    c.recordProbe(3, true);
-    CHECK(c.stats(3).probes == 0x7FF9 && c.stats(3).busy == 1);
-    c.decayStats();
-    CHECK(c.stats(3).probes == 0x3FFC && c.stats(3).busy == 0);
+}
+TEST(cad_decay, "UNIT-CAD-009", "Counters halve per number of probes, so every rung the staircase reads gets warm") {
+    FakeCadHw hw;
+    { CadController c(hw); c.configure(true, 0, 0, 0);
+      for (int i = 0; i < CAD_STATS_DECAY_PROBES; ++i) c.recordProbe(3, i < 3);
+      CHECK(c.stats(3).probes == CAD_STATS_DECAY_PROBES && c.stats(3).busy == 3);
+      c.recordProbe(4, false);                                // the next one halves all rungs first
+      CHECK(c.stats(3).probes == CAD_STATS_DECAY_PROBES / 2 && c.stats(3).busy == 1 && c.stats(4).probes == 1);
+      c.resetStats();                                         // a reset starts the count over
+      for (int i = 0; i < CAD_STATS_DECAY_PROBES; ++i) c.recordProbe(3, false);
+      CHECK(c.stats(3).probes == CAD_STATS_DECAY_PROBES); }
+    { CadController c(hw); c.configure(true, -3, 0, 0);       // stuck too low: every busy is false there
+      for (int i = 0; i < CAD_STATS_DECAY_PROBES && c.offset() == -3; ++i) {
+          int8_t l = c.pickProbeLevel(); bool busy = l <= -3 && i % 8 < 4;
+          c.recordProbe(l, busy);
+          if (busy) { c.setPending(l, 0); c.resolvePending(2); }
+          c.adapt();
+      }
+      CHECK(c.offset() == -2); }
 }

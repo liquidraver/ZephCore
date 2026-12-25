@@ -355,7 +355,7 @@ void Dispatcher::queueRetransmit(Packet* pkt, uint8_t priority, uint32_t delay_m
   pkt->_zc_own = false;
   stampQueued(pkt, delay_millis);  // ZEPHCORE: LBT logging, per-hop delay
   _mgr->queueOutbound(pkt, priority, futureMillis(delay_millis));
-  if (delay_millis > 0) notifyTxQueued(delay_millis);  // ZEPHCORE: wake for the deferred TX
+  if (delay_millis > 0) notifyNextDue();  // ZEPHCORE: wake for the deferred TX
 }
 
 // ZEPHCORE: duty-cycle budget gate. Defers while the remaining budget is under
@@ -531,6 +531,19 @@ void Dispatcher::noteTxAttempt(const Packet* pkt, const char* outcome, uint32_t 
 #endif
 }
 
+// ZEPHCORE: the role keeps one wake, so it is always asked for the packet due
+// first: a wake for the one queued last would leave an earlier one waiting.
+void Dispatcher::notifyNextDue() {
+  uint32_t now = (uint32_t)_ms->getMillis();
+  int total = _mgr->getOutboundTotal();
+  int32_t next = INT32_MAX;
+  for (int i = 0; i < total; i++) {
+    int32_t wait = (int32_t)(_mgr->getOutboundSchedule(i) - now);
+    if (wait < next) next = wait;
+  }
+  if (total > 0) notifyTxQueued(next > 0 ? (uint32_t)next : 0);
+}
+
 void Dispatcher::checkSend() {
   uint32_t now = (uint32_t)_ms->getMillis();
   // ZEPHCORE: a hold ends when its time is reached, on any pass, so the stamp
@@ -546,6 +559,8 @@ void Dispatcher::checkSend() {
       lbt_refusals = 0;
       wait_rx_end = false;
       bo_busy_at = 0;
+    } else {
+      notifyNextDue();  // ZEPHCORE: whatever woke us used up the one pending wake
     }
     return;
   }
@@ -739,7 +754,7 @@ void Dispatcher::sendPacket(Packet* packet, uint8_t priority, uint32_t delay_mil
     // ZEPHCORE: wake the loop even for delay 0. Every sender runs on the mesh
     // thread, but some from an event that does not run loop() (a UI button
     // advert); the drain event is what sends the packet then.
-    notifyTxQueued(delay_millis);
+    notifyNextDue();
   }
 }
 

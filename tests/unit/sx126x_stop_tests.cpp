@@ -8,9 +8,9 @@
 namespace {
 // sx126x_stop() from the driver patch. The chip is a mode, a BUSY line and a command log; it can
 // lose standby commands, as the SX1262 does when one meets its duty cycle falling asleep.
-struct sx126x_data { bool gdfu_link; };
+enum lora_radio_op { LORA_RADIO_OP_NONE, LORA_RADIO_OP_TX, LORA_RADIO_OP_RX, LORA_RADIO_OP_RX_DUTY_CYCLE, LORA_RADIO_OP_CAD };
+struct sx126x_data { bool gdfu_link; struct { lora_radio_op op; } common; };
 struct device { sx126x_data *data; };
-enum lora_radio_op { LORA_RADIO_OP_NONE, LORA_RADIO_OP_TX, LORA_RADIO_OP_RX, LORA_RADIO_OP_RX_DUTY_CYCLE };
 #define SX126X_STANDBY_RC 0x00
 #define SX126X_STANDBY_XOSC 0x01
 #define SX126X_CMD_GET_STATUS 0xC0
@@ -85,9 +85,16 @@ TEST(sx126x_stop_bounded, "UNIT-SX126X-STOP-004", "The repeat is bounded and a b
 }
 TEST(sx126x_stop_gdfu, "UNIT-SX126X-STOP-005", "The GDFU link stops with the oscillator running, others on RC") {
 	for (bool gdfu : {false, true}) {
-		chip = Chip{}; data.gdfu_link = gdfu;
+		chip = Chip{}; data.gdfu_link = gdfu; data.common.op = LORA_RADIO_OP_RX;
 		CHECK(sx126x_stop(&dev, LORA_RADIO_OP_RX) == 0);
 		CHECK(chip.standby_mode == (gdfu ? SX126X_STANDBY_XOSC : SX126X_STANDBY_RC));
 	}
 	data.gdfu_link = false;
+}
+TEST(sx126x_stop_handover, "UNIT-SX126X-STOP-006", "A CAD or a transmit taking over a reception keeps the oscillator on; a stop for its own sake does not") {
+	for (auto next : {LORA_RADIO_OP_CAD, LORA_RADIO_OP_TX, LORA_RADIO_OP_RX}) {
+		chip = Chip{}; data.common.op = next;
+		CHECK(sx126x_stop(&dev, LORA_RADIO_OP_RX) == 0);
+		CHECK(chip.standby_mode == (next == LORA_RADIO_OP_RX ? SX126X_STANDBY_RC : SX126X_STANDBY_XOSC));
+	}
 }

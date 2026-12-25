@@ -35,6 +35,14 @@ typedef bool (*zephcore_chunks_next_t)(void *ctx, uint32_t *pos, uint8_t *rec);
 /* Takes one loaded record; false stops the load. */
 typedef bool (*zephcore_chunks_sink_t)(void *ctx, const uint8_t *rec);
 
+/* Where a save in steps goes on: the next chunk, its first record, and the
+ * records per chunk. */
+struct zephcore_chunks_step {
+	uint32_t idx;
+	uint32_t pos;
+	uint32_t k;
+};
+
 /* Path of chunk idx of base. False if it does not fit cap. */
 bool zephcore_chunks_path(char *buf, size_t cap, const char *base, uint32_t idx);
 
@@ -47,9 +55,11 @@ uint32_t zephcore_chunks_load(const char *base, size_t rec_size, zephcore_chunks
 			      void *ctx);
 
 /* Stores the records next yields and removes the chunks past them. Finishes a
- * pending migration first. *count is the number of records stored. */
+ * pending migration first. *count is the number of records stored. With step not
+ * NULL the call goes on from there and ends after one chunk; step is zero
+ * again once the list is stored. The caller zeroes it when the list changes. */
 bool zephcore_chunks_save(const char *base, size_t rec_size, zephcore_chunks_next_t next,
-			  void *ctx, uint32_t *count);
+			  void *ctx, uint32_t *count, struct zephcore_chunks_step *step);
 
 /* Removes base, its chunks and its migration marker. */
 bool zephcore_chunks_remove_all(const char *base);

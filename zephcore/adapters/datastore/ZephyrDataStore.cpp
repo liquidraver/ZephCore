@@ -510,14 +510,18 @@ static bool next_contact_record(void *ctx, uint32_t *pos, uint8_t *rec)
 	return false;
 }
 
-void ZephyrDataStore::saveContacts(DataStoreHost *host)
+void ZephyrDataStore::saveContacts(DataStoreHost *host, struct zephcore_chunks_step *step)
 {
 	const char *path = contactsFile();
 	ContactSource src = { host, {} };
 	uint32_t written = 0;
 
-	if (!zephcore_chunks_save(path, CONTACT_DATA_SZ, next_contact_record, &src, &written)) {
+	if (!zephcore_chunks_save(path, CONTACT_DATA_SZ, next_contact_record, &src, &written,
+				  step)) {
 		LOG_ERR("saveContacts: saving %s failed", path);
+		return;
+	}
+	if (step && step->idx) {
 		return;
 	}
 	LOG_INF("saveContacts: saved %u contacts to %s (%u bytes)", (unsigned)written, path,

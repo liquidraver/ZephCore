@@ -162,7 +162,8 @@ below-noise-floor packet (detecting those is CAD's whole purpose):
    counts that in duty-cycle RX); `u` shows how much of the old FP count
    it now absorbs.
 
-Statistics decay (halve) every 6 hours so the picture stays fresh, and
+Statistics decay (halve) every 1440 probes (6 hours at the default 15 s
+interval, longer at a longer one) so the picture stays fresh, and
 reset completely whenever the radio parameters change (frequency, SF, BW
 — the data is only valid for one configuration).
 
@@ -235,8 +236,10 @@ Out of the box the node calibrates itself — you don't have to do
 anything. To see what it's doing:
 
 ```
-get cad
+get cad.stats
 ```
+
+(`get cad` alone only answers `on`, for app compatibility.)
 
 Compact output (kept short so it survives a truncated LoRa reply):
 

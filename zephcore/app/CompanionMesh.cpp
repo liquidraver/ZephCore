@@ -262,8 +262,12 @@ void CompanionMesh::loop()
 
 	/* Check for pending lazy contact/channel writes */
 	int64_t now = _ms->getMillis();
-	if (_dirty_contacts_expiry && now >= _dirty_contacts_expiry) {
-		flushDirtyContacts();
+	if (contactsSaveDue()) {
+		/* One chunk file per pass: the mesh runs in between (docs/lld/09-storage-prefs.md §29). */
+		_store->saveContacts(this, &_contacts_step);
+		if (!_contacts_step.idx) {
+			_dirty_contacts_expiry = 0;
+		}
 	}
 	if (_dirty_channels_expiry && now >= _dirty_channels_expiry) {
 		flushDirtyChannels();
@@ -290,6 +294,8 @@ void CompanionMesh::markContactsDirty(bool substantive)
 {
 	int64_t now = _ms->getMillis();
 
+	_contacts_step = {};  /* a save under way compares from the first file again */
+
 	/* A substantive change restarts the short delay, as upstream: a burst
 	 * (a contacts import) is written once, after its last change. */
 	if (substantive) {
@@ -309,6 +315,11 @@ void CompanionMesh::markChannelsDirty()
 	/* Channels import arrives as a burst of CMD_SET_CHANNEL writes.
 	 * Keep pushing the flush deadline so we save once after the burst. */
 	_dirty_channels_expiry = _ms->getMillis() + LAZY_WRITE_DELAY_MS;
+}
+
+bool CompanionMesh::contactsSaveDue() const
+{
+	return _dirty_contacts_expiry && _ms->getMillis() >= _dirty_contacts_expiry;
 }
 
 void CompanionMesh::flushDirtyContacts()

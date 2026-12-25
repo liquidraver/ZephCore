@@ -39,4 +39,7 @@
 #define CAD_SAFETY_MIN_PROBES          20   /* samples before the fast path may act */
 #define CAD_SAFETY_PATHOLOGICAL_PERMILLE 900 /* >=90% busy = detector, not channel */
 #define CAD_PROBE_RSSI_GUARD     7     /* dB above floor = channel visibly busy, skip probe */
-#define CAD_STATS_DECAY_MS       (6UL * 3600UL * 1000UL)  /* halve counters every 6 h */
+/* Probes between two halvings of the counters: 6 h at the default 15 s. Counted
+ * in probes, not time: a neighbour rung gets a quarter of them and must pass
+ * CAD_STEP_MIN_PROBES in between at any probe interval (LLD 03 §44). */
+#define CAD_STATS_DECAY_PROBES   1440

@@ -9,7 +9,7 @@
 #include "../joystick_ui_task.h"
 #include "../joystick_ui_hooks.h"
 #include "screen_helpers.h"
-#include <helpers/BaseChatMesh.h>
+#include <CompanionMesh.h>
 #include <mesh/Utils.h>
 #include <helpers/ContactInfo.h>
 #include <helpers/ui/telemetry_text.h>
@@ -610,6 +610,7 @@ bool RepeaterAdminScreen::handlePasswordKey(char c)
 			uint32_t est_timeout = 0;
 			int result = mesh->sendLogin(*contact, _password, est_timeout);
 			if (result != MSG_SEND_FAILED) {
+				static_cast<CompanionMesh *>(mesh)->setPendingLogin(_contact_pubkey);
 				ui_signal_tx();
 				_state = STATE_LOGGING_IN;
 				_last_sent_at = k_uptime_get_32();

@@ -55,7 +55,7 @@ LoRaRadio::LoRaRadio(const struct device *lora_dev, MainBoard &board)
 	  _sample_channel_quiet(false), _sample_fresh(false),
 	  _rx_entry_cyc(0),
 	  _rssi_bursts(0), _rssi_spread_sum(0), _rssi_degenerate(0),
-	  _cad(*this), _probe_interval_s(0), _cad_last_decay_ms(0),
+	  _cad(*this), _probe_interval_s(0),
 	  _rx_duty_cycle_enabled(IS_ENABLED(CONFIG_ZEPHCORE_LORA_RX_DUTY_CYCLE)),
 	  _cad_symbols(LBT_CAD_SYMBOLS),
 	  _rx_boost_enabled(kLoRaRadioOps.set_rx_boost != nullptr),
@@ -304,7 +304,7 @@ void LoRaRadio::rxCallbackStatic(const struct device *dev, uint8_t *data,
 /* ── Config helpers ───────────────────────────────────────────────────── */
 
 /* What the backoff slot adds to the CAD: the host's CAD-done -> SetTx step
- * plus the PA ramp (LLD 03 §16). */
+ * plus the PA ramp (LLD 03 §16; measured: §46). */
 #define LBT_TURNAROUND_US   3000U
 
 /* LBT CAD length actually used: the request, halved (not below 4) until a
@@ -984,9 +984,10 @@ int LoRaRadio::hwGetRssiBurst(int16_t *out, int n, uint32_t spacing_us)
 
 bool LoRaRadio::isRadioReady()
 {
-	/* BUSY high means the radio cannot accept SPI commands now
-	 * (e.g. duty-cycle sleep phase on SX126x/LR11xx). */
-	return !hwIsChipBusy();
+	/* The Dispatcher asks before a transmit. BUSY in a duty cycle is its sleep
+	 * phase: nothing is being received, and the driver wakes the chip for the
+	 * LBT CAD (docs/lld/03-radio-contract.md). */
+	return _rx_duty_cycle_enabled || !hwIsChipBusy();
 }
 
 /* ── Airtime + scoring ────────────────────────────────────────────────── */
@@ -1083,7 +1084,7 @@ void LoRaRadio::triggerNoiseFloorCalibrate(int threshold)
 
 	/* Chip BUSY (duty-cycle sleep). Counted (d in `get cad`): the only
 	 * record of how often the sampler is turned away. */
-	if (!isRadioReady()) {
+	if (hwIsChipBusy()) {
 		_rssi_dc_blocked++;
 		return;
 	}
@@ -1136,7 +1137,7 @@ void LoRaRadio::triggerNoiseFloorCalibrate(int threshold)
 	if (_floor_est.wantsConfirm(rssi)) {
 		k_msleep(NOISE_FLOOR_CONFIRM_DELAY_MS);
 		if (!atomic_get(&_in_recv_mode) || atomic_get(&_tx_active) ||
-		    !isRadioReady() || isReceiving()) {
+		    hwIsChipBusy() || isReceiving()) {
 			_rssi_bursts_abandoned++;
 			return;
 		}
@@ -1420,14 +1421,6 @@ void LoRaRadio::cadMaintenance()
 
 	int64_t now = k_uptime_get();
 
-	/* Periodic decay keeps the stats fresh (and counters bounded). */
-	if (_cad_last_decay_ms == 0) {
-		_cad_last_decay_ms = now;
-	} else if (now - _cad_last_decay_ms > (int64_t)CAD_STATS_DECAY_MS) {
-		_cad.decayStats();
-		_cad_last_decay_ms = now;
-	}
-
 	/* A CAD_RX probe from an earlier pass: past the chip's own deadline a
 	 * terminal interrupt (packet or cadTimeout) is guaranteed, so the
 	 * answer is read once, with no chip access. */
@@ -1539,13 +1532,7 @@ uint32_t LoRaRadio::msUntilNextMaintenance()
 			next, clampDeadline(_cad.pendingDeadline() - now));
 	}
 
-	/* Stats decay. _cad_last_decay_ms == 0 means the first call latches it
-	 * rather than decaying, so treat that as due now. */
-	if (_cad_last_decay_ms == 0) {
-		return 0;
-	}
-	return mesh::maintenanceSooner(
-		next, clampDeadline(_cad_last_decay_ms + (int64_t)CAD_STATS_DECAY_MS - now));
+	return next;
 }
 
 int LoRaRadio::formatCadStatus(char *buf, int cap)

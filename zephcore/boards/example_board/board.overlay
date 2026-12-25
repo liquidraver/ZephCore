@@ -177,7 +177,7 @@
 		rx-enable-gpios = <&gpio1 11 GPIO_ACTIVE_HIGH>;
 		dio2-tx-enable;
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
-		tcxo-power-startup-delay-ms = <10>;
+		tcxo-power-startup-delay-ms = <5>;
 		rx-boosted;
 	};
 };
@@ -208,7 +208,7 @@
 		rx-enable-gpios = <&gpioc 5 GPIO_ACTIVE_HIGH>;
 		dio2-tx-enable;
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
-		tcxo-power-startup-delay-ms = <10>;
+		tcxo-power-startup-delay-ms = <5>;
 		rx-boosted;
 	};
 };
@@ -228,7 +228,7 @@
 		rx-enable-gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
 		dio2-tx-enable;
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
-		tcxo-power-startup-delay-ms = <10>;
+		tcxo-power-startup-delay-ms = <5>;
 		rx-boosted;
 	};
 };
@@ -249,7 +249,7 @@
 		rx-enable-gpios = <&gpio1 6 (GPIO_ACTIVE_HIGH | ESP32_GPIO_SLEEP_HOLD_EN)>; /* GPIO38 */
 		dio2-tx-enable;
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
-		tcxo-power-startup-delay-ms = <10>;
+		tcxo-power-startup-delay-ms = <5>;
 		rx-boosted;
 	};
 };

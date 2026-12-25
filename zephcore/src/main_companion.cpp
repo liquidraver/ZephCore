@@ -461,6 +461,10 @@ static void mesh_event_loop(void)
 			       MESH_EVENT_BLE_RX | MESH_EVENT_TX_DRAIN |
 			       MESH_EVENT_HOUSEKEEPING))) {
 			companion_mesh_ptr->loop();
+			if (companion_mesh_ptr->contactsSaveDue()) {
+				/* The next chunk file, after whatever arrived meanwhile. */
+				k_event_post(&mesh_events, MESH_EVENT_TX_DRAIN);
+			}
 		}
 
 		if (events & MESH_EVENT_HOUSEKEEPING) {

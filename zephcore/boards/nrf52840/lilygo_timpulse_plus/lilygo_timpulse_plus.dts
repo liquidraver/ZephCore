@@ -336,7 +336,7 @@ charger_i2c: &i2c1 {
 		 * LilyGo RadioLib example validated the 1.6V default, so drop to
 		 * SX126X_DIO3_TCXO_1V6 if the radio fails to start. */
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
-		tcxo-power-startup-delay-ms = <10>;
+		tcxo-power-startup-delay-ms = <5>;
 
 		/* RX boosted mode for better sensitivity (matches Arduino default). */
 		rx-boosted;

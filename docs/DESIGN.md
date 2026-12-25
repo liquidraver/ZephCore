@@ -332,7 +332,7 @@ it polls external state. Repeater, room server and sensor share one loop (`serve
 - Prefs are upstream's `prefs.json` (ZephCore fields under `zc`); the legacy binary layouts are migrated once and
   kept for downgrades.
 - Atomic replace for identity, prefs, channels, the ACL and the region map; contacts in chunk files, each replaced
-  atomically.
+  atomically, one per pass of the main loop.
 
 ### 8.6 Observability
 - Zephyr logging per module; `debug.conf`; RTT on nRF, console on ESP32.

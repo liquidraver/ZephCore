@@ -307,7 +307,6 @@ private:
 	/* Adaptive CAD: the controller, plus the probe schedule that stays here. */
 	CadController _cad;
 	uint16_t _probe_interval_s; /* 0 = CAD probing disabled; drives _measure_interval_ms */
-	int64_t _cad_last_decay_ms;
 
 	/* Power saving */
 	bool _rx_duty_cycle_enabled;

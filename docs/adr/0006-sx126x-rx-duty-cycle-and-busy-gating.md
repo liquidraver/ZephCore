@@ -84,3 +84,12 @@ reads BUSY from `RFBUSYS`, as the watchdog does. Bench, 100 flood adverts 0.7 s 
 (run order old, new, old): 85-86 received and 31-39% CAD busy, against ~66% and 67-71%. Pinned by UNIT-SX126X-GATE-001..003.
 Rejected: routing `PREAMBLE_DETECTED` to DIO1 so the query never touches SPI; on the roof it held TX 25% more often
 for no reception gain. Detail: LLD 03.
+
+## Amendment (2026-12-25): a transmit due in the sleep phase wakes the chip
+
+The slot draw of the amendment above (`hold-ready`) kept a due packet waiting although nothing was being received: a sleeping
+duty cycle has found no preamble. `LoRaRadio::isRadioReady()` now counts BUSY as ready while the duty cycle is enabled; the driver
+wakes the chip, confirms standby and runs the LBT CAD at once, as the LR11xx and LR20xx drivers do. The noise-floor sampler, which must
+not wake the chip, reads BUSY itself. The RX-busy query is unchanged, so attempts are still not released at the start of an RX window.
+Bench, RAK4631 with `rxduty` 1 forwarding under load: median wait after the drawn delay 940-1066 ms before, 353-623 ms after (three
+runs), 549-551 ms with `rxduty` 0; receptions unchanged.

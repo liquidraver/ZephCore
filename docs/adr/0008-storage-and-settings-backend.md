@@ -30,7 +30,8 @@ Contacts (amended 2026-12-14, GH #131): until then `contacts3` was one file, rep
 and rewritten in place on `/lfs`. Both need a second copy's worth of free blocks (LittleFS keeps the old blocks
 until the sync), which a 128 KB `/lfs` does not have above about 320 contacts, so saves were lost. A chunk needs one
 free block; the list as a whole is no longer replaced atomically, and a power cut in a save can leave a contact in
-two chunks (dropped at load) but never in none.
+two chunks (dropped at load) but never in none. Since 2026-12-24 the companion writes one chunk per pass of its main
+loop instead of the whole list at once; the order, front to back, is the same.
 
 A role switch reformats `/lfs` (identity lost unless exported first); a merged-bin ESP32 flash never touches
 `storage_partition`/`lfs_partition` (ADR 0001).

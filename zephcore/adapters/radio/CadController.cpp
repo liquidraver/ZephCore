@@ -13,8 +13,8 @@ namespace mesh {
 
 CadController::CadController(CadHw &hw)
 	: _hw(hw), _auto(false), _offset(0), _temp_offset(0), _visiting(false),
-	  _busycap_pct(0), _probe_rr(0), _pending_level(INT8_MIN),
-	  _pending_deadline_ms(0)
+	  _busycap_pct(0), _probe_rr(0), _probes_since_decay(0),
+	  _pending_level(INT8_MIN), _pending_deadline_ms(0)
 {
 	memset(_stats, 0, sizeof(_stats));
 }
@@ -93,6 +93,7 @@ void CadController::resetStats()
 {
 	memset(_stats, 0, sizeof(_stats));
 	_probe_rr = 0;
+	_probes_since_decay = 0;
 
 	/* A probe in flight belongs to the table being dropped. */
 	_pending_level = INT8_MIN;
@@ -146,9 +147,11 @@ void CadController::recordProbe(int8_t level, bool busy)
 {
 	LevelStats &s = _stats[level - CAD_LEVEL_MIN];
 
-	if (s.probes >= 0xFFF0) {
+	if (_probes_since_decay >= CAD_STATS_DECAY_PROBES) {
 		decayStats();
+		_probes_since_decay = 0;
 	}
+	_probes_since_decay++;
 	s.probes++;
 
 	if (busy) {

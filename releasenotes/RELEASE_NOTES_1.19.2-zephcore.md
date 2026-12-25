@@ -22,6 +22,16 @@ wait over from scratch. It keeps the part it had left and continues once the cha
 that has already waited through several packets goes before nodes that have just started waiting. In busy areas
 this shortens typical forwarding delays. It still never transmits over a packet it can hear.
 
+## Fewer needless waits before sending
+
+- **A waiting packet no longer misses its turn.** If a node queued a second packet while one was waiting, the first could stay behind for up to 15
+  seconds on a quiet channel. A repeater's `advert` sent by remote command was the clearest case.
+- **Power-saving reception (`set rxduty 1`) on SX1262 boards** no longer adds a wait when a packet is due while the radio naps. It wakes up and sends.
+- **SX1262 boards start sending 5 to 10 ms sooner**, on every attempt.
+- **Another 5 ms on 15 boards, and fewer collisions between them.** They waited 10 ms for the radio's crystal where 5 is enough. In that time a neighbour
+  could start sending as well. Boards: Station G2, LilyGo T-Echo, T-Impulse Plus and T-LoRa C6, Seeed XIAO with the Wio-SX1262 (ESP32-S3, C3, C6, nRF54L15,
+  MG24), ThinkNode M1 and M6, ProMicro SX1262, Ikoka Nano 30 dBm, muzi works R1 Neo, and the ESP32-S31 Function CoreBoard.
+
 ## Fewer lost floods where two repeaters relay for a node
 
 When two repeaters forward the same packet, each waits a random number of short slots first. If both picked the same
@@ -122,6 +132,8 @@ discover list and a joined #channel. They are now saved, and a new node name rea
 
 ## Joystick screens: messages, private channels and the alarm
 
+- **Logging in to a repeater from the screen works again.** Since the late-September versions it always ended in "Login timeout",
+  whatever the password.
 - **Sent messages stay in the chat.** Before, a message disappeared from the contact's chat as soon as it was delivered or had
   failed. The detail view shows `sent+` when it was delivered and `sent?` when no answer came.
 - **"Delivered" is right more often.** A late confirmation of an earlier try now counts. Before, it was ignored, the message
@@ -141,6 +153,11 @@ fetching them, one message was thrown away without ever reaching the app. That i
 
 The queue also holds more: 256 messages of full length as before, but short ones now take only the room they need, so with
 everyday messages about twice as many fit.
+
+## Deleting a contact no longer stops the node for seconds
+
+After deleting a contact near the top of a long list, the node stopped for several seconds while it saved the list, and in a busy
+mesh it could miss messages. It now saves in small steps, each well under a second, and handles messages in between.
 
 ## Client lists and regions survive a power cut
 
@@ -182,6 +199,7 @@ freezes the companion for a few seconds.
 
 ## Smaller fixes
 
+- Automatic listen-before-talk tuning (`cad.auto`) works at every `probe.interval`. From about 90 seconds up it silently stopped adjusting.
 - `set radio.rxgain` always takes effect at once. Sent while the node was transmitting, it was answered with OK but ignored until
   the next restart.
 - `start gdfu` now switches the GPS off while it waits for the update, as intended.

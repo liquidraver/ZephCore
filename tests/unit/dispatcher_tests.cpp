@@ -542,3 +542,42 @@ TEST(dispatch_budget_only_own_admin, "UNIT-DISPATCH-038", "Over budget only the 
     CHECK(f.radio.sent.size() == 4 && f.radio.sent[3].back() == 0xAA);
     f.complete(); CHECK(f.pool.getFreeCount() == 32);
 }
+
+// The role's drain timer: one wake, replaced by every new request.
+static std::vector<uint32_t> sendTimes(Fixture& f, uint32_t until) {
+    std::vector<uint32_t> at;
+    size_t seen = 0;
+    uint32_t wake = UINT32_MAX, tx_end = UINT32_MAX;
+    for (; f.clock.now <= until; ++f.clock.now) {
+        if (f.dispatcher.wakes.size() > seen) { seen = f.dispatcher.wakes.size(); wake = f.clock.now + f.dispatcher.wakes.back(); }
+        bool run = false;
+        if (f.clock.now >= tx_end) { tx_end = UINT32_MAX; f.radio.completion = true; run = true; }
+        if (f.clock.now >= wake) { wake = UINT32_MAX; run = true; }
+        if (!run) continue;
+        size_t sent = f.radio.sent.size();
+        f.dispatcher.loop();
+        if (f.radio.sent.size() > sent) { at.push_back(f.clock.now); tx_end = f.clock.now + 100; }
+        if (f.dispatcher.wakes.size() > seen) { seen = f.dispatcher.wakes.size(); wake = f.clock.now + f.dispatcher.wakes.back(); }
+    }
+    return at;
+}
+TEST(dispatch_wake_each, "UNIT-DISPATCH-039", "Every delayed packet is sent when due, whatever is queued after it") {
+    using Times = std::vector<uint32_t>;
+    { Fixture f; f.begin();   // the later one first: its wake must come back after the other is sent
+      f.dispatcher.sendPacket(f.packet(), 2, 1500); f.dispatcher.sendPacket(f.packet(), 2, 0);
+      CHECK(sendTimes(f, 5000) == Times({100, 1600})); }
+    { Fixture f; f.begin();   // the earlier one first: the second must not take its wake
+      f.dispatcher.sendPacket(f.packet(), 2, 200); f.dispatcher.sendPacket(f.packet(), 2, 1500);
+      CHECK(sendTimes(f, 5000) == Times({300, 1600})); }
+    { Fixture f; f.begin();
+      for (uint32_t d : {900, 300, 1200, 600}) f.dispatcher.sendPacket(f.packet(), 2, d);
+      CHECK(sendTimes(f, 5000) == Times({400, 700, 1000, 1300})); }
+}
+TEST(dispatch_wake_forward, "UNIT-DISPATCH-040", "A forward keeps its wake when another reception and forward come in between") {
+    Fixture f; f.begin();
+    f.dispatcher.action = ACTION_RETRANSMIT_DELAYED(1, 700);
+    f.radio.incoming.push_back({9, 0, 0x01}); f.dispatcher.loop();
+    f.clock.now = 300; f.dispatcher.action = ACTION_RETRANSMIT_DELAYED(1, 50);
+    f.radio.incoming.push_back({9, 0, 0x02}); f.dispatcher.loop();
+    CHECK(sendTimes(f, 5000) == (std::vector<uint32_t>({350, 800})));
+}

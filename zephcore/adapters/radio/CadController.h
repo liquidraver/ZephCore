@@ -71,7 +71,6 @@ public:
 	int8_t levelMaxEff();
 
 	void resetStats();
-	void decayStats();
 	const LevelStats &stats(int level) const { return _stats[level - CAD_LEVEL_MIN]; }
 
 	/* Probing. */
@@ -109,6 +108,7 @@ public:
 	bool relaxOnTxStarvation();
 
 private:
+	void decayStats();
 	int fpRate(int idx) const;
 	int busyRate(int idx) const;
 	void stepOffset(int8_t to);
@@ -121,6 +121,7 @@ private:
 	bool _visiting;
 	uint8_t _busycap_pct;
 	uint8_t _probe_rr;
+	uint16_t _probes_since_decay;
 	int8_t _pending_level;
 	int64_t _pending_deadline_ms;
 };

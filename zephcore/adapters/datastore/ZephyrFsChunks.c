@@ -334,22 +334,30 @@ static bool write_records(struct fs_file_t *dst, void *arg)
 }
 
 bool zephcore_chunks_save(const char *base, size_t rec_size, zephcore_chunks_next_t next,
-			  void *ctx, uint32_t *count)
+			  void *ctx, uint32_t *count, struct zephcore_chunks_step *step)
 {
 	char path[CHUNK_PATH_MAX];
-	uint32_t pos = 0;
-	uint32_t idx = 0;
-	uint32_t total = 0;
+	struct zephcore_chunks_step at = {0};
 
 	*count = 0;
-	if (!zephcore_chunks_migrate(base, rec_size)) {
-		return false;
+	if (step) {
+		at = *step;
+		*step = (struct zephcore_chunks_step){0};
 	}
-	uint32_t k = records_per_chunk(base, rec_size);
+	if (at.idx == 0) {
+		if (!zephcore_chunks_migrate(base, rec_size)) {
+			return false;
+		}
+		at.k = records_per_chunk(base, rec_size);
+		if (at.k == 0) {
+			return false;
+		}
+	}
+	uint32_t k = at.k;
+	uint32_t pos = at.pos;
+	uint32_t idx = at.idx;
+	uint32_t total = idx * k;
 
-	if (k == 0) {
-		return false;
-	}
 	for (;; idx++) {
 		uint32_t start = pos;
 		uint32_t n;
@@ -370,6 +378,12 @@ bool zephcore_chunks_save(const char *base, size_t rec_size, zephcore_chunks_nex
 			if (!zephcore_fs_atomic_write(path, write_records, &w, "chunks")) {
 				return false;
 			}
+		}
+		if (step && n == k) {
+			step->idx = idx + 1;
+			step->pos = pos;
+			step->k = k;
+			return true;
 		}
 		total += n;
 		if (n < k) {

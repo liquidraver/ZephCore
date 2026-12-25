@@ -315,6 +315,7 @@ protected:
   void notifyTxQueued(uint32_t delay_ms) {
     if (_tx_queued_cb) _tx_queued_cb(delay_ms, _tx_queued_user_data);
   }
+  void notifyNextDue();
 
 public:
   void begin();

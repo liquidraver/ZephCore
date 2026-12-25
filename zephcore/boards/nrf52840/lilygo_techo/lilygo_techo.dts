@@ -356,7 +356,7 @@
 
 		/* External TCXO on DIO3 — 1.8V reference */
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
-		tcxo-power-startup-delay-ms = <10>;
+		tcxo-power-startup-delay-ms = <5>;
 
 		/* RX boosted mode for better sensitivity (matches
 		 * Arduino SX126X_RX_BOOSTED_GAIN=1). */

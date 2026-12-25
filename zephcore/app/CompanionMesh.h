@@ -205,6 +205,9 @@ public:
 	/* From the housekeeping event: loop() only runs on packet events. */
 	void timeSyncTick();
 
+	/* The lazy contacts save is due or half done: loop() wants another pass. */
+	bool contactsSaveDue() const;
+
 	/* Write out any lazily-deferred contacts/channels now. Main thread only;
 	 * every reboot and power-off path reaches it through
 	 * zephcore_persist_before_off(). */
@@ -353,6 +356,7 @@ private:
 
 	/* Lazy contacts/channels writes */
 	int64_t _dirty_contacts_expiry;
+	struct zephcore_chunks_step _contacts_step = {};  /* contacts save under way */
 	int64_t _dirty_channels_expiry;
 	static constexpr int64_t LAZY_WRITE_DELAY_MS = 5000;  /* as upstream */
 
@@ -400,6 +404,8 @@ public:
 	void clearJoystickPingTag()            { _pending_joystick_ping_tag = 0; }
 	void setJoystickAdminTag(uint32_t tag) { _pending_joystick_admin_tag = tag; }
 	void clearJoystickAdminTag()           { _pending_joystick_admin_tag = 0; }
+	/* A login sent from the screen: its answer is matched like the app's. */
+	void setPendingLogin(const uint8_t *pub_key) { memcpy(&_pending_login, pub_key, 4); }
 	/* The joystick UI edits contacts and channels in place. */
 	void markContactsDirtyPublic() { markContactsDirty(); }
 	void markChannelsDirtyPublic() { markChannelsDirty(); }
