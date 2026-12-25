@@ -20,7 +20,7 @@ undone:
 - `wio_tracker_l1` is **upstream's** in-tree board (`boards/seeed/wio_tracker_l1`) plus our `board.overlay`. It is
   no longer a custom board.
 - **nRF 32.768 kHz source is devicetree, not Kconfig**: the split clock drivers read it from the node. A board
-  with no LF crystal sets `&lfclk { k32src = "rc"; k32src-accuracy-ppm = <…>; };` and may keep
+  with no LF crystal sets `&lfclk { k32src = "rc"; };` (the accuracy is in `boards/common/nrf_lfclk.overlay` for every nRF board) and may keep
   `CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC_CALIBRATION=y`. The old `CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC` / `_XTAL` /
   `_<n>PPM` choices are **silently dropped** (a Kconfig warning, no build error; a crystal-less board ends up on a
   floating LFXO: BLE drops, timer skew). `promicro_sx1262` and `me25ls02` are the RC boards. nRF54L boards must

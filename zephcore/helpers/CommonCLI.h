@@ -37,6 +37,8 @@ class MeshTimeSync;
 class CommonCLICallbacks {
 public:
 	virtual void savePrefs() = 0;
+	/* After `set name`: publish it where it shows outside the mesh. */
+	virtual void onNodeNameChanged() {}
 	virtual const char* getFirmwareVer() = 0;
 	virtual const char* getBuildDate() = 0;
 	virtual const char* getRole() = 0;

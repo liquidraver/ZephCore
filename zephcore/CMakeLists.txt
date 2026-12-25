@@ -171,6 +171,11 @@ if(ZEPHCORE_BOARD_CONF)
     zephcore_add_conf("${ZEPHCORE_BOARD_CONF}")
 endif()
 
+# ---- 32 kHz clock accuracy for the BLE controller, every nRF board ----
+if(ZEPHCORE_PLATFORM MATCHES "^nrf5")
+    zephcore_add_overlay(${_zc}/nrf_lfclk.overlay)
+endif()
+
 # ---- Auto-included per-role features (ESP32 only today) ----
 if(ZEPHCORE_PLATFORM STREQUAL "esp32")
     # CPU clock. Espressif parts idle in the tens of mA (WAITI gates the core

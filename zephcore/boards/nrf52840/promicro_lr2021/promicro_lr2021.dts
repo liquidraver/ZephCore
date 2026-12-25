@@ -10,6 +10,7 @@
  * - GPS module on UART0 (9600 baud, P0.22 RX, P0.20 TX)
  * - Battery ADC on AIN7 (P0.31), 150K+150K divider (2:1)
  * - User button on P1.00, LED on P0.15
+ * - No 32.768 kHz crystal fitted, as on promicro_sx1262 (&lfclk below)
  * - 3V3 enable on P0.13 (must be HIGH for LR2021 to function)
  */
 
@@ -209,3 +210,8 @@ zephyr_udc0: &usbd {
 /* ---- Flash partitions (SoftDevice v6, app@0x26000) ---- */
 #include "../../common/nrf52_partitions_sdv6.dtsi"
 #include "../../common/nrf52_wakeup.dtsi"
+
+/* Calibrated RC: see promicro_sx1262/board.conf for the failure without this. */
+&lfclk {
+	k32src = "rc";
+};

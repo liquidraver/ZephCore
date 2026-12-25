@@ -52,7 +52,7 @@ delete the board's `nfct-pins-as-gpios`, so nrfx `SystemInit` writes no UICR (it
 otherwise clear NFCPINS on a board still in NFC mode); don't add `gpio-as-nreset` for the
 same reason.
 
-Shipped files: both built 2026-11-15 from Zephyr `7cd4b562b30a`, v6 on `thinknode_m6` and
+Shipped files: both built 2026-12-25 from Zephyr `69b0171c042`, v6 on `thinknode_m6` and
 v7 on `t1000_e`. Both run on LDO with the GPS UART off and write no UICR.
 
 The `.zip` needs `adafruit-nrfutil` on PATH (`pip install adafruit-nrfutil`); the build
@@ -88,7 +88,7 @@ set in turn, and the first one where a flash answers its JEDEC ID gets a full ch
   board without flash, ...). On a board from the table above it means the QSPI was
   **not** erased.
 
-Verified on hardware: Wio Tracker L1 (as companion and as repeater) and T1000-E. The
+Verified on hardware: Wio Tracker L1 (as companion and as repeater), T1000-E and RAK4631. The
 MeshTracker X1, T-Impulse Plus and ThinkNode M1 / T-Echo rail entries follow the board
 devicetrees and have not been run on those boards.
 

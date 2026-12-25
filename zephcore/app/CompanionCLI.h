@@ -34,6 +34,7 @@ public:
 	void savePrefs() override {
 		_store.savePrefs(_mesh.prefs);
 	}
+	void onNodeNameChanged() override { _mesh.publishNodeName(); }
 	const char* getFirmwareVer() override { return FIRMWARE_VERSION; }
 	const char* getBuildDate() override { return FIRMWARE_BUILD_DATE; }
 	const char* getRole() override { return "companion"; }

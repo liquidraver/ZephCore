@@ -166,7 +166,7 @@ Only `lora0` is required. Everything else enables its feature by being present.
 - **Include the shared partition file; do not write the map by hand.** It keeps `/lfs` and the bond store at
   the offsets every shipped ZephCore board uses, and it sets `zephyr,sram`, which the nRF52840 SoC file does
   not (without it the linker reports `region 'RAM' overflowed` on every build).
-- **No 32.768 kHz crystal:** set `&lfclk { k32src = "rc"; k32src-accuracy-ppm = <250>; };` in devicetree. The
+- **No 32.768 kHz crystal:** set `&lfclk { k32src = "rc"; };` in devicetree. The
   old `CONFIG_CLOCK_CONTROL_NRF_K32SRC_*` choices are silently ignored
   ([ADR 0005](../../../docs/adr/0005-zephyr-main-pin.md)).
 - **Wake from power-off** uses the `sw0` alias: `adapters/board/zephyr_poweroff.c` arms GPIO SENSE on that pin

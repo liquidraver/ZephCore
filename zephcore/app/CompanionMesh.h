@@ -110,6 +110,8 @@ public:
 
 	/* Set and save the node name; Bluetooth and the v-contact follow. */
 	void setNodeName(const char *name, size_t nlen);
+	/* The saved name to BLE and to the app's v-contact. */
+	void publishNodeName();
 
 	/* Remove a contact and its stored advert, and save. False if unknown. */
 	bool deleteContact(const uint8_t *pub_key);

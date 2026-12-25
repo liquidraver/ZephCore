@@ -2155,6 +2155,11 @@ void CompanionMesh::setNodeName(const char *name, size_t nlen)
 	memcpy(prefs.node_name, name, nlen);
 	prefs.node_name[nlen] = '\0';
 	_store->savePrefs(prefs);
+	publishNodeName();
+}
+
+void CompanionMesh::publishNodeName()
+{
 #if IS_ENABLED(CONFIG_BT)
 	/* Push the new name to BLE so scanners see it without a reboot. */
 	zephcore_ble_update_name(prefs.node_name);

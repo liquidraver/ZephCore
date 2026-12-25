@@ -197,8 +197,16 @@ freezes the companion for a few seconds.
   over which radio the others were last reached.
 - Removing the default region with `region remove` ends its use at once instead of at the next restart.
 
+## Bluetooth: no more disconnects on nRF52 boards with a poor clock crystal
+
+On nRF52 and nRF54L companions whose small clock crystal is far off, the app connected, synced, lost the link about five seconds later and started
+over. The node now allows for a much less exact crystal. The app's settings and the connection timing are unchanged.
+
 ## Smaller fixes
 
+- `set name` changes the Bluetooth name at once, without a restart.
+- A paired device can no longer overwrite the node's Bluetooth name.
+- The nRF52 formatter files no longer mistake the radio of a RAK3401 1W for a flash chip, which made them end with an error.
 - Automatic listen-before-talk tuning (`cad.auto`) works at every `probe.interval`. From about 90 seconds up it silently stopped adjusting.
 - `set radio.rxgain` always takes effect at once. Sent while the node was transmitting, it was answered with OK but ignored until
   the next restart.

@@ -113,12 +113,6 @@ static bool dle_requested;
 /* Fast advertising — true for BT_ADV_FAST_DURATION_MS after boot or disconnect */
 static bool fast_adv_active;
 
-/* Set before bt_le_adv_stop() in adv_slow_work_fn to suppress recycled() from
- * restarting fast advertising. Zephyr fires recycled() when the pre-allocated
- * connection slot is freed after any adv stop — not just on disconnect.
- * Cleared by recycled() itself (both run on the cooperative system work queue). */
-static bool adv_stop_for_interval_change;
-
 /* True while the controller is advertising: set when bt_le_adv_start()
  * succeeds, cleared on an explicit stop and when a central connects. Read by
  * the companion's advertising watchdog. */
@@ -404,10 +398,11 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	}
 }
 
+/* A connection slot is free again: after a disconnect, but also after every
+ * advertising stop. Then whoever stopped it has started it again already. */
 static void recycled(void)
 {
-	if (adv_stop_for_interval_change) {
-		adv_stop_for_interval_change = false;
+	if (adv_running || !ble_enabled) {
 		return;
 	}
 	LOG_DBG("restart advertising");
@@ -788,11 +783,9 @@ static void adv_slow_work_fn(struct k_work *work)
 	ARG_UNUSED(work);
 	LOG_INF("fast adv window expired, switching to slow interval");
 	fast_adv_active = false;
-	adv_stop_for_interval_change = true;  /* suppress recycled() restart */
 	bt_le_adv_stop();
 	adv_running = false;
 	start_adv();
-	/* adv_stop_for_interval_change cleared by recycled() on the work queue */
 }
 
 static void start_adv(void)
@@ -837,6 +830,18 @@ static void start_fast_adv(void)
 }
 
 /* ========== Public API ========== */
+
+/* A reference to the connection, or NULL. For the main thread, which the
+ * Bluetooth thread preempts to drop the connection. */
+static struct bt_conn *conn_get(void)
+{
+	struct bt_conn *conn;
+
+	k_sched_lock();
+	conn = current_conn ? bt_conn_ref(current_conn) : NULL;
+	k_sched_unlock();
+	return conn;
+}
 
 void zephcore_ble_init(const struct ble_callbacks *cbs)
 {
@@ -905,9 +910,11 @@ void zephcore_ble_set_enabled(bool enable)
 	}
 	if (!enable) {
 		/* Disconnect current connection if any */
-		if (current_conn) {
-			bt_conn_disconnect(current_conn,
-					   BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		struct bt_conn *conn = conn_get();
+
+		if (conn) {
+			bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+			bt_conn_unref(conn);
 		}
 		/* Stop advertising */
 		bt_le_adv_stop();
@@ -979,7 +986,6 @@ void zephcore_ble_update_name(const char *new_name)
 	 * scanning sees the new name quickly. */
 	if (!current_conn) {
 		LOG_INF("name updated, restarting adv");
-		adv_stop_for_interval_change = true;  /* suppress recycled() restart */
 		bt_le_adv_stop();
 		adv_running = false;
 		start_fast_adv();
@@ -990,7 +996,9 @@ void zephcore_ble_update_name(const char *new_name)
 
 void zephcore_ble_conn_params_ready(void)
 {
-	if (!conn_params_pending || !current_conn) {
+	struct bt_conn *conn = conn_params_pending ? conn_get() : NULL;
+
+	if (!conn) {
 		return;
 	}
 	conn_params_pending = false;
@@ -1001,7 +1009,9 @@ void zephcore_ble_conn_params_ready(void)
 		.latency = BLE_DEFAULT_LATENCY,
 		.timeout = BLE_DEFAULT_TIMEOUT,
 	};
-	int err = bt_conn_le_param_update(current_conn, &conn_param);
+	int err = bt_conn_le_param_update(conn, &conn_param);
+
+	bt_conn_unref(conn);
 	if (err) {
 		LOG_WRN("Post-sync conn param update failed: %d", err);
 	} else {
