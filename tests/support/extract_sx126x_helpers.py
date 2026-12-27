@@ -2,12 +2,11 @@
 
 Usage: extract_sx126x_helpers.py <0003 patch> <helpers.inc> <lora_radio_zc.c> <zc.inc>
                                  <sx126x_zc.c> <sx126x_zc.inc> <0022 patch> <lbm.inc>
-                                 <0023 patch> <serial_esp32_usb.inc> <sx126x_stop.inc>
+                                 <sx126x_stop.inc>
                                  <0021 patch> <lora_radio_abort.inc> <sx126x_rx_boost.inc>
 
 The chip helpers come from the added lines of patch 0003 and the LoRa Basics
-Modem CRC-flag check from patch 0022; the RX enable of the ESP32 USB
-Serial/JTAG console from patch 0023; the abort of an operation from patch 0021; the ZephCore operation layer from
+Modem CRC-flag check from patch 0022; the abort of an operation from patch 0021; the ZephCore operation layer from
 lora_radio_zc.c and the SX126x watchdog from sx126x_zc.c, which are copied into
 the tree whole.
 """
@@ -27,7 +26,6 @@ ZC = ("op_is_rx", "zc_reset_rx_busy", "zc_now_stamp", "zc_cad_rx_note", "zc_cad_
       "zc_rx_cancel", "lora_radio_zc_recv_async", "lora_radio_zc_recv_duty_cycle_async")
 SX126X_ZC = ("zc_dc_watchdog_ms", "zc_dc_watchdog_handler")
 LBM = ("lbm_rx_header_has_crc",)
-SERIAL_ESP32_USB = ("serial_esp32_usb_irq_rx_enable",)
 
 
 def functions(source, names):
@@ -59,9 +57,9 @@ def extract(patch, names=HELPERS, path="drivers/lora/native/sx126x/sx126x.c"):
 if __name__ == "__main__":
     patch = Path(sys.argv[1]).read_text()
     Path(sys.argv[2]).write_text(extract(patch), encoding="utf-8")
-    Path(sys.argv[11]).write_text(extract(patch, STOP), encoding="utf-8")
-    Path(sys.argv[14]).write_text(extract(patch, RX_BOOST), encoding="utf-8")
-    Path(sys.argv[13]).write_text(extract(Path(sys.argv[12]).read_text(), ABORT,
+    Path(sys.argv[9]).write_text(extract(patch, STOP), encoding="utf-8")
+    Path(sys.argv[12]).write_text(extract(patch, RX_BOOST), encoding="utf-8")
+    Path(sys.argv[11]).write_text(extract(Path(sys.argv[10]).read_text(), ABORT,
                                           "drivers/lora/native/common/lora_radio.c"),
                                   encoding="utf-8")
     zc = Path(sys.argv[3]).read_text()
@@ -71,6 +69,3 @@ if __name__ == "__main__":
     Path(sys.argv[8]).write_text(extract(Path(sys.argv[7]).read_text(), LBM,
                                          "drivers/lora/lora-basics-modem/lbm_common.c"),
                                  encoding="utf-8")
-    Path(sys.argv[10]).write_text(extract(Path(sys.argv[9]).read_text(), SERIAL_ESP32_USB,
-                                          "drivers/serial/serial_esp32_usb.c"),
-                                  encoding="utf-8")

@@ -6,8 +6,9 @@
  * are identical — otherwise MCUboot stages/looks for the OTA image at a different
  * address than the app writes it to and OTA silently reverts on reboot.
  *
- * ESP32-S31: the ROM reserves the first 8 KB, so MCUboot sits at 0x2000 (56 KB,
- * kept from partitions_0x2000_default_16M.dtsi), not at 0x0 as on S3/C-series.
+ * ESP32-S31: the ROM reserves the first 8 KB, so MCUboot sits at 0x2000 (offset
+ * from partitions_0x2000_default_16M.dtsi, 56 KB up to slot0), not at 0x0 as on
+ * S3/C-series.
  * slot0 starts at 0x10000 like every other ZephCore ESP32 board; sys_partition
  * is reclaimed. The LP-core slots and coredump are dropped (unused).
  *
