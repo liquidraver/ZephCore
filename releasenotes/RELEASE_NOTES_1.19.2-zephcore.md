@@ -8,6 +8,15 @@ answer.
 
 ---
 
+## Wio Tracker L1 Pro 1W: transmit power was set too high
+
+> [!IMPORTANT]
+> Update this board, or run `set tx 12` until you do.
+
+The node drove the power amplifier with 22 dBm. The module maker recommends at most 12 and warns that more than 15 can
+destroy it. The setting is now 12 at most, which gives about 28 dBm at the antenna. A higher value you saved is lowered by the
+update. Only the L1 **Pro 1W** is affected, not the Wio Tracker L1 or L1 Pro.
+
 ## Replies without a fixed wait
 
 A node no longer waits a fixed time before answering. Message ACKs (MeshCore waits 0.2 s), login and request
@@ -217,6 +226,10 @@ over. The node now allows for a much less exact crystal. The app's settings and 
 
 ## Smaller fixes
 
+- With `set multi.acks 1` on several repeaters, each ACK was relayed twice over. The two copies now count as one, as in MeshCore.
+- A flood that has travelled 63 hops is no longer passed on. The next hop made it look new, and it could start over.
+- A repeater no longer answers a malformed request for its regions, owner or clock with a flood.
+- KISS modem: the AGC reset commands (`0x1C`, `0x1D`) are gone from the protocol, as in MeshCore, and answer `UnknownCmd`.
 - `set name` changes the Bluetooth name at once, without a restart.
 - A paired device can no longer overwrite the node's Bluetooth name.
 - The nRF52 formatter files no longer mistake the radio of a RAK3401 1W for a flash chip, which made them end with an error.

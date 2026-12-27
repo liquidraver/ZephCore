@@ -309,22 +309,16 @@ uint8_t RepeaterMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t
   return 13;
 }
 
-// ZEPHCORE: ours. Reply path bounded by the bytes actually received.
 uint8_t RepeaterMesh::handleAnonRegionsReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len) {
   if (anon_limiter.allow(getRTCClock()->getCurrentTime())) {
+    // request data has: {reply-path-len}{reply-path}
     if (data_len < 1) return 0;
     reply_path_len = *data++;
-    data_len--;
-    /* data is anon-req-supplied; bound copy with remaining data_len.
-     * If the claimed path is longer than the bytes provided, copyPath
-     * rejects (returns 0) and leaves reply_path stale — fall back to a
-     * flood reply instead of emitting a corrupt direct path (F2).
-     * path_len == 0 is a valid zero-hop direct reply, so don't treat
-     * its (also-0) return as a rejection. */
-    if (reply_path_len != 0 &&
-        mesh::Packet::copyPath(reply_path, data, data_len, reply_path_len) == 0) {
-      reply_path_len = OUT_PATH_UNKNOWN;
-    }
+    if (!mesh::Packet::isValidPathLen(reply_path_len)) return 0;  // reject - bad encoding
+    // reject if the declared path overruns the received payload
+    if (1 + (size_t)(reply_path_len & 63) * ((reply_path_len >> 6) + 1) > data_len) return 0;
+
+    mesh::Packet::writePath(reply_path, data, reply_path_len);
 
     memcpy(reply_data, &sender_timestamp, 4);
     uint32_t now = getRTCClock()->getCurrentTime();
@@ -335,22 +329,16 @@ uint8_t RepeaterMesh::handleAnonRegionsReq(const mesh::Identity& sender, uint32_
   return 0;
 }
 
-// ZEPHCORE: ours. Reply path bounded by the bytes actually received.
 uint8_t RepeaterMesh::handleAnonOwnerReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len) {
   if (anon_limiter.allow(getRTCClock()->getCurrentTime())) {
+    // request data has: {reply-path-len}{reply-path}
     if (data_len < 1) return 0;
     reply_path_len = *data++;
-    data_len--;
-    /* data is anon-req-supplied; bound copy with remaining data_len.
-     * If the claimed path is longer than the bytes provided, copyPath
-     * rejects (returns 0) and leaves reply_path stale — fall back to a
-     * flood reply instead of emitting a corrupt direct path (F2).
-     * path_len == 0 is a valid zero-hop direct reply, so don't treat
-     * its (also-0) return as a rejection. */
-    if (reply_path_len != 0 &&
-        mesh::Packet::copyPath(reply_path, data, data_len, reply_path_len) == 0) {
-      reply_path_len = OUT_PATH_UNKNOWN;
-    }
+    if (!mesh::Packet::isValidPathLen(reply_path_len)) return 0;  // reject - bad encoding
+    // reject if the declared path overruns the received payload
+    if (1 + (size_t)(reply_path_len & 63) * ((reply_path_len >> 6) + 1) > data_len) return 0;
+
+    mesh::Packet::writePath(reply_path, data, reply_path_len);
 
     memcpy(reply_data, &sender_timestamp, 4);
     uint32_t now = getRTCClock()->getCurrentTime();
@@ -362,22 +350,16 @@ uint8_t RepeaterMesh::handleAnonOwnerReq(const mesh::Identity& sender, uint32_t 
   return 0;
 }
 
-// ZEPHCORE: ours. Reply path bounded by the bytes actually received.
 uint8_t RepeaterMesh::handleAnonClockReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len) {
   if (anon_limiter.allow(getRTCClock()->getCurrentTime())) {
+    // request data has: {reply-path-len}{reply-path}
     if (data_len < 1) return 0;
     reply_path_len = *data++;
-    data_len--;
-    /* data is anon-req-supplied; bound copy with remaining data_len.
-     * If the claimed path is longer than the bytes provided, copyPath
-     * rejects (returns 0) and leaves reply_path stale — fall back to a
-     * flood reply instead of emitting a corrupt direct path (F2).
-     * path_len == 0 is a valid zero-hop direct reply, so don't treat
-     * its (also-0) return as a rejection. */
-    if (reply_path_len != 0 &&
-        mesh::Packet::copyPath(reply_path, data, data_len, reply_path_len) == 0) {
-      reply_path_len = OUT_PATH_UNKNOWN;
-    }
+    if (!mesh::Packet::isValidPathLen(reply_path_len)) return 0;  // reject - bad encoding
+    // reject if the declared path overruns the received payload
+    if (1 + (size_t)(reply_path_len & 63) * ((reply_path_len >> 6) + 1) > data_len) return 0;
+
+    mesh::Packet::writePath(reply_path, data, reply_path_len);
 
     memcpy(reply_data, &sender_timestamp, 4);
     uint32_t now = getRTCClock()->getCurrentTime();
@@ -947,12 +929,12 @@ void RepeaterMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, c
         return;
       }
       reply_len = handleLoginReq(sender, secret, timestamp, &data[4], packet->isRouteFlood());
-    } else if (data[4] == ANON_REQ_TYPE_REGIONS && packet->isRouteDirect()) {
-      reply_len = handleAnonRegionsReq(sender, timestamp, &data[5], (len > 5) ? (len - 5) : 0);
-    } else if (data[4] == ANON_REQ_TYPE_OWNER && packet->isRouteDirect()) {
-      reply_len = handleAnonOwnerReq(sender, timestamp, &data[5], (len > 5) ? (len - 5) : 0);
-    } else if (data[4] == ANON_REQ_TYPE_BASIC && packet->isRouteDirect()) {
-      reply_len = handleAnonClockReq(sender, timestamp, &data[5], (len > 5) ? (len - 5) : 0);
+    } else if (data[4] == ANON_REQ_TYPE_REGIONS && packet->isRouteDirect() && len > 5) {
+      reply_len = handleAnonRegionsReq(sender, timestamp, &data[5], len - 5);
+    } else if (data[4] == ANON_REQ_TYPE_OWNER && packet->isRouteDirect() && len > 5) {
+      reply_len = handleAnonOwnerReq(sender, timestamp, &data[5], len - 5);
+    } else if (data[4] == ANON_REQ_TYPE_BASIC && packet->isRouteDirect() && len > 5) {
+      reply_len = handleAnonClockReq(sender, timestamp, &data[5], len - 5);
     } else {
       reply_len = 0;
     }

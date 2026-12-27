@@ -243,11 +243,11 @@ Path_len byte:
 
 ### 4.4 Routing
 
-**Flood routing**: Packet has no destination path. Each relay node appends its identity hash to `path[]` and retransmits. Priority decreases with hop count, except for a flooded ACK or path return, which is queued at priority 0 like direct traffic, so a backlog after a busy channel sends it first. `allowPacketForward()` is the gatekeeper.
+**Flood routing**: Packet has no destination path. Each relay node appends its identity hash to `path[]` and retransmits. Priority decreases with hop count, except for a flooded ACK or path return, which is queued at priority 0 like direct traffic, so a backlog after a busy channel sends it first. A flood that already carries 63 hashes is not forwarded: the count field has 6 bits. `allowPacketForward()` is the gatekeeper.
 
 **Direct routing**: Packet carries a source-routed `path[]`. Each relay node checks if the first path hash matches its own identity, removes itself, and forwards. Path is built from previous flood packets' accumulated hashes. Every forwarded direct packet, ACKs included (upstream 1.18.0), waits `getDirectRetransmitDelay()`; extra multi-ACKs and the final ACK are 300 ms apart. A node queues what it originates in reply with no fixed delay: its ACK and the path return carrying one (upstream 200 ms, `TXT_ACK_DELAY`), request and login responses (upstream 300 ms, `SERVER_RESPONSE_DELAY`), CLI replies (upstream 600 ms, sensor 1000 ms, `CLI_REPLY_DELAY_MILLIS`) and the reciprocal path return to a flooded PATH (upstream 500 ms); the transmit gates in `Dispatcher::checkSend()` decide when each goes on air. A CLI reply is queued after its last ACK copy, on the same route and so at the same priority, and the send queue's oldest-first order among equal priorities sends the ACK first.
 
-**Deduplication**: `SimpleMeshTables` maintains a circular buffer of 160 packet hashes (8 bytes each, SHA-256 truncated); ACKs are deduped through the same packet-hash path. `wasSeen()` is a pure query; call sites insert explicitly via `markSeen()` to prevent duplicate processing and retransmission.
+**Deduplication**: `SimpleMeshTables` maintains a circular buffer of 160 packet hashes (8 bytes each, SHA-256 truncated); ACKs are deduped through the same packet-hash path, and a multipart ACK is hashed as the plain ACK it carries, so the two copies of one ACK count as one. `wasSeen()` is a pure query; call sites insert explicitly via `markSeen()` to prevent duplicate processing and retransmission.
 
 **Twin guard** (repeater and forwarder, `twin.guard`, default on; ADR 0014): the LoRa payload CRC lets some errors in the last two payload bytes through, and a changed payload is a new hash, so a damaged copy would be flooded again. `helpers/TwinGuard` keeps, for the last 16 forwarded floods, a CRC-32 of the payload up to its last 20 bytes and those 20 bytes; `RepeaterMesh::allowPacketForward()` does not forward an encrypted-type flood (REQ, RESPONSE, TXT_MSG, GRP_TXT, GRP_DATA, ANON_REQ, PATH) that has the same type, length and CRC as one forwarded in the last 60 s, differs from it in 1-24 bits within the last 20 bytes, and whose forwarded version was received at least twice on paths without this node (counted in `filterRecvFloodPacket()`, before the duplicate table). The twin is still marked seen and handled locally. About 510 bytes of RAM, repeater and forwarder builds only (they select `CONFIG_CRC`); it lives in `RepeaterShared`, so a forwarder's two sides share one guard and one count. `get twin.guard` counts refusals; packet-logging builds print a `TWIN` line for each.
 
@@ -937,8 +937,6 @@ deadline. Differences from upstream:
   airtime of a 255-byte packet from the start of CSMA), then reports TX failed; upstream reports it at once.
 - A transmit times out only once the radio has concluded it, as in `Dispatcher::loop()`.
 - `SetRadio` outside the `ZC_RADIO_*` ranges (NodePrefs.h) is refused with `HW_ERR_INVALID_PARAM`.
-- No AGC reset, as in every role (§5.2.4). Protocol v2's AGC
-  interval commands answer `Unsupported` and GetCapabilities leaves bit 0 clear.
 - Protocol v2 FEM control is RX gain only, where the board wires `lna-bypass-gpios` (answered by `KissBoard` in
   `main_kiss_modem.cpp`, as upstream's board CLI would); boosted RX gain on SX126x, LR11xx and LR2021, not SX127x.
 Radio settings live in RAM only (upstream: the same); the identity is `/lfs/repeater/_main.id`, shared with the
@@ -1357,7 +1355,7 @@ Build strings: `docs/supported_boards.md`. Flash methods: `docs/BUILDING.md`. Ad
 | ThinkNode M3 | nRF52840 | **LR1110** | Yes | - | Buzzer, 2 buttons, RGB LEDs |
 | ThinkNode M6 | nRF52840 | SX1262 | L76K | - | QSPI, RGB LEDs |
 | Wio Tracker L1 | nRF52840 | SX1262 | L76K | OLED 128x64 (SH1106) | 5-way joystick UI, buzzer, QSPI 2MB |
-| Wio Tracker L1 Pro 1W | nRF52840 | SX1262+PA (1W) | L76KB | OLED 128x64 (SH1106) | 5-way joystick UI, buzzer, QSPI 2MB |
+| Wio Tracker L1 Pro 1W | nRF52840 | SX1262+PA (1W; chip output capped at 12 dBm, the module's limit) | L76KB | OLED 128x64 (SH1106) | 5-way joystick UI, buzzer, QSPI 2MB |
 | LilyGo T-Impulse Plus | nRF52840 | SX1262 | u-blox MIA-M10Q | OLED 128x64 (SSD1315) | Wristband; touch button, vibration motor, QSPI 4MB, SGM41562 charger |
 | LilyGo T-Echo | nRF52840 | SX1262 (TCXO 1.8V) | L76K | EPD 1.54" (SSD1681) | BME280, QSPI, touch-button backlight |
 | Heltec T114 | nRF52840 | SX1262 | NMEA module (opt) | TFT 240x135 (ST7789V) | Screenless build via `no_display.conf` |

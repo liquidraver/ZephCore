@@ -142,11 +142,7 @@
 	 * Same shape as rak3401_1watt's lora_pwr_enable, which gates a SKY66122
 	 * the same way.
 	 *
-	 * Turned off only at power-off (below). ZephCore keeps the radio in RX
-	 * 24/7 and deliberately does not PM-suspend it, and there is no fem_txgain pref in this tree to
-	 * expose the rail as a runtime knob (MeshCore's variant drives it from
-	 * `set radio.fem.txgain`; ZephCore only has fem_rxgain, and that acts on
-	 * lna-bypass-gpios, a different pin class entirely). */
+	 * Turned off only at power-off (below): it also feeds the receiver. */
 	lora_pwr_enable: lora-pwr-enable {
 		compatible = "regulator-fixed";
 		regulator-name = "lora-pwr-enable";
@@ -359,14 +355,9 @@
 		 * on the Pro 1W by LORA_VDET on P0.29 - a PA power detector on
 		 * AIN5, an ANALOG INPUT, not a switch control.
 		 *
-		 * MeshCore's variants/wio-tracker-l1-1w/variant.h keeps
-		 * `#define SX126X_RXEN (5)` from the stock variant while
-		 * remapping D5 to P0.29, so it drives the detector line as an
-		 * RXEN output. Meshtastic's variant for the same board sets
-		 * SX126X_RXEN / SX126X_TXEN to RADIOLIB_NC and comments
-		 * "DIO2 controls antenna switch (no external RXEN/TXEN)".
-		 * Meshtastic is followed here. Binding P0.29 as rx-enable-gpios
-		 * would drive an analog detector node from a push-pull output. */
+		 * Binding P0.29 as rx-enable-gpios would drive an analog detector
+		 * node from a push-pull output. MeshCore and Meshtastic leave RXEN
+		 * unset here too. */
 		dio2-tx-enable;
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
 		tcxo-power-startup-delay-ms = <5>;

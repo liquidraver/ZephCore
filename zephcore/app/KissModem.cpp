@@ -34,8 +34,6 @@ KissModem::KissModem(Stream& serial, mesh::LocalIdentity& identity, mesh::RNG& r
   _pollRxCallback = nullptr;
   _config = {0, 0, 0, 0, 0};
   _signal_report_enabled = true;
-  _agc_reset_interval_sec = KISS_AGC_RESET_DEFAULT_SEC;
-  _next_agc_reset_ms = 0;
   _fem_op_head = 0;
   _fem_op_count = 0;
   resetOutputQueue();
@@ -49,7 +47,6 @@ void KissModem::begin() {
   _tx_state = TX_IDLE;
   _fem_op_head = 0;
   _fem_op_count = 0;
-  _next_agc_reset_ms = millis() + (uint32_t)_agc_reset_interval_sec * 1000;
   resetOutputQueue();
 }
 
@@ -260,15 +257,8 @@ void KissModem::loop() {
 
   processTx();
   processFemOps();
-  maybeResetAgc();
   tryFlushFrames();
   queuePendingBusyError();
-}
-
-// ZEPHCORE: no AGC reset. The SX1262 driver prevents the lockup (register 0x08B5,
-// LLD 03 §36) and mesh::Radio has no resetAGC(). The AGC interval commands answer
-// Unsupported.
-void KissModem::maybeResetAgc() {
 }
 
 void KissModem::processFrame() {
@@ -410,12 +400,6 @@ void KissModem::handleHardwareCommand(uint8_t sub_cmd, const uint8_t* data, uint
       break;
     case HW_CMD_GET_CAPABILITIES:
       handleGetCapabilities();
-      break;
-    case HW_CMD_SET_AGC_RESET_INTERVAL:
-      handleSetAgcResetInterval(data, len);
-      break;
-    case HW_CMD_GET_AGC_RESET_INTERVAL:
-      handleGetAgcResetInterval();
       break;
     case HW_CMD_SET_FEM_STATE:
       handleSetFemState(data, len);
@@ -808,7 +792,7 @@ void KissModem::handleGetSignalReport() {
 }
 
 void KissModem::handleGetCapabilities() {
-  uint32_t caps = 0;  // ZEPHCORE: no HW_CAP_AGC_RESET, see maybeResetAgc()
+  uint32_t caps = 0;
   uint8_t fem_caps, fem_values;
   readFemState(&fem_caps, &fem_values);
   if (fem_caps & HW_FEM_RX_GAIN) caps |= HW_CAP_FEM_RX_GAIN;
@@ -816,18 +800,6 @@ void KissModem::handleGetCapabilities() {
   if (_setRxBoostedGainCallback && _getRxBoostedGainCallback) caps |= HW_CAP_RX_BOOSTED_GAIN;
   uint8_t buf[4] = { (uint8_t)caps, (uint8_t)(caps >> 8), (uint8_t)(caps >> 16), (uint8_t)(caps >> 24) };
   writeHardwareFrame(HW_RESP(HW_CMD_GET_CAPABILITIES), buf, 4);
-}
-
-// ZEPHCORE: Unsupported, see maybeResetAgc().
-void KissModem::handleSetAgcResetInterval(const uint8_t* data, uint16_t len) {
-  (void)data;
-  (void)len;
-  writeHardwareError(HW_ERR_UNSUPPORTED);
-}
-
-// ZEPHCORE: Unsupported, see maybeResetAgc().
-void KissModem::handleGetAgcResetInterval() {
-  writeHardwareError(HW_ERR_UNSUPPORTED);
 }
 
 // FEM gain is reached through the board's own "radio.fem.*" CLI commands, the same ones users run.

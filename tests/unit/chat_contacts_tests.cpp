@@ -367,6 +367,63 @@ TEST(flood_ack_path_priority, "UNIT-CHAT-012",
     }
 }
 
+TEST(flood_hop_count_limit, "UNIT-CHAT-015", "A flood with 62 one-byte hops is forwarded as 63; one with 63 is not, as the count has 6 bits") {
+    for (int hops : {62, 63}) {
+        ChatFixture f; f.mesh.forward = true;
+        uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+        f.mesh.self_id.fromSeed(seed);
+        f.mesh.begin();
+        std::vector<uint8_t> raw = {uint8_t((PAYLOAD_TYPE_ACK << 2) | ROUTE_TYPE_FLOOD), uint8_t(hops)};
+        raw.insert(raw.end(), hops, uint8_t(f.mesh.self_id.pub_key[0] ^ 0x5A));
+        raw.insert(raw.end(), {0xDE, 0xAD, 0xBE, 0xEF});
+        f.radio.incoming.push_back(raw);
+        f.mesh.loop();
+        f.clock.now += 5000; f.mesh.loop();
+        CHECK(f.radio.sent.size() == (hops == 62 ? 1u : 0u));
+        if (hops == 62) CHECK(f.radio.sent[0][1] == 63);
+    }
+}
+TEST(multi_ack_once, "UNIT-CHAT-016", "The multipart and the plain form of one ACK count as one packet, forwarded or delivered, in either order") {
+    struct SeenTables : mesh::MeshTables {             // keyed as the packet hash: type and payload
+        std::vector<std::vector<uint8_t>> seen;
+        static std::vector<uint8_t> key(const mesh::Packet* p) {
+            std::vector<uint8_t> k{p->getPayloadType()};
+            k.insert(k.end(), p->payload, p->payload + p->payload_len); return k;
+        }
+        bool wasSeen(const mesh::Packet* p) override { return std::find(seen.begin(), seen.end(), key(p)) != seen.end(); }
+        void markSeen(const mesh::Packet* p) override { seen.push_back(key(p)); }
+        void clear(const mesh::Packet*) override {}
+    };
+    struct AckMesh : ChatMesh {
+        using ChatMesh::ChatMesh;
+        int acks = 0;
+        ContactInfo* processAck(const uint8_t*) override { ++acks; return nullptr; }
+    };
+    for (bool relay : {true, false}) for (bool multi_first : {true, false}) {
+        test_support::Clock clock; test_support::Radio radio; StaticPoolPacketManager pool;
+        Rng rng; Rtc rtc; SeenTables tables;
+        AckMesh mesh{radio, clock, rng, rtc, pool, tables};
+        mesh.forward = true;
+        uint8_t seed[SEED_SIZE]; memset(seed, 7, sizeof(seed));
+        mesh.self_id.fromSeed(seed);
+        mesh.begin();
+        auto recv = [&](uint8_t type, std::vector<uint8_t> payload) {
+            std::vector<uint8_t> raw = {uint8_t((type << 2) | ROUTE_TYPE_DIRECT), uint8_t(relay ? 2 : 0)};
+            if (relay) raw.insert(raw.end(), {mesh.self_id.pub_key[0], 0x22});
+            raw.insert(raw.end(), payload.begin(), payload.end());
+            radio.incoming.push_back(raw);
+            mesh.loop();
+        };
+        for (bool multi : {multi_first, !multi_first}) {
+            if (multi) recv(PAYLOAD_TYPE_MULTIPART, {uint8_t((1 << 4) | PAYLOAD_TYPE_ACK), 0xDE, 0xAD, 0xBE, 0xEF});
+            else recv(PAYLOAD_TYPE_ACK, {0xDE, 0xAD, 0xBE, 0xEF});
+        }
+        for (int i = 0; i < 4; ++i) { clock.now += 2000; radio.completion = true; mesh.loop(); mesh.loop(); }
+        if (relay) CHECK(radio.sent.size() == 1);      // multi.acks 0 on this relay: one plain ACK
+        else CHECK(mesh.acks == 1 && radio.sent.empty());
+    }
+}
+
 TEST(stored_contacts_over_limit, "UNIT-CHAT-014", "With more contacts on flash than fit, the favourites and the most recently changed ones are loaded, in any stored order") {
     const int extra = 40;
     for (bool newest_first : {false, true}) {

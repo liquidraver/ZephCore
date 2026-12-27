@@ -255,7 +255,7 @@ TEST(kiss_wake_deadlines, "UNIT-KISS-005",
 
 // Protocol v2 (upstream 5527a26f..f4f394c0): GetCapabilities, FEM state through
 // the board's `get/set radio.fem.*` commands, radio boosted RX gain. ZephCore has
-// no timed AGC reset, so capability bit 0 is clear and the AGC commands are Unsupported.
+// no timed AGC reset, as upstream since ad3352dc: bit 0 and commands 0x1C/0x1D are reserved.
 namespace {
 // As main_kiss_modem.cpp's KissBoard: RX gain only, while `fem_rx` is wired.
 struct FemBoard : Board {
@@ -309,7 +309,7 @@ bool get_boost() { return boost_on; }
 }
 
 TEST(kiss_capabilities_no_agc, "UNIT-KISS-006",
-     "GetCapabilities reports FEM RX and boosted gain where present, never AGC; AGC commands are Unsupported") {
+     "GetCapabilities reports FEM RX and boosted gain where present, never AGC; the removed AGC commands are unknown") {
     FemModem m;
     m.hw({HW_CMD_GET_VERSION});
     m.hw({HW_CMD_GET_CAPABILITIES});
@@ -322,14 +322,15 @@ TEST(kiss_capabilities_no_agc, "UNIT-KISS-006",
     m.modem.setRxBoostedGainCallbacks(set_boost, get_boost);
     m.board.fem_rx = false;
     m.hw({HW_CMD_GET_CAPABILITIES});
-    m.hw({HW_CMD_SET_AGC_RESET_INTERVAL, 32, 0});
-    m.hw({HW_CMD_GET_AGC_RESET_INTERVAL});
+    m.hw({0x1C, 32, 0});  // formerly SetAgcResetInterval
+    m.hw({0x1D});         // formerly GetAgcResetInterval
     m.pass();
     r = m.replies();
     CHECK(r.size() == 3);
     CHECK((r[0] == std::vector<uint8_t>{HW_RESP(HW_CMD_GET_CAPABILITIES), uint8_t(HW_CAP_RX_BOOSTED_GAIN), 0, 0, 0}));
-    CHECK(r[1] == unsupported);
-    CHECK(r[2] == unsupported);
+    const std::vector<uint8_t> unknown{HW_RESP_ERROR, HW_ERR_UNKNOWN_CMD};
+    CHECK(r[1] == unknown);
+    CHECK(r[2] == unknown);
 }
 
 TEST(kiss_fem_state_order, "UNIT-KISS-007",
