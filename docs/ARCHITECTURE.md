@@ -92,7 +92,7 @@ zephcore/
 │   ├── mqtt/uplink_creds.h             # WiFi/MQTT/location credentials struct (persisted by app/observer_creds)
 │   ├── ota/wifi_ota.c/h           # WiFi SoftAP + HTTP firmware upload (ESP32 repeaters)
 │   ├── ota/ble_ota.c/h            # MCUmgr SMP over BLE firmware upload (ESP32 companions)
-│   ├── rng/ZephyrRNG.cpp/h        # Hardware CSPRNG with PRNG fallback
+│   ├── rng/ZephyrRNG.cpp/h        # Hardware RNG (reboots if it fails) + first-boot identity seed mixer
 │   ├── sensors/                   # ZephyrSensorManager (upstream SensorManager) over the I2C env sensors + power monitors;
 │   │                              #   ZephyrRadiacode + radiacode_proto: Radiacode meter over BLE (radiacode.conf servers, sensors)
 │   ├── transport/                 # TCP companion (native Linux) + serial companion (STM32WL)

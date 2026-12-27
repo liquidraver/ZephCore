@@ -89,6 +89,13 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   CompanionMesh::loop CompanionMesh::markContactsDirty CompanionMesh::contactsSaveDue
   CompanionMesh::flushDirtyContacts CompanionMesh::flushDirtyChannels
   COMMAND_ERROR_IS_FATAL ANY)
+set(ZEPHYR_RNG "${PRODUCTION}/adapters/rng/ZephyrRNG.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ZEPHYR_RNG}")
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${ZEPHYR_RNG}" "${CMAKE_CURRENT_BINARY_DIR}/identity_seed.inc"
+  distinct_bytes draw_ok ZephyrRNG::mixIdentitySeed
+  COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
   unit/packet_tests.cpp
@@ -108,6 +115,7 @@ add_executable(zephcore_unit
   unit/advert_tests.cpp
   unit/dispatcher_tests.cpp
   unit/identity_tests.cpp
+  unit/identity_seed_tests.cpp
   unit/timesync_tests.cpp
   unit/clock_slew_tests.cpp
   unit/helper_tests.cpp

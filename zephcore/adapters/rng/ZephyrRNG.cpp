@@ -190,6 +190,14 @@ static int distinct_bytes(const uint8_t *buf, size_t len)
 	return n;
 }
 
+/* A 64-byte draw is a source only if it succeeded and its bytes vary: the ESP32
+ * entropy driver never returns an error. 64 random bytes hold about 57 distinct
+ * values. This finds a stuck source, it does not prove a good one. */
+static bool draw_ok(int rc, int distinct)
+{
+	return rc == 0 && distinct >= 32;
+}
+
 /* One line per beat window: `distinct` is capped at 8 (pass at 5), `maxrep`
  * is the longest run of identical deltas (fail at 32). No statistics on the
  * conditioned output: AES-CTR makes any input look uniform. */
@@ -317,8 +325,9 @@ void ZephyrRNG::mixIdentitySeed(uint8_t *out, size_t out_len,
 #if defined(ZEPHCORE_RNG_TEST_HOOKS)
 	if (s_test_kill_hwrng) memset(pool, 0, 64);   /* simulate dead HWRNG */
 #endif
-	RNG_RPT("[RNG] stage1 csrand    : rc=%d distinct=%d/64\n",
-	       rc1, distinct_bytes(pool, 64));
+	int distinct1 = distinct_bytes(pool, 64);
+	RNG_RPT("[RNG] stage1 csrand    : rc=%d distinct=%d/64 -> %s\n",
+	       rc1, distinct1, draw_ok(rc1, distinct1) ? "PASS" : "FAIL");
 
 	/* Stage 2: HWINFO unique device ID — uniqueness across devices */
 	uint8_t devid[16] = {0};
@@ -369,8 +378,9 @@ void ZephyrRNG::mixIdentitySeed(uint8_t *out, size_t out_len,
 #if defined(ZEPHCORE_RNG_TEST_HOOKS)
 	if (s_test_kill_hwrng) memset(pool + 368, 0, 64);   /* simulate dead HWRNG */
 #endif
-	RNG_RPT("[RNG] stage5 csrand    : rc=%d distinct=%d/64\n",
-	       rc5, distinct_bytes(pool + 368, 64));
+	int distinct5 = distinct_bytes(pool + 368, 64);
+	RNG_RPT("[RNG] stage5 csrand    : rc=%d distinct=%d/64 -> %s\n",
+	       rc5, distinct5, draw_ok(rc5, distinct5) ? "PASS" : "FAIL");
 
 	/* Stage 6: second hardware-timing sample, independent window */
 #if defined(HAVE_TWO_CLOCK_BEAT) && !defined(CONFIG_ARCH_POSIX)
@@ -389,9 +399,9 @@ void ZephyrRNG::mixIdentitySeed(uint8_t *out, size_t out_len,
 	RNG_RPT("[RNG] === end (extracting %u bytes via AES-256-CTR) ===\n",
 	       (unsigned)out_len);
 
-	/* Both draws failed and no beat: what is left is the public device ID.
+	/* Neither draw is good and no beat: what is left is the public device ID.
 	 * Reboot and try again, as random() does. */
-	if (rc1 != 0 && rc5 != 0 && !beat_ok) {
+	if (!draw_ok(rc1, distinct1) && !draw_ok(rc5, distinct5) && !beat_ok) {
 		Utils::cryptoPanicReboot("no entropy source for the identity");
 	}
 

@@ -322,7 +322,8 @@ it polls external state. Repeater, room server and sensor share one loop (`serve
 - Companion link: BLE LE Secure Connections with passkey; pairing is reactive, never a proactive SMP request;
   privacy per platform ([ADR 0004](adr/0004-ble-privacy.md)).
 - Server roles: password login, four permission levels, rate limits on login, anonymous requests and discovery.
-- Entropy: hardware RNG with a seeded fallback.
+- Entropy: the SoC's hardware RNG, no software fallback: a failure reboots. The identity seed also mixes in the beat of
+  two independent clocks where the board has them, and no identity is made without at least one working source.
 
 ### 8.5 Persistence
 - LittleFS `/lfs` (internal) and optional `/ext` (QSPI). BLE bonds in NVS, isolated from LittleFS on nRF52/ESP32.

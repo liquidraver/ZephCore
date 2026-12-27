@@ -521,7 +521,7 @@ if(CONFIG_SOC_FAMILY_ESPRESSIF_ESP32)
   else()
     message(WARNING
       "ZephCore RNG: no bootloader_random source for ${CONFIG_SOC_SERIES} — "
-      "identity keygen will fall back to CPU jitter alone. Check "
+      "identity keygen has no seeded hardware RNG. Check "
       "hal/espressif components/bootloader_support/src/.")
   endif()
 endif()

@@ -237,6 +237,8 @@ over. The node now allows for a much less exact crystal. The app's settings and 
 - The ages in a repeater's neighbour list no longer jump when GPS, the internet or `time` sets the clock.
 - On the RAK4631 and the GAT562 30S the processor talks to the radio eight times faster, as on the other nRF52 boards.
 - Observers accept `set freq` from 150 to 2500 MHz and `set sf` from 5, like the other roles, and have more stack in reserve.
+- On first boot a node no longer makes an identity if the hardware random generator is stuck and no second source works: it restarts
+  and tries again. On ESP32 that check could not trigger before.
 - A room server no longer rewrites its client list when someone who is not an admin logs in.
 - Native Linux: the radio's reset and chip-select lines no longer pulse low for a moment when the program starts.
 
