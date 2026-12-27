@@ -39,6 +39,16 @@ static FwdFilter::Cmd run(FwdFilter& f, const char* line, char* r, uint16_t now 
     return f.command(line, r, 161, now, on);
 }
 
+struct Mem { std::vector<uint8_t> b; size_t pos = 0; };
+static bool memPut(const uint8_t* buf, size_t len, void* ctx) {
+    Mem* m = (Mem*)ctx; m->b.insert(m->b.end(), buf, buf + len); return true;
+}
+static bool memGet(uint8_t* buf, size_t len, void* ctx) {
+    Mem* m = (Mem*)ctx;
+    if (m->pos + len > m->b.size()) return false;
+    memcpy(buf, &m->b[m->pos], len); m->pos += len; return true;
+}
+
 TEST(filter_dead_rule, "UNIT-FILTER-001", "A pair is dead after 8 unanswered requests over 2 h; one per hour passes") {
     FwdFilter f;
     Packet p = req(0x80, 0xB1);
@@ -82,6 +92,7 @@ TEST(filter_reply, "UNIT-FILTER-002", "Any reply from the target revives the pai
     uint8_t types[] = {PAYLOAD_TYPE_RESPONSE, PAYLOAD_TYPE_PATH, PAYLOAD_TYPE_TXT_MSG};
     for (uint8_t ty : types) {
         Packet r = reply(ty, 0xB1, 0x80, ty == PAYLOAD_TYPE_PATH ? ROUTE_TYPE_FLOOD : ROUTE_TYPE_DIRECT);
+        f.clear();
         burst(f, p, t, 10, 15);
         CHECK(f.numDead() == 1);
         f.markSaved();
@@ -100,6 +111,47 @@ TEST(filter_reply, "UNIT-FILTER-002", "Any reply from the target revives the pai
     Packet r = reply(PAYLOAD_TYPE_RESPONSE, 0x3E, 0xAF);
     g.noteReply(&r, t);
     CHECK(g.numDead() == 0);
+}
+
+TEST(filter_answered, "UNIT-FILTER-012", "Forged requests cannot kill an answered pair for 7 days, across a restart") {
+    const uint16_t WEEK = FwdFilter::ANSWERED_SPAN_MIN;
+    FwdFilter f;
+    Packet p = req(0x80, 0xB1);
+    Packet r = reply(PAYLOAD_TYPE_RESPONSE, 0xB1, 0x80);
+    CHECK(!f.onRequest(&p, 0, true, SELF));
+    f.noteReply(&r, 1);
+    // One request every 15 min and no reply: all pass, hourly ticks included.
+    uint16_t t = 2;
+    for (; t < 3000; t += 15) {
+        CHECK(!f.onRequest(&p, t, true, SELF));
+        if (t % 60 < 15) f.hourly(t);
+    }
+    CHECK(f.numDead() == 0);
+    // The protection and its age survive a restart.
+    Mem m;
+    CHECK(f.save(memPut, &m, t));
+    FwdFilter g;
+    CHECK(g.load(memGet, &m, m.b.size(), 0));
+    CHECK(g.slot(0).flags & FwdFilter::F_ANSWERED); CHECK(!(g.slot(0).flags & FwdFilter::F_SPAN));
+    uint16_t start = (uint16_t)(0 - (t - 2));        // the streak's first request, on the new clock
+    uint16_t u = 0;
+    for (; (uint16_t)(u - start) < WEEK; u += 15) CHECK(!g.onRequest(&p, u, true, SELF));
+    CHECK(g.numDead() == 0);
+    // Seven days without a reply: dead like any other pair.
+    CHECK(g.onRequest(&p, u, true, SELF)); CHECK(g.numDead() == 1);
+    // A dead answered pair is still dead after a restart; a reply revives it for another 7 days.
+    Mem d;
+    CHECK(g.save(memPut, &d, u));
+    FwdFilter h;
+    CHECK(h.load(memGet, &d, d.b.size(), 0)); CHECK(h.numDead() == 1);
+    CHECK(h.onRequest(&p, 1, true, SELF));
+    h.noteReply(&r, 2);
+    uint16_t v = 3;
+    CHECK(burst(h, p, v, 40, 15) == 0); CHECK(h.numDead() == 0);
+    // Only the answered pair is protected: the same requester to another target dies after 2 h.
+    Packet q = req(0x81, 0xB1);
+    v = 700;
+    CHECK(burst(h, q, v, 10, 15) > 0); CHECK(h.numDead() == 1);
 }
 
 TEST(filter_untracked, "UNIT-FILTER-003", "Only flood REQ and ANON_REQ to others are tracked") {
@@ -188,16 +240,6 @@ TEST(filter_hourly, "UNIT-FILTER-005", "Hourly: rates halve, pairs unheard for 7
     CHECK(g.numUsed() == 1);
 }
 
-struct Mem { std::vector<uint8_t> b; size_t pos = 0; };
-static bool memPut(const uint8_t* buf, size_t len, void* ctx) {
-    Mem* m = (Mem*)ctx; m->b.insert(m->b.end(), buf, buf + len); return true;
-}
-static bool memGet(uint8_t* buf, size_t len, void* ctx) {
-    Mem* m = (Mem*)ctx;
-    if (m->pos + len > m->b.size()) return false;
-    memcpy(buf, &m->b[m->pos], len); m->pos += len; return true;
-}
-
 TEST(filter_persist, "UNIT-FILTER-006", "Save and load keep pairs and their ages; anything else loads empty") {
     FwdFilter f;
     uint16_t t = 100;
@@ -230,11 +272,12 @@ TEST(filter_persist, "UNIT-FILTER-006", "Save and load keep pairs and their ages
     FwdFilter h;
     CHECK(h.load(memGet, &old, old.b.size(), 0));
     CHECK(h.numUsed() == 0 && h.dirty());
-    // Not a v2 table: refused, and the table is empty.
+    // Not a v3 table: refused, and the table is empty.
     std::vector<std::vector<uint8_t>> bad = {
         {}, {'F', 1, 0, 0, 0, 0},                     // the old blacklist format
-        {'F', 2, 1, 0}, {'X', 2, 0, 0}, {'F', 2, 0, 1},
-        {'F', 2, 200, 0},
+        {'F', 2, 0, 0},                               // v2: no answered mark
+        {'F', 3, 1, 0}, {'X', 3, 0, 0}, {'F', 3, 0, 1},
+        {'F', 3, 200, 0},
     };
     Mem extra = m; extra.b.push_back(0); bad.push_back(extra.b);
     for (auto& b : bad) {

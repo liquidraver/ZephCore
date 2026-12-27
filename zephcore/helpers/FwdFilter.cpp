@@ -11,7 +11,7 @@
 using mesh::Packet;
 
 static const uint8_t BLOB_MAGIC = 'F';
-static const uint8_t BLOB_VERSION = 2;
+static const uint8_t BLOB_VERSION = 3;
 
 static_assert(sizeof(FwdFilter::Slot) == 16, "slot layout");
 
@@ -120,6 +120,14 @@ bool FwdFilter::sweeping(const Requester& r, uint16_t now)
 	return n >= SWEEP_TARGETS;
 }
 
+/* The pair's unanswered requests are spread over long enough for it to die. */
+bool FwdFilter::spanMet(const Slot& s, uint16_t now)
+{
+	if (s.flags & F_SPAN) return true;
+	uint16_t span = (s.flags & F_ANSWERED) ? ANSWERED_SPAN_MIN : SPAN_MIN;
+	return s.streak > 0 && age(now, s.t_streak) >= span;
+}
+
 int FwdFilter::numSweepers(uint16_t now) const
 {
 	int n = 0;
@@ -172,7 +180,7 @@ bool FwdFilter::onRequest(const Packet* pkt, uint16_t now, bool enforce, uint8_t
 	r->targets[(dst >> 3) & 3] |= (uint8_t)(1 << (dst & 7));
 	r->t_use = now;
 
-	bool span = (s->flags & F_SPAN) || (s->streak > 0 && age(now, s->t_streak) >= SPAN_MIN);
+	bool span = spanMet(*s, now);
 	if (span) s->flags |= F_SPAN;  /* latched before the minute clock can wrap past it */
 	if (s->streak >= DEAD_AFTER && span) {
 		if (!(s->flags & F_DEAD)) {
@@ -256,7 +264,7 @@ void FwdFilter::hourly(uint16_t now)
 			_dirty = true;
 		}
 		/* Latch the span before the minute clock can wrap past it. */
-		if (s.streak > 0 && !(s.flags & F_SPAN) && age(now, s.t_streak) >= SPAN_MIN) {
+		if (!(s.flags & F_SPAN) && spanMet(s, now)) {
 			s.flags |= F_SPAN;
 			_dirty = true;
 		}
@@ -330,7 +338,7 @@ static uint16_t get16(const uint8_t* p)
 	return (uint16_t)(p[0] | (p[1] << 8));
 }
 
-/* Record: key[4], dst, flags (low 3 bits) | streak << 3, rate, refused,
+/* Record: key[4], dst, flags (F_ANON, F_DEAD, F_ANSWERED) | streak << 3, rate, refused,
  * then the ages of the three times, all little-endian. */
 bool FwdFilter::save(Put put, void* ctx, uint16_t now) const
 {
@@ -378,6 +386,7 @@ bool FwdFilter::load(Get get, void* ctx, size_t total_len, uint16_t now)
 		memcpy(s.key, r, 4);
 		s.dst = r[4];
 		s.flags = (uint8_t)(F_USED | ((r[5] & 0x07) << 1));
+		if (s.flags & F_DEAD) s.flags |= F_SPAN;
 		s.streak = (uint8_t)(r[5] >> 3);
 		s.rate = r[6];
 		s.refused = get16(&r[7]);

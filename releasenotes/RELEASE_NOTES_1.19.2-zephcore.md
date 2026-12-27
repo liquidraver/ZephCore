@@ -118,6 +118,16 @@ hour, whatever the target.
   with the pairs.
 - A repeater follows 16 requesters, in memory only: after a restart it finds a sweeper again within about 2 hours.
 
+## Requests that get answers are not held back
+
+A repeater that saw 8 requests go unanswered over 2 hours held back that requester and target, even if the target
+had answered before. Someone sending requests in another node's name could use that to block it. Once a repeater has
+heard the target answer, it now holds the pair back only after 7 days without a reply. Tools whose target never
+answers are held back after 2 hours, as before.
+
+- After the update a repeater starts with an empty list of pairs (`filter dead`, `filter top`) and learns them again
+  within a few hours.
+
 ## Low-battery mode for repeaters
 
 A solar repeater that runs its battery flat can stay dead even after the sun has charged it again. Repeaters, room

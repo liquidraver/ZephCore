@@ -179,7 +179,9 @@ flooding the whole mesh with requests. The repeater tracks flood requests (REQ) 
 requester and target. When a pair has had **8 requests with no reply over at least 2 hours**, it is *dead*: the
 repeater forwards **one of its requests per hour** and refuses the rest. Any reply from the target to the requester
 (a response, a path return or a message, flooded or direct) makes the pair live again at once. A refused request
-waits at most an hour for the next forwarded one, so a target that comes back is found.
+waits at most an hour for the next forwarded one, so a target that comes back is found. A pair whose target has
+answered is dead only after **7 days** without a reply, so nobody can silence a working pair by sending requests in
+its name.
 
 Direct messages, channel messages, ACKs, path returns, adverts, direct-routed packets and requests addressed to
 this repeater are never refused. Requests are matched on what the packet shows: a request's 1-byte source and

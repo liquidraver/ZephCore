@@ -5,7 +5,8 @@
  * Tracks flood REQ and ANON_REQ by (requester, target) pair. A pair whose
  * requests go unanswered DEAD_AFTER times over at least SPAN_MIN is dead: one
  * request per HOLD_MIN is forwarded, the rest are refused, until a reply from
- * the target to the requester is heard. A requester with SWEEP_AFTER unanswered
+ * the target to the requester is heard. A pair that has been answered dies only
+ * after ANSWERED_SPAN_MIN without a reply. A requester with SWEEP_AFTER unanswered
  * requests to SWEEP_TARGETS targets over SPAN_MIN is a sweeper: one of its
  * requests per HOLD_MIN is forwarded, except to targets that have answered it,
  * until a reply to it from one of the targets it asked is heard. Pure logic
@@ -25,6 +26,7 @@ public:
 	static constexpr int SLOTS = 128;
 	static constexpr uint8_t DEAD_AFTER = 8;           /* unanswered requests */
 	static constexpr uint16_t SPAN_MIN = 120;          /* ... spread over at least this */
+	static constexpr uint16_t ANSWERED_SPAN_MIN = 7 * 24 * 60;  /* ... or this, once a reply was heard */
 	static constexpr uint16_t HOLD_MIN = 60;           /* a dead pair: one forward per hold */
 	static constexpr uint16_t TIMEOUT_MIN = 7 * 24 * 60;  /* forgotten when unheard this long */
 	static constexpr uint16_t KEEP_DEAD_MIN = 6 * 60;  /* a dead pair outranks live ones this long */
@@ -50,8 +52,9 @@ public:
 		uint16_t refused;
 		uint16_t t_streak, t_fwd, t_use;  /* minute clock: streak start, last forward, last heard */
 	};
-	/* F_ANSWERED (a reply was heard) is kept in RAM only, not in the stored table. */
-	enum : uint8_t { F_USED = 1, F_ANON = 2, F_DEAD = 4, F_SPAN = 8, F_ANSWERED = 16 };
+	/* F_ANSWERED: a reply was heard. F_SPAN is not in the stored table: a dead
+	 * pair has it, a live one meets its span again from the stored age. */
+	enum : uint8_t { F_USED = 1, F_ANON = 2, F_DEAD = 4, F_ANSWERED = 8, F_SPAN = 16 };
 
 	/* One requester across all its targets (RAM only). F_USED, F_ANON, F_SPAN. */
 	struct Requester {
@@ -144,6 +147,7 @@ private:
 	Slot* allocate(uint16_t now);
 	Requester* requesterFor(bool anon, const uint8_t* key, uint16_t now);
 	static bool sweeping(const Requester& r, uint16_t now);
+	static bool spanMet(const Slot& s, uint16_t now);
 	void emit(Event ev, const Slot& s, uint16_t now) const { if (_hook) _hook(ev, s, now, _hook_ctx); }
 	static void fmtPair(char* out, size_t cap, const Slot& s);
 	void listDead(char* reply, size_t cap, uint16_t now) const;

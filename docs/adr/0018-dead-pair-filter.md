@@ -30,7 +30,7 @@ needed an operator to find each poller and caught pollers spread over targets ba
 - **D3.** 128 pairs (16 B each, 2 KB); full table evicts the least worth keeping (live pairs and dead pairs idle 6
   h before recently heard dead ones, then lowest streak + hourly-halved request count, then longest unheard). A
   pair unheard for 7 days is forgotten.
-- **D4.** The table is kept in `/lfs/repeater/filter` (version 2, ages not clock times, so time switched off does
+- **D4.** The table is kept in `/lfs/repeater/filter` (version 3, ages not clock times, so time switched off does
   not count), saved within 60 s of a pair dying or reviving and every 6 h otherwise. A file in any other format is
   rewritten empty once; `filter clear` empties it.
 - **D5.** The thresholds are fixed constants, not settings.
@@ -43,12 +43,19 @@ needed an operator to find each poller and caught pollers spread over targets ba
   requesters of 16 B, RAM only; the one with the fewest unanswered requests makes room; forgotten after 24 h
   unheard. A switch of its own, `filter sweepers on|off` (pref `fwd_sweep`), on by default; `filter off` stops
   both rules; `filter clear` empties both tables.
+- **D8.** (2026-12-27) A pair that has been answered is dead only after 7 days without a reply (still at least 8
+  requests), instead of 2 h. Requests carry no proof of their sender, so anyone can send some in another node's name;
+  the replies that renew the 7 days come from the target. The mark is stored with the pair (file version 3) and goes
+  when the pair leaves the table. Pairs never answered, and sweepers (D7), keep their rules.
 
 ## Consequences
 
 - Replayed through the production code: 12.9 % of all airtime cut; 1.3 % of answered requests (122 in 19 pairs,
   mostly the pollers themselves) wait up to an hour for the next probe; nothing is lost outright. With a simulated
   reboot every 6 h the cut is the same.
+- D8, replayed on a third database (2026-12-04 to 12-20, 10,476 answered requests; one repeater hearing everything, both
+  rules on): airtime cut 17.6 % -> 17.35 %, answered requests held 2.6 % -> 1.2 %, pollers that never get an answer
+  held exactly as before. A poller that did get an answer once goes on for 7 days after it.
 - It narrows "a repeater forwards every flood once": a dead pair's or a sweeper's requests are refused. Every other flood is
   still forwarded once.
 - About 2 KB of RAM on repeater and forwarder builds (the LoRa-E5 mini repeater has the least room); one flash
