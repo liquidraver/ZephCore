@@ -234,6 +234,9 @@ freezes the companion for a few seconds.
 On nRF52 and nRF54L companions whose small clock crystal is far off, the app connected, synced, lost the link about five seconds later and started
 over. The node now allows for a much less exact crystal. The app's settings and the connection timing are unchanged.
 
+A companion could also restart by itself ("Restarted: SOFTWARE") when the phone went silent for a few seconds while the Bluetooth
+connection was in its fastest mode. That is fixed on all nRF52 and nRF54L boards.
+
 ## Smaller fixes
 
 - With `set multi.acks 1` on several repeaters, each ACK was relayed twice over. The two copies now count as one, as in MeshCore.

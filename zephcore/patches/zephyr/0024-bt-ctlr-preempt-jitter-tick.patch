@@ -1,0 +1,28 @@
+Subject: [PATCH] Bluetooth: controller: nordic: count the jitter tick in lll_preempt_calc()
+
+lll_preempt_calc() accepts a radio start HAL_TICKER_CNTR_CMP_OFFSET_MIN (2)
+ticks ahead, but radio_tmr_start() can program it one tick earlier than asked.
+One tick ahead the RTC compare does not fire: the event neither starts nor
+ends, and the fifth connection event queued behind it hits the
+trx_busy_iteration assert in lll_conn_peripheral_is_abort_cb(), a reboot.
+Reached when two peripheral events meet (short interval, silent central, wide
+window). See docs/lld/08-connectivity.md section 34.
+
+diff --git a/subsys/bluetooth/controller/ll_sw/nordic/lll/lll.c b/subsys/bluetooth/controller/ll_sw/nordic/lll/lll.c
+index a747b8e470f..47369ce4980 100644
+--- a/subsys/bluetooth/controller/ll_sw/nordic/lll/lll.c
++++ b/subsys/bluetooth/controller/ll_sw/nordic/lll/lll.c
+@@ -492,7 +492,12 @@ uint32_t lll_preempt_calc(struct ull_hdr *ull, uint8_t ticker_id,
+ 		return 0;
+ 	}
+ 
+-	diff += HAL_TICKER_CNTR_CMP_OFFSET_MIN +
++	/* ZephCore: one tick more, as radio_tmr_start() may set the start
++	 * compare one tick earlier (hal_ticker_remove_jitter()). Closer than
++	 * HAL_TICKER_CNTR_CMP_OFFSET_MIN it never fires and the radio never
++	 * starts.
++	 */
++	diff += 1U + HAL_TICKER_CNTR_CMP_OFFSET_MIN +
+ 		HAL_TICKER_US_TO_TICKS_CEIL(HAL_RADIO_ISR_LATENCY_MAX_US);
+ 	if (diff > HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US)) {
+ 		/* TODO: for Low Latency Feature with Advanced XTAL feature.
