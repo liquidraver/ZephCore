@@ -12,11 +12,11 @@ constexpr uint16_t SX126X_REG_RETENTION_LIST = 0x029F;
 constexpr int SX126X_MAX_RETENTION_REGS = 4;
 struct sx126x_data {
 	bool rx_boost_enabled = true, awake = true, bad_third = false;
-	uint8_t heltec = 0x04;
+	uint8_t agc_step = 0x20;
 	unsigned retention_checks = 0, retention_fails = 0, warnings = 0;
-	unsigned heltec_reads = 0, heltec_writes = 0;
-	int read_error = 0, write_error = 0, add_error = 0;
-	uint16_t fail_address = 0x08B5;
+	unsigned agc_writes = 0;
+	int write_error = 0, add_error = 0;
+	uint16_t fail_address = 0x08A3;
 	std::vector<uint16_t> retained;
 };
 struct device { sx126x_data *data; };
@@ -31,11 +31,7 @@ int sx126x_hal_read_regs(const device *dev, uint16_t address, uint8_t *out, int 
 {
 	auto &d = *dev->data;
 	if (!d.awake) return -EAGAIN;
-	if (address == 0x08B5) {
-		++d.heltec_reads;
-		if (d.read_error) return d.read_error;
-		CHECK(size == 1); *out = d.heltec;
-	} else if (address == SX126X_REG_RETENTION_LIST) {
+	if (address == SX126X_REG_RETENTION_LIST) {
 		CHECK(size == 9); std::memset(out, 0, size);
 		out[0] = uint8_t(d.retained.size());
 		for (size_t i = 0; i < d.retained.size(); ++i) {
@@ -51,11 +47,11 @@ int sx126x_hal_read_regs(const device *dev, uint16_t address, uint8_t *out, int 
 int sx126x_hal_write_regs(const device *dev, uint16_t address, const uint8_t *in, int size)
 {
 	auto &d = *dev->data;
-	CHECK(address == 0x08B5 && size == 1);
-	++d.heltec_writes;
+	CHECK(address == 0x08A3 && size == 1);
+	++d.agc_writes;
 	if (!d.awake) return -EAGAIN;
 	if (d.write_error) return d.write_error;
-	d.heltec = *in;
+	d.agc_step = *in;
 	return 0;
 }
 int sx126x_add_reg_to_retention(const device *dev, uint16_t address)
@@ -71,8 +67,8 @@ int sx126x_add_reg_to_retention(const device *dev, uint16_t address)
 void warm_sleep(sx126x_data &d)
 {
 	d.awake = false;
-	if (std::find(d.retained.begin(), d.retained.end(), 0x08B5) == d.retained.end())
-		d.heltec = 0x04;
+	if (std::find(d.retained.begin(), d.retained.end(), 0x08A3) == d.retained.end())
+		d.agc_step = 0x20;
 	d.awake = true;
 }
 namespace enabled {
@@ -90,45 +86,43 @@ namespace disabled {
 #undef LOG_WRN
 } // namespace
 
-TEST(heltec_bit_and_spi_errors, "UNIT-HELTEC-001", "Heltec bit preserves other bits and propagates SPI failures") {
-	for (uint8_t initial : {0x00, 0x04, 0x05, 0xA4, 0xFE, 0xFF}) {
-		sx126x_data d; device dev{&d}; d.heltec = initial;
+TEST(heltec_bit_and_spi_errors, "UNIT-HELTEC-001", "The AGC step is cleared and SPI failures propagate") {
+	for (uint8_t initial : {0x00, 0x01, 0x20, 0x3F}) {
+		sx126x_data d; device dev{&d}; d.agc_step = initial;
 		CHECK(enabled::sx126x_apply_heltec_rx_patch(&dev) == 0);
-		CHECK(d.heltec == uint8_t(initial | 1));
+		CHECK(d.agc_step == 0x00 && d.agc_writes == 1);
 	}
-	sx126x_data d; device dev{&d}; d.read_error = -EIO;
+	sx126x_data d; device dev{&d}; d.write_error = -EIO;
 	CHECK(enabled::sx126x_apply_heltec_rx_patch(&dev) == -EIO);
-	CHECK(d.heltec_writes == 0 && d.heltec == 0x04);
-	d.read_error = 0; d.write_error = -ETIMEDOUT;
-	CHECK(enabled::sx126x_apply_heltec_rx_patch(&dev) == -ETIMEDOUT);
-	CHECK(d.heltec == 0x04);
-	d.awake = false;
+	CHECK(d.agc_step == 0x20);
+	d.write_error = 0; d.awake = false;
 	CHECK(enabled::sx126x_apply_heltec_rx_patch(&dev) == -EAGAIN);
+	CHECK(d.agc_step == 0x20);
 }
-TEST(heltec_sleep_and_reapply, "UNIT-HELTEC-002", "Heltec workaround survives warm sleep and a list reinstall") {
+TEST(heltec_sleep_and_reapply, "UNIT-HELTEC-002", "The AGC step survives warm sleep and a list reinstall") {
 	sx126x_data d; device dev{&d};
 	for (int i = 0; i < 10; ++i) {
 		CHECK(enabled::sx126x_install_retention_list(&dev) == 0);
-		warm_sleep(d); CHECK(d.heltec == 0x05);
-		CHECK(d.retained == std::vector<uint16_t>({0x08AC, 0x0889, 0x08B5}));
+		warm_sleep(d); CHECK(d.agc_step == 0x00);
+		CHECK(d.retained == std::vector<uint16_t>({0x08AC, 0x0889, 0x08A3}));
 	}
-	// Lose the workaround and the list, as a chip reset does, then run the init code again.
-	d.heltec = 0x04; d.retained.clear();
+	// Lose the setting and the list, as a chip reset does, then run the init code again.
+	d.agc_step = 0x20; d.retained.clear();
 	CHECK(enabled::sx126x_install_retention_list(&dev) == 0);
-	warm_sleep(d); CHECK(d.heltec == 0x05 && d.warnings == 0);
+	warm_sleep(d); CHECK(d.agc_step == 0x00 && d.warnings == 0);
 }
-TEST(heltec_capability_off, "UNIT-HELTEC-003", "Capability off leaves Heltec register untouched and retains two entries") {
+TEST(heltec_capability_off, "UNIT-HELTEC-003", "Capability off leaves the AGC step untouched and retains two entries") {
 	sx126x_data d; device dev{&d};
 	CHECK(disabled::sx126x_apply_heltec_rx_patch(&dev) == 0);
 	CHECK(disabled::sx126x_install_retention_list(&dev) == 0);
-	CHECK(d.heltec_reads == 0 && d.heltec_writes == 0 && d.heltec == 0x04);
+	CHECK(d.agc_writes == 0 && d.agc_step == 0x20);
 	CHECK(d.retained == std::vector<uint16_t>({0x08AC, 0x0889}) && d.warnings == 0);
 }
 TEST(heltec_retention_errors, "UNIT-HELTEC-004", "Retention errors propagate and debug check validates the third entry") {
-	for (uint16_t address : {0x08AC, 0x0889, 0x08B5}) {
+	for (uint16_t address : {0x08AC, 0x0889, 0x08A3}) {
 		sx126x_data d; device dev{&d}; d.fail_address = address; d.add_error = -ENOSPC;
 		CHECK(enabled::sx126x_install_retention_list(&dev) == -ENOSPC);
-		CHECK(d.heltec_writes == 0);
+		CHECK(d.agc_writes == 0);
 	}
 	sx126x_data d; device dev{&d}; d.write_error = -EIO;
 	CHECK(enabled::sx126x_install_retention_list(&dev) == -EIO);

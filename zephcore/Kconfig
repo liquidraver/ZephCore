@@ -787,15 +787,17 @@ config ZEPHCORE_MAX_TX_POWER_DBM
 	  Example: Station G2 caps at 19 dBm to stay below PA P1dB (35 dBm).
 
 config ZEPHCORE_SX126X_HELTEC_REG_PATCH
-	bool "SX1262 AGC lockup fix (undocumented register 0x8B5 bit 0)"
+	bool "SX1262 AGC fix (undocumented register 0x8A3)"
 	depends on ZEPHCORE_RADIO_NATIVE
 	default y if DT_HAS_SEMTECH_SX1262_ENABLED
 	help
-	  Sets bit 0 of undocumented register 0x8B5 while awake during radio
-	  configuration and retains it across warm sleep.
-	  It prevents an AGC lockup under strong off-channel interference. On by
-	  default on every SX1262, as upstream MeshCore (SX126X_REGISTER_PATCH,
-	  first described by Heltec in MeshCore PR#1398); a board may set it to n.
+	  Clears undocumented register 0x8A3 while awake during radio
+	  configuration, and retains it across warm sleep. This prevents an AGC
+	  lockup under strong off-channel interference and lets the gain step
+	  down next to a strong transmitter instead of overloading the receiver.
+	  ST does the same on the STM32WL. On by default on every SX1262; a
+	  board may set it to n. Replaces bit 0 of register 0x8B5, which stops
+	  the lockup only.
 	  The symbol keeps its first, Heltec-only name.
 
 endmenu # Radio Configuration

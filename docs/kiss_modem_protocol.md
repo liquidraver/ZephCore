@@ -128,7 +128,7 @@ MeshCore-specific functionality uses the standard KISS SetHardware command. The 
 
 Response codes use the high-bit convention: `response = command | 0x80`. Generic and unsolicited responses use the `0xF0`+ range. Set commands that report state (SetSignalReport, SetFemState, SetRxBoostedGain) reply with the matching Get response, so `0x9E` and `0xA0` are never sent.
 
-Codes `0x1C` and `0x1D` (formerly SetAgcResetInterval and GetAgcResetInterval) are reserved. The modem no longer resets the radio's AGC periodically: SX1262 boards apply the AGC lockup fix (register `0x8B5`) at init instead, and other radios don't need it. Current firmware answers both codes with `UnknownCmd`.
+Codes `0x1C` and `0x1D` (formerly SetAgcResetInterval and GetAgcResetInterval) are reserved. The modem no longer resets the radio's AGC periodically: SX1262 boards apply the AGC lockup fix (register `0x8A3`) at init instead, and other radios don't need it. Current firmware answers both codes with `UnknownCmd`.
 
 | Sub-command  | Value  | Data                                    |
 |--------------|--------|-----------------------------------------|

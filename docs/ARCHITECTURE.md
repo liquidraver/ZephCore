@@ -502,14 +502,16 @@ In explicit-header mode the chip checks the payload CRC only when the received h
 
 One register or command read per received LoRa frame. GFSK and a CRC-off configuration are unchanged. Evidence and limits: `docs/lld/03-radio-contract.md` §15.
 
-### 5.2.4 SX1262 AGC lockup fix (register 0x08B5)
+### 5.2.4 SX1262 AGC fix (register 0x08A3)
 
-With `CONFIG_ZEPHCORE_SX126X_HELTEC_REG_PATCH` (default y wherever the devicetree has a `semtech,sx1262`, as
-upstream's `SX126X_REGISTER_PATCH` since 1.19; a board may set it to n), the driver sets register `0x08B5` bit 0 while awake under its
-configuration lock. The register joins RX gain and TX modulation in the retention list. There is no post-RX
-adapter write. Configuration and initialization propagate SPI/retention errors. The fix replaces the AGC reset
-(warm sleep + recalibration): there is none in any role, and a duty-cycle entry does not recalibrate the chip. The
-STM32WL (LoRa-E5) has neither: the fix is limited to the SX1262, as upstream's.
+With `CONFIG_ZEPHCORE_SX126X_HELTEC_REG_PATCH` (default y wherever the devicetree has a `semtech,sx1262`; a board may set
+it to n), the driver clears register `0x08A3` (reset value `0x20`) while awake under its configuration lock. This prevents
+the AGC lockup at minimum gain and lets the gain step down next to a strong transmitter, where the receiver otherwise
+overloads at full gain. ST does the same on the STM32WL; upstream offers it as `SX126X_REGISTER_PATCH=2`. It replaces bit 0
+of `0x08B5`, which stops the lockup only. The register joins RX gain and TX modulation in the retention list (3 of the 4
+entries the chip allows). There is no post-RX adapter write. Configuration and initialization propagate SPI/retention
+errors. The fix replaces the AGC reset (warm sleep + recalibration): there is none in any role, and a duty-cycle entry does
+not recalibrate the chip. The STM32WL (LoRa-E5) does not have it: the fix is limited to the SX1262.
 
 ### 5.3 Noise Floor EMA
 
