@@ -1,6 +1,7 @@
 #include "test.h"
 #include "hash_capture.h"
 #include <mesh/Packet.h>
+#include <mesh/SimpleMeshTables.h>
 #include <array>
 #include <algorithm>
 using namespace mesh;
@@ -112,4 +113,16 @@ TEST(hash_preimage, "UNIT-PACKET-008", "Ordinary and TRACE hash input contracts 
     CHECK(test_support::hash_input == std::vector<uint8_t>({2, 0xAA, 0xBB}));
     p.header = (PAYLOAD_TYPE_TRACE << 2) | ROUTE_TYPE_DIRECT; p.calculatePacketHash(hash);
     CHECK(test_support::hash_input == std::vector<uint8_t>({9, 2, 0xAA, 0xBB}));
+}
+// Upstream dc4de44a: a shared contact's advert is marked when received and again when sent.
+TEST(seen_cleared_twice_marked, "UNIT-PACKET-009", "clear() forgets a packet that was marked seen more than once") {
+    SimpleMeshTables t;
+    Packet p; p.header = (PAYLOAD_TYPE_ADVERT << 2) | ROUTE_TYPE_FLOOD;
+    p.path_len = 0; p.payload_len = 1; p.payload[0] = 0xAA;
+    CHECK(!t.wasSeen(&p));
+    t.markSeen(&p);
+    t.markSeen(&p);
+    CHECK(t.wasSeen(&p));
+    t.clear(&p);
+    CHECK(!t.wasSeen(&p));
 }

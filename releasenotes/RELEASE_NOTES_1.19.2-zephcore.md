@@ -256,6 +256,7 @@ over. The node now allows for a much less exact crystal. The app's settings and 
   the same circuit; the GAT562 30S reads 0.4 % lower. A value set with `set adc.multiplier` is not changed.
 - On boards without a display the node no longer writes to a fixed I2C address where a display might have been.
 - The app gets longer telemetry and status answers from other nodes: they were cut at 120 bytes, now 168 fit.
+- Importing a contact that you had shared and then deleted works again. Before, the app reported success but the contact did not appear.
 - Importing a private key into a companion no longer loses contact changes made in the last few seconds before it.
 - The ages in a repeater's neighbour list no longer jump when GPS, the internet or `time` sets the clock.
 - On the RAK4631 and the GAT562 30S the processor talks to the radio eight times faster, as on the other nRF52 boards.
