@@ -49,10 +49,15 @@ smallest choice of slots is now wider, which makes this one in sixteen, at the c
 forward on quiet repeaters. Busy repeaters already used a wider choice and are unchanged.
 Thanks to [@xejarque](https://github.com/xejarque) for the report and the reproduction ([#137](https://github.com/liquidraver/ZephCore/issues/137)).
 
-## No more receiver resets on SX1262 boards
+## A better receiver fix on SX1262 boards
 
-Since 1.19.0 every SX1262 board carries the fix that keeps strong signals on nearby frequencies from locking up the
-receiver. The older workaround, which recalibrated the radio after a long silence and each time power-saving
+Strong signals on nearby frequencies can lock up the SX1262's receiver. Since 1.19.0 every SX1262 board has carried a
+fix for that (register `0x8B5`). This version replaces it with another one (register `0x8A3`), which also prevents the
+lockup and lets the gain follow smaller changes in signal level. In bench tests with a strong signal nearby, boards
+received clearly more of the weaker packets. On a quiet channel we saw no difference, and three repeaters on
+high sites receive about as well as before.
+
+The older workaround, which recalibrated the radio after a long silence and each time power-saving
 reception (`set rxduty 1`) started, is no longer needed and is gone. `get agc.reset.interval` now answers
 `Removed - AGC reset not needed`.
 
