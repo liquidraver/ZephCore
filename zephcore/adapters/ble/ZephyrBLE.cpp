@@ -512,7 +512,6 @@ static const char *phy_name(uint8_t phy)
 	switch (phy) {
 	case BT_GAP_LE_PHY_1M:    return "1M";
 	case BT_GAP_LE_PHY_2M:    return "2M";
-	case BT_GAP_LE_PHY_CODED: return "Coded";
 	default:                   return "Unknown";
 	}
 }
@@ -522,8 +521,8 @@ static void le_phy_updated(struct bt_conn *conn, struct bt_conn_le_phy_info *par
 	LOG_INF("BLE PHY updated: TX=%s RX=%s", phy_name(param->tx_phy),
 		phy_name(param->rx_phy));
 
-	/* Accept whatever PHY the phone chose — overriding 2M with Coded|1M
-	 * caused iPhone to freeze the connection (and the whole node).
+	/* Accept whatever PHY the phone chose — overriding it caused iPhone
+	 * to freeze the connection (and the whole node).
 	 * PHY is settled — request DLE.  Deferred here from connected()
 	 * because the phone starts a PHY procedure on connect and BLE
 	 * only allows one LL procedure at a time. */
