@@ -4,6 +4,7 @@
 #
 #   ./build.sh nrf | nrf54l | mg24 | stm32wl | linux
 #   ./build.sh esp32 companions | repeaters   (repeaters: every server role)
+#   ./build.sh nrf 2/4                        (any of them: only part 2 of 4 of its images)
 #
 # WHICH boards are built, in which roles and variants, lives in the board
 # manifests (zephcore/boards/<platform>/<board>/zephcore.yml and
@@ -19,7 +20,18 @@ set -euo pipefail
 mkdir -p firmware
 
 COMMIT_HASH=$(git rev-parse --short HEAD)
-GROUP="${1:?usage: build.sh <nrf|nrf54l|mg24|stm32wl|linux> | build.sh esp32 <companions|repeaters>}"
+PART=1
+PARTS=1
+if [[ ${!#} =~ ^([0-9]+)/([0-9]+)$ ]]; then
+    PART=${BASH_REMATCH[1]}
+    PARTS=${BASH_REMATCH[2]}
+    if ((PART < 1 || PART > PARTS)); then
+        echo "build.sh: no part $PART of $PARTS" >&2
+        exit 1
+    fi
+    set -- "${@:1:$#-1}"
+fi
+GROUP="${1:?usage: build.sh <nrf|nrf54l|mg24|stm32wl|linux> [part/parts] | build.sh esp32 <companions|repeaters> [part/parts]}"
 ROLE_FILTER="${2:-}"
 if [[ $GROUP == "esp32" && -z $ROLE_FILTER ]]; then
     echo "build.sh esp32 needs 'companions' or 'repeaters'" >&2
@@ -108,13 +120,16 @@ build_row() {
 
 python3 zephcore/scripts/board_manifest.py check
 mapfile -t ROWS < <(python3 zephcore/scripts/board_manifest.py matrix "$GROUP" $ROLE_FILTER)
-for row in "${ROWS[@]}"; do
+# Consecutive rows, so a board's roles share one ccache; the last part gets the fewest.
+first=$((((PART - 1) * ${#ROWS[@]} + PARTS - 1) / PARTS))
+end=$(((PART * ${#ROWS[@]} + PARTS - 1) / PARTS))
+for row in "${ROWS[@]:first:end-first}"; do
     row=${row%$'\r'}    # Python on Windows prints CRLF
     IFS='|' read -r target role variant confs stem sysbuild host cross <<<"$row"
     build_row "$target" "$role" "$variant" "$confs" "$stem" "$sysbuild" "$host" "$cross"
 done
 
-if [[ $GROUP == "nrf" ]]; then
+if [[ $GROUP == "nrf" && $PART == 1 ]]; then
     # ZephCore's storage formatter, published as the `erase` package for the
     # Mesh America configurator (spec §4a). MeshCore's official erase targets a
     # different flash layout and only partially wipes a ZephCore node, so each

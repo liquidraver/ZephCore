@@ -27,6 +27,7 @@ jobs:
   # Warms the west modules cache (with both BLE blobs); the only writer of that cache.
   setup-zephyr:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - uses: actions/checkout@v7
@@ -55,9 +56,15 @@ jobs:
         west blobs fetch hal_espressif
         west blobs fetch hal_silabs
 
+  # Each `part` of a job builds that share of its images. All jobs together stay below the 20 the free plan runs at once.
   build-nrf:
     needs: setup-zephyr
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
 
     steps:
     - uses: actions/checkout@v7
@@ -73,20 +80,21 @@ jobs:
         path: modules
         key: zephyr-modules-${{ runner.os }}-${{ hashFiles('zephcore/west.yml') }}
 
-    # ccache namespaced per job.
+    # ccache namespaced per job and part.
     - name: Setup Zephyr project
       uses: zephyrproject-rtos/action-zephyr-setup@be8136a8bba01580485d98b7ad2d32477c36a49a # v1.0.15
       with:
         app-path: zephcore
         toolchains: ${{ env.toolchains }}
         sdk-version: ${{ env.zephyr_sdk }}
-        ccache-cache-key: ${{ github.job }}
+        ccache-cache-key: ${{ github.job }}-${{ matrix.part }}
 
     - name: build firmwares
-      run: bash build.sh nrf
+      run: bash build.sh nrf ${{ matrix.part }}/${{ strategy.job-total }}
 
-    # Roles no manifest publishes: compiled, not packaged.
+    # Roles no manifest publishes: compiled by the last part, not packaged.
     - name: compile-only roles
+      if: matrix.part == strategy.job-total
       run: |
         west build -b rak4631 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/kiss_modem.conf"
         west build -b rak4631 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/forwarder.conf;boards/nrf52840/rak4631/rak13300.conf"
@@ -103,7 +111,7 @@ jobs:
     # Handoff to create-release is an artifact, not a cache: it cannot be evicted mid-run.
     - uses: actions/upload-artifact@v7
       with:
-        name: firmware-part-${{ github.job }}
+        name: firmware-part-${{ github.job }}-${{ matrix.part }}
         path: firmware
         if-no-files-found: error
         retention-days: 1
@@ -112,6 +120,11 @@ jobs:
   build-esp32-repeaters:
     needs: setup-zephyr
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
 
     steps:
     - uses: actions/checkout@v7
@@ -133,16 +146,17 @@ jobs:
         app-path: zephcore
         toolchains: ${{ env.toolchains }}
         sdk-version: ${{ env.zephyr_sdk }}
-        ccache-cache-key: ${{ github.job }}
+        ccache-cache-key: ${{ github.job }}-${{ matrix.part }}
 
     # No-op when the modules cache hit.
     - name: Download Espressif BLE controller blobs
       run: west blobs fetch hal_espressif
 
     - name: build firmwares
-      run: bash build.sh esp32 repeaters
+      run: bash build.sh esp32 repeaters ${{ matrix.part }}/${{ strategy.job-total }}
 
     - name: compile-only roles
+      if: matrix.part == strategy.job-total
       run: |
         west build -b xiao_esp32s3/esp32s3/procpu zephcore --pristine --sysbuild -- -DEXTRA_CONF_FILE="boards/common/repeater.conf;boards/common/repeater_uplink.conf"
         west build -b xiao_esp32c3 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/observer.conf"
@@ -153,7 +167,7 @@ jobs:
 
     - uses: actions/upload-artifact@v7
       with:
-        name: firmware-part-${{ github.job }}
+        name: firmware-part-${{ github.job }}-${{ matrix.part }}
         path: firmware
         if-no-files-found: error
         retention-days: 1
@@ -162,6 +176,7 @@ jobs:
   build-linux:
     needs: setup-zephyr
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - uses: actions/checkout@v7
@@ -212,6 +227,11 @@ jobs:
   build-swd:
     needs: setup-zephyr
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
 
     steps:
     - uses: actions/checkout@v7
@@ -233,7 +253,7 @@ jobs:
         app-path: zephcore
         toolchains: ${{ env.toolchains }}
         sdk-version: ${{ env.zephyr_sdk }}
-        ccache-cache-key: ${{ github.job }}
+        ccache-cache-key: ${{ github.job }}-${{ matrix.part }}
 
     # MG24 BLE controller blob; no-op when the modules cache hit.
     - name: Download Silicon Labs BLE controller blobs
@@ -241,9 +261,9 @@ jobs:
 
     - name: build firmwares
       run: |
-        bash build.sh nrf54l
-        bash build.sh mg24
-        bash build.sh stm32wl
+        bash build.sh nrf54l ${{ matrix.part }}/${{ strategy.job-total }}
+        bash build.sh mg24 ${{ matrix.part }}/${{ strategy.job-total }}
+        bash build.sh stm32wl ${{ matrix.part }}/${{ strategy.job-total }}
 
     - name: ccache stats
       if: always()
@@ -251,7 +271,7 @@ jobs:
 
     - uses: actions/upload-artifact@v7
       with:
-        name: firmware-part-${{ github.job }}
+        name: firmware-part-${{ github.job }}-${{ matrix.part }}
         path: firmware
         if-no-files-found: error
         retention-days: 1
@@ -260,6 +280,11 @@ jobs:
   build-esp32-companions:
     needs: setup-zephyr
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
 
     steps:
     - uses: actions/checkout@v7
@@ -281,15 +306,16 @@ jobs:
         app-path: zephcore
         toolchains: ${{ env.toolchains }}
         sdk-version: ${{ env.zephyr_sdk }}
-        ccache-cache-key: ${{ github.job }}
+        ccache-cache-key: ${{ github.job }}-${{ matrix.part }}
 
     - name: Download Espressif BLE controller blobs
       run: west blobs fetch hal_espressif
 
     - name: build firmwares
-      run: bash build.sh esp32 companions
+      run: bash build.sh esp32 companions ${{ matrix.part }}/${{ strategy.job-total }}
 
     - name: compile-only roles
+      if: matrix.part == strategy.job-total
       run: |
         west build -b xiao_esp32c3 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/kiss_modem.conf"
         west build -b heltec_wifi_lora32_v3/esp32s3/procpu zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/serial_companion.conf"
@@ -300,7 +326,7 @@ jobs:
 
     - uses: actions/upload-artifact@v7
       with:
-        name: firmware-part-${{ github.job }}
+        name: firmware-part-${{ github.job }}-${{ matrix.part }}
         path: firmware
         if-no-files-found: error
         retention-days: 1
