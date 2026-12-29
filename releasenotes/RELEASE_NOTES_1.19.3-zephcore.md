@@ -15,3 +15,5 @@ Credit reporters and contributors with a link to the issue or PR.
 
 ## Smaller fixes
 
+- nRF52 and nRF54L boards no longer restart ("Restarted: SOFTWARE") when the Bluetooth connection to the phone gets stuck for a moment. The
+  connection carries on.
