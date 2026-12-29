@@ -1,0 +1,38 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * M5Stack Unit C6L
+ *
+ * The upstream board DTS (m5stack_unitc6l_hpcore.dts) declares the SX1262,
+ * the PI4IOE5V6408 expander, the SSD1306, the buzzer and the WS2812, with the
+ * pins of M5Stack's Unit C6L pin map:
+ *   SX1262:  SCK=GPIO20, MOSI=GPIO21, MISO=GPIO22, NSS=GPIO23,
+ *            BUSY=GPIO19, DIO1=GPIO7
+ *   I2C0:    SDA=GPIO10, SCL=GPIO8 -> PI4IOE5V6408 @0x43
+ *   PI4IO:   P0=user button, P5=SX_LNA_EN (rx-enable),
+ *            P6=SX_ANT_SW (antenna-enable), P7=SX_NRST (reset)
+ *   SSD1306: CS=GPIO6, DC=GPIO18, RST=GPIO15 (shares SPI2)
+ *   3.0 V TCXO on DIO3, DIO2 drives the TX switch.
+ *
+ * Console: USB-Serial/JTAG (usb_serial)
+ */
+
+/ {
+	aliases {
+		/* The board names it buzzer0; ZephCore's buzzer reads this alias. */
+		buzzer = &buzzer;
+	};
+};
+
+/* RX boosted gain, as Arduino MeshCore's variants/m5stack_unit_c6l. */
+&lora {
+	rx-boosted;
+};
+
+/*
+ * Flash partitions live in partitions.overlay (this dir) so the identical map
+ * is fed to both the app and the MCUboot image — see that file and
+ * sysbuild/CMakeLists.txt.
+ */
+
+/* LittleFS auto-mount — standard /lfs mount point */
+#include "../../common/filesystem.dtsi"

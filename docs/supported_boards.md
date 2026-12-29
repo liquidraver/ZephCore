@@ -60,6 +60,7 @@ heltec_wireless_tracker/esp32s3/procpu
 heltec_wireless_tracker_v2/esp32s3/procpu
 lilygo_t3s3/esp32s3/procpu
 lilygo_tlora_c6/esp32c6/hpcore
+m5stack_unitc6l/esp32c6/hpcore                # source-only, no published firmware
 meshnology_w12/esp32s3/procpu
 station_g2/esp32s3/procpu
 thinknode_m9/esp32s3/procpu                   # source-only, no published firmware
