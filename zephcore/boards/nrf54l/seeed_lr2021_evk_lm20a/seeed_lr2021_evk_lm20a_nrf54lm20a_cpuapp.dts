@@ -33,8 +33,9 @@
  *   - Every pin used here sits on a port with GPIOTE (P0, P1, P3), so the
  *     buttons are interrupt-driven and the L15's polling workaround is gone.
  *   - An nPM1300 PMIC makes the 3.3 V rail and charges the battery.
- *   - No 2.4 GHz antenna switch: ANT goes through a fixed match to the
- *     ceramic antenna (sheet 6). Seeed's pin sheet lists RF_SW_PWR/RF_SW_CTL
+ *   - No 2.4 GHz antenna switch: ANT goes through a fixed match (sheet 6) to
+ *     the XIAO's own antenna connector. Bluetooth needs an antenna there; the
+ *     kit's LF and HF ones are the LR2021's. The pin sheet lists RF_SW_PWR/RF_SW_CTL
  *     on P1.27/P1.28, but no such net exists in the schematic.
  *   - The SoC has USB, the board does not use it: D+/D- are no-connects and
  *     the VBUS link R23 is not fitted. Flashing and console stay on the SAMD11.
