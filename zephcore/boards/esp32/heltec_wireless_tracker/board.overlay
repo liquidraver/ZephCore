@@ -37,6 +37,8 @@
 	chosen {
 		zephyr,console    = &usb_serial;
 		zephyr,shell-uart = &usb_serial;
+		/* Wired companion and text CLI on the USB-C port. */
+		zephcore,companion-uart = &usb_serial;
 		/* Mono-TFT wrapper: presents PIXEL_FORMAT_MONO01 to CFB (~1600-byte buffer)
 		 * and converts each row to RGB565 for the ST7735R.  Direct RGB565 to CFB
 		 * causes random noise because CFB doesn't drive colour TFTs correctly. */

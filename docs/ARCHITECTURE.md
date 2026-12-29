@@ -1161,7 +1161,7 @@ reading holds up nobody. Pushes go to every client, lossy.
 - **`adapters/ble/ZephyrBLE.cpp`** (+ `ble_gatt_layout.cpp`, `ble_dfu.cpp`): BLE NUS. Blocks ESP32 light sleep from
   connect until the link is encrypted (pairing does not survive sleep); an encrypted link and advertising do not
   block it.
-- **`adapters/usb/ZephyrCompanionUSB.cpp`**: USB CDC-ACM, or a plain UART (`zephcore,companion-uart` chosen node; the only link on the Bluetooth-less LoRa-E5), with the text CLI
+- **`adapters/usb/ZephyrCompanionUSB.cpp`**: USB CDC-ACM, or a plain UART (`zephcore,companion-uart` chosen node: a USB-UART bridge or USB Serial/JTAG on ESP32 boards without the native-USB companion, the only link on the Bluetooth-less LoRa-E5), with the text CLI. A plain UART has no DTR: a session lasts until reboot; an app takes over a text session, a console does not take over an app's
 - **`adapters/transport/TcpCompanionTransport.c`**: TCP (port 5000, MeshCore `SerialWifiInterface` framing) on native Linux and on WiFi companions (`app/CompanionWifi.cpp`, `capabilities: wifi: true`). One client: a new connection replaces the old one, as upstream. The main thread reads the link state without the transport's lock, so a client that stops reading does not hold it up
 - **`adapters/transport/frame_txq.c`**: the TX queue BLE and TCP share (congestion, overflow slot, lossless replies)
 
@@ -1294,7 +1294,7 @@ board with Bluetooth has the Radiacode reader.
 - **nRF54LM20A** (the LR2021 EVK with a XIAO nRF54LM20A, its own board directory): built and flashed like the nRF54L15 (`--no-sysbuild`, CMSIS-DAP); source-only, no published firmware
 - **ESP32-C3/C6/S3**: Espressif proprietary BLE blob, 44 KB heap on S3/C3 (72 KB with the WiFi companion), 64 KB on C6 and with WiFi OTA, asserts disabled (blob IRQ false positives); simple-boot by default, MCUboot only with `--sysbuild` (releases; WiFi OTA on repeaters, BLE OTA on companions)
 - **ESP32-S31**: RISC-V, MCUboot at 0x2000 (ROM reserves 8 KB), 16 MB flash and octal PSRAM; repeater only (CLI on `uart0`, Wi-Fi OTA), no companion build yet; source-only. The SoC and board are upstream Zephyr's
-- **ESP32 classic (PICO-D4)**: much smaller DRAM — contact/queue caps shrunk in `board.conf`; console/CLI on `uart0` (no native USB); DIO flash mode required (QIO bootloops)
+- **ESP32 classic (PICO-D4)**: MCUboot at 0x1000 (0x0 on S3/C-series), slot0 at 0x10000 as elsewhere; much smaller DRAM in two banks (`.noinit` in the second, `SOC_ESP32_REGION_1_NOINIT`) — contact/queue caps shrunk in `board.conf`, no WiFi companion; console/CLI on `uart0` (no native USB); DIO flash mode required (QIO bootloops)
 - **EFR32MG24**: SiLabs proprietary BLE blob, 32KB heap, SEMAILBOX enabled for hardware TRNG/crypto entropy, ADC disabled (no battery divider), CMSIS-DAP via onboard SAMD11
 - **STM32WL (LoRa-E5)**: no BLE, no USB device — companion protocol and CLI run over USART1; 64KB SRAM caps contacts/queues hard; TRNG entropy; single app partition, flash via SWD
 - **Native Linux (`native_sim`)**: real SPI/GPIO via spidev + GPIO chardev; TCP companion transport; file-backed flash — see `LINUX_NATIVE.md`
@@ -1381,10 +1381,10 @@ Build strings: `docs/supported_boards.md`. Flash methods: `docs/BUILDING.md`. Ad
 | XIAO ESP32-S3 | ESP32-S3 | SX1262 | - | - | 8MB flash, 8MB PSRAM |
 | Station G2 | ESP32-S3 | SX1262+PA | UART GNSS | OLED (SH1106) | 16MB flash, 8MB PSRAM |
 | LilyGo T3S3 | ESP32-S3 | SX1262 | - | OLED (SSD1306) | 4MB flash, 2MB PSRAM |
-| Heltec V3 | ESP32-S3 | SX1262 | - | OLED (SSD1306) | Console on `uart0`; contacts capped at 110 |
+| Heltec V3 | ESP32-S3 | SX1262 | - | OLED (SSD1306) | Console on `uart0`; contacts capped at 100 |
 | Heltec V4.2 / V4.3 | ESP32-S3 | SX1262+PA (GC1109 / KCT8103L) | - | OLED (SSD1306) | 16MB flash, 2MB PSRAM |
 | Heltec V4-R8 | ESP32-S3R8 | SX1262+PA (KCT8103L) | L76K (optional) | OLED (SSD1306) | 16MB flash, 8MB octal PSRAM |
-| Heltec Wireless Tracker | ESP32-S3 | SX1262 | UC6580 | TFT 160x80 (ST7735R) | Contacts capped at 100 |
+| Heltec Wireless Tracker | ESP32-S3 | SX1262 | UC6580 | TFT 160x80 (ST7735R) | Contacts capped at 75 |
 | Heltec Wireless Tracker V2 | ESP32-S3 | SX1262+PA (KCT8103L) | UC6580 | TFT 160x80 (ST7735R) | 8MB flash |
 | Meshnology W12 | ESP32-S3 | **LR2021**+PA (GC1109) | header (opt) | OLED (SSD1315) | 16MB flash, 8MB PSRAM |
 | ThinkNode M9 | ESP32-S3 | **LR1110** | CC1167Q | TFT 320x240 (ST7789V) | Keypad with the joystick UI, PCF8563 RTC, 16MB flash, 8MB PSRAM; source-only |

@@ -111,7 +111,8 @@ xiao_esp32s3/esp32s3/procpu
 > **LilyGo T-Beam** (`ttgo_tbeam/esp32/procpu`): classic ESP32 (PICO-D4) with
 > SX1262, AXP2101 PMU, and GNSS. Use this for the **v1.2 SX1262** variant — the
 > upstream Zephyr DTS models the SX1276 radio, which ZephCore overrides to
-> SX1262 in `board.overlay`. Console/CLI are on `uart0` (onboard USB-UART).
+> SX1262 in `board.overlay`. Console, CLI and the wired companion are on `uart0` (onboard
+> USB-UART). Releases up to 1.19.2 had no MCUboot: coming from one, flash the `-merged.bin` once.
 >
 > **TTGO LoRa32** (`ttgo_lora32/esp32/procpu`): classic ESP32 (PICO-D4) with
 > **SX1276**. Console/CLI on `uart0`.
@@ -124,7 +125,7 @@ xiao_esp32s3/esp32s3/procpu
 > SX126x/LR11xx/LR20xx drivers do. Build it yourself if you want it; expect to
 > maintain it yourself too.
 >
-> If you do build the companion, note it is DRAM-bound (~97% of `dram0_0_seg`)
+> If you do build the companion, note it is DRAM-bound (~95% of `dram0_0_seg`)
 > and capped at **50 contacts / 32 queued offline messages** — lower than any
 > other companion board. The repeater has no such limit. At the 150/128 this
 > board's config used to declare, it did not link at all. See `board.conf` for

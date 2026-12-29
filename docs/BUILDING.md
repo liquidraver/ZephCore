@@ -39,13 +39,13 @@ west build -b <board> zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/<f
 | Fragment | Gives you | Notes |
 |---|---|---|
 | *(none)* | Companion | Production build: no logging, no asserts, reboot on fatal error |
-| `repeater.conf` | Repeater | On ESP32-S3/C-series this pulls in `wifi_ota.conf`, so add `--sysbuild` |
+| `repeater.conf` | Repeater | On ESP32 this pulls in `wifi_ota.conf`, so add `--sysbuild` |
 | `room_server.conf` | Room server | |
 | `sensor.conf` | Sensor | Telemetry, alerts and recorded series; never forwards |
 | `forwarder.conf` | Forwarder | Two radios; add the board's second-radio fragment, e.g. `boards/nrf52840/rak4631/rak13300.conf` ([FORWARDER.md](FORWARDER.md)) |
 | `observer.conf` | Observer | ESP32 only (WiFi + MQTT) |
 | `kiss_modem.conf` | KISS modem | Raw packets over USB or the console port, or a UART the devicetree names `zephcore,kiss-uart`; the console is off |
-| `serial_companion.conf` | Companion over the console UART | For boards whose USB-C is a USB-UART bridge (Heltec V3): the app and the text CLI share the UART, BLE stays on |
+| `serial_companion.conf` | Companion over a UART | Added by itself on ESP32 boards that name a `zephcore,companion-uart` and have no native-USB companion: the app and the text CLI share the USB port, BLE stays on. Not in debug builds, which keep the port for the log |
 | `radiacode.conf` | Dose rate from a Radiacode over Bluetooth | With `repeater.conf` or `room_server.conf`; the sensor role has it wherever the board has Bluetooth |
 | `debug.conf` | Logging and asserts | Combine with any role |
 | `packet_logging.conf` | One RAW/RX/TX line per packet | Logging subsystem stays off, so the console carries only these lines and the CLI |
@@ -53,7 +53,7 @@ west build -b <board> zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/<f
 | `repeater_uplink.conf` | Repeater WiFi + MQTT uplink | ESP32, with `repeater.conf` |
 | `wifi_ota.conf` | WiFi AP + HTTP firmware update | ESP32 repeaters; needs MCUboot, so `--sysbuild` |
 | `wifi_companion.conf` | App over TCP on your WiFi | Added automatically for boards whose manifest declares `wifi: true` |
-| `ble_ota.conf` | Firmware update over BLE (MCUmgr, nRF Connect Device Manager) | Added automatically to ESP32 S3/C-series companions built with `--sysbuild`, unless the manifest says `ble_ota: false` |
+| `ble_ota.conf` | Firmware update over BLE (MCUmgr, nRF Connect Device Manager) | Added automatically to ESP32 companions built with `--sysbuild`, unless the manifest says `ble_ota: false` |
 
 Board strings are in [supported_boards.md](supported_boards.md). Examples:
 
@@ -105,9 +105,9 @@ own, so a local build of the same board and role is the same firmware.
 | Platform | Flash | Worth knowing |
 |---|---|---|
 | nRF52840 | Copy `zephyr.uf2` to the UF2 drive, or `west flash` | Keeps the Adafruit bootloader and SoftDevice layout of stock MeshCore |
-| ESP32 companion | `west flash` (image at 0x0) | Simple boot, no MCUboot ([ADR 0001](adr/0001-esp32-boot-and-flash-layout.md)) |
+| ESP32 companion | `west flash` (image at 0x0; 0x1000 on the classic ESP32) | Simple boot, no MCUboot ([ADR 0001](adr/0001-esp32-boot-and-flash-layout.md)) |
 | ESP32-S3 companion | esptool on the ROM's USB-Serial-JTAG port | Native USB: esptool auto-reset does not work, enter the bootloader with `start dfu` or a 1200-baud touch ([ADR 0002](adr/0002-esp32s3-native-usb-companion.md)) |
-| ESP32 repeater (S3, C-series) | `west flash` after a `--sysbuild` build | MCUboot image; without `--sysbuild` the board silently stops enumerating USB |
+| ESP32 repeater | `west flash` after a `--sysbuild` build | MCUboot image; without `--sysbuild` the board silently stops enumerating USB |
 | ESP32-S31 repeater | `west flash` after a `--sysbuild` build | MCUboot at 0x2000 on this SoC; source-only, repeater only (with Wi-Fi OTA; no companion build yet) |
 | nRF54L | `zephyr.hex` over SWD | Build with `--no-sysbuild`; no USB peripheral, so no UF2 |
 | EFR32MG24 | `west flash --runner pyocd` | Needs the `hal_silabs` blobs |

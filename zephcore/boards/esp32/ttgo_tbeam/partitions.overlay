@@ -1,0 +1,57 @@
+/*
+ * Flash partition layout, SHARED by the app image and MCUboot
+ * (sysbuild/CMakeLists.txt). Keep it free of app-only nodes.
+ *
+ * Classic ESP32, 4MB: the ROM loads MCUboot from 0x1000 (0x0 on S3/C-series),
+ * so MCUboot has 0x1000..0x10000; slot0 is at 0x10000 as on every ESP32 board.
+ * lfs (192KB) @0x3B0000 and storage @0x3E0000 are where the simple-boot images
+ * had them, so identity, prefs and bonds survive the move.
+ */
+/delete-node/ &boot_partition;
+/delete-node/ &sys_partition;
+/delete-node/ &slot0_partition;
+/delete-node/ &slot1_partition;
+/delete-node/ &slot0_appcpu_partition;
+/delete-node/ &slot1_appcpu_partition;
+/delete-node/ &slot0_lpcore_partition;
+/delete-node/ &slot1_lpcore_partition;
+/delete-node/ &storage_partition;
+
+/ {
+	chosen {
+		zephyr,settings-partition = &storage_partition;
+	};
+};
+
+&flash0 {
+	partitions {
+		boot_partition: partition@1000 {
+			compatible = "zephyr,mapped-partition";
+			label = "mcuboot";
+			reg = <0x1000 0xF000>;
+		};
+		/* App slots, equal size, slot0 at 0x10000. */
+		slot0_partition: partition@10000 {
+			compatible = "zephyr,mapped-partition";
+			label = "image-0";
+			reg = <0x10000 0x1D0000>;
+		};
+		slot1_partition: partition@1e0000 {
+			compatible = "zephyr,mapped-partition";
+			label = "image-1";
+			reg = <0x1E0000 0x1D0000>;
+		};
+		/* LittleFS 192KB for DataStore (identity, prefs, contacts). */
+		lfs_partition: partition@3b0000 {
+			compatible = "zephyr,mapped-partition";
+			label = "lfs";
+			reg = <0x3B0000 0x30000>;
+		};
+		/* BLE bond store: 16KB NVS, isolated from /lfs. */
+		storage_partition: partition@3e0000 {
+			compatible = "zephyr,mapped-partition";
+			label = "storage";
+			reg = <0x3E0000 0x4000>;
+		};
+	};
+};

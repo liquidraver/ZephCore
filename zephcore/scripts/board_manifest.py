@@ -94,7 +94,7 @@ class Board:
     def sysbuild(self):
         """--sysbuild / --no-sysbuild / None (west default) for release builds."""
         if self.platform == "esp32":
-            return True if self.chip != "esp32" else None   # classic ESP32: simple boot
+            return True
         if self.platform == "nrf54l":
             return False
         return None

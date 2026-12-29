@@ -150,7 +150,7 @@ Only `lora0` is required. Everything else enables its feature by being present.
 | `zephyr,user { io-channels; vbat-mv-multiplier; }` | Battery voltage; a regulator labelled `vbat_enable` is switched per read |
 | `sensors-i2c.dtsi`, `rtc-i2c.dtsi` | I2C sensors (probed at runtime) and a battery-backed RTC (opt-in) |
 | `nordic,qspi-nor` + `qspi-ext.dtsi` | `/ext` on external flash for contacts, channels and blobs |
-| chosen `zephcore,companion-uart` | Companion protocol on a UART, for boards without Bluetooth |
+| chosen `zephcore,companion-uart` | Companion protocol and text CLI on a UART: boards without Bluetooth, and ESP32 boards whose USB port is a USB-UART bridge or USB Serial/JTAG (`&usb_serial`) |
 | chosen `zephcore,kiss-uart` | KISS modem role on its own UART (for example header pins to an SBC) instead of USB or the console; baud rate from the node's `current-speed` |
 | `zephcore,poweroff-gpios` | Pins released at shutdown on boards with a latched supply rail |
 
@@ -186,10 +186,10 @@ Only `lora0` is required. Everything else enables its feature by being present.
 ### ESP32
 
 - **Boot and flash layout** ([ADR 0001](../../../docs/adr/0001-esp32-boot-and-flash-layout.md)): a plain
-  companion build is simple boot at `0x0`. A repeater build on S3 / C3 / C6 pulls in WiFi OTA automatically
+  companion build is simple boot at `0x0`. A repeater build pulls in WiFi OTA automatically
   and **must be built with `--sysbuild`**; without it the board stops enumerating USB. Releases are always the
-  MCUboot `-merged.bin`. Classic ESP32 (`/esp32/` targets) is simple boot in every build and has no
-  `partitions.overlay`.
+  MCUboot `-merged.bin`. On the classic ESP32 (`/esp32/` targets) the bootloader is at `0x1000`
+  (`boards/esp32/ttgo_tbeam/partitions.overlay`).
 - **`partitions.overlay` is shared with MCUboot.** Read the template before changing a layout, including the
   `_default_` versus `_amp_` base-table trap.
 - **Flash size** defaults to 4 MB; state the real one in `board.conf` (it is copied to MCUboot).

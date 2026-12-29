@@ -94,6 +94,13 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${ZEPHYR_RNG}" "${CMAKE_CURRENT_BINARY_DIR}/identity_seed.inc"
   distinct_bytes draw_ok ZephyrRNG::mixIdentitySeed
   COMMAND_ERROR_IS_FATAL ANY)
+set(COMPANION_USB "${PRODUCTION}/adapters/usb/ZephyrCompanionUSB.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${COMPANION_USB}")
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${COMPANION_USB}" "${CMAKE_CURRENT_BINARY_DIR}/wired_session.inc"
+  usb_link_update usb_session_begin zephcore_usb_companion_is_connected
+  COMMAND_ERROR_IS_FATAL ANY)
 add_executable(zephcore_unit
   unit/main.cpp
   unit/packet_tests.cpp
@@ -138,6 +145,7 @@ add_executable(zephcore_unit
   unit/gps_guard_tests.cpp
   unit/kiss_modem_tests.cpp
   unit/companion_serial_tests.cpp
+  unit/wired_session_tests.cpp
   unit/offline_queue_tests.cpp
   unit/pending_ack_tests.cpp
   unit/neighbour_tests.cpp

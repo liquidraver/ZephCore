@@ -70,7 +70,7 @@ mesh, the radios, the event loops, connectivity, storage, peripherals, UI and po
   work without a conflict.
 - PRs that touch the same file say so in their descriptions, and each one applies on its own to current `dev`.
 - Tabs for indentation, except the upstream-ported files.
-- Build with `--pristine` when the board or role changes; ESP32 S3/C-series repeaters need `--sysbuild`.
+- Build with `--pristine` when the board or role changes; ESP32 repeaters need `--sysbuild`.
 - Host tests: `python3 tests/run.py run --sanitize` (Linux or WSL). A new case is a `TEST()` in `tests/unit/`.
   A failing pinned test is a finding: do not edit the pinned values to make it pass.
 - Logic that runs without hardware (a protocol parser, a state machine, a timing rule, a `// ZEPHCORE:` change

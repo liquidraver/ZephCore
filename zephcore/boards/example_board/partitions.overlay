@@ -1,9 +1,9 @@
 /*
  * ============================================================================
- *  ZephCore — partitions.overlay template (ESP32-S3 and ESP32-C3/C6 boards)
+ *  ZephCore — partitions.overlay template (ESP32 boards)
  * ============================================================================
  *
- * The flash map of an ESP32-S3 / C-series board lives in this file, not in
+ * The flash map of an ESP32 board lives in this file, not in
  * board.overlay, because it is fed to BOTH images of a sysbuild build: the app
  * (last entry of EXTRA_DTC_OVERLAY_FILE, zephcore/CMakeLists.txt) and MCUboot
  * (mcuboot_EXTRA_DTC_OVERLAY_FILE, zephcore/sysbuild/CMakeLists.txt). If the two
@@ -13,9 +13,8 @@
  *
  * Who needs this file:
  *   ESP32-S3, ESP32-C3, ESP32-C6   yes (repeater and release builds use MCUboot)
- *   Classic ESP32                  no: simple boot only; split the stock
- *                                  storage_partition in board.overlay instead
- *                                  (boards/esp32/ttgo_tbeam/board.overlay)
+ *   Classic ESP32                  yes, but MCUboot is at 0x1000, not 0x0: start
+ *                                  from boards/esp32/ttgo_tbeam/partitions.overlay
  *   nRF52 / nRF54L / MG24 / STM32WL  no: see board.overlay
  *
  * Rules every layout here follows:

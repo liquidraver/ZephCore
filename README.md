@@ -161,7 +161,7 @@ ZephCore is a plain west workspace application, and it tries to be a well-behave
   one adapter.
 - **Boards are devicetree and Kconfig only.** A board directory declares hardware, never role policy;
   config is layered from `prj.conf` down to `board.conf`.
-- **ESP32**: simple boot for companions, MCUboot with sysbuild where WiFi OTA is involved
+- **ESP32**: MCUboot with sysbuild for releases and WiFi OTA, simple boot for plain local companion builds
   ([ADR 0001](docs/adr/0001-esp32-boot-and-flash-layout.md)); native USB on S3 companions
   ([ADR 0002](docs/adr/0002-esp32s3-native-usb-companion.md)).
 - **Tests**: the mesh core builds and runs on the host under ASan and UBSan in CI.

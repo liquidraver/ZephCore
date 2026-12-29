@@ -32,6 +32,13 @@ config ESP32_WIFI_DYNAMIC_RX_BUFFER_NUM
 config ESP32_WIFI_DYNAMIC_TX_BUFFER_NUM
 	default 16 if ZEPHCORE_COMPANION_WIFI && SOC_SERIES_ESP32S3 && !SOC_FAMILY_ESPRESSIF_SPIRAM
 
+# Classic ESP32: .noinit (system heap, stacks) in the second DRAM bank for
+# MCUboot images as well. Zephyr defaults it off there; the companion does not
+# link without it (docs/lld/08-connectivity.md section 36).
+config SOC_ESP32_REGION_1_NOINIT
+	depends on SOC_SERIES_ESP32
+	default y if BOOTLOADER_MCUBOOT
+
 # Main thread stack. Measured 2026-09-24 (CONFIG_ZEPHCORE_MEM_STATS,
 # devdocs/tools/mem_load.py: fresh BLE pairing + bonded reconnects, protocol
 # golden over BLE and TCP, 8 KB sign, key export/import, flood advert, 120
@@ -263,7 +270,9 @@ config ZEPHCORE_COMPANION_SERIAL
 	  It is one interface in the MultiSerialInterface, beside BLE and TCP.
 
 	  On by default for a board without Bluetooth that names the chosen node
-	  (the LoRa-E5 mini): the UART is then its only companion link.
+	  (the LoRa-E5 mini): the UART is then its only companion link. ESP32
+	  boards that name it get it from CMakeLists.txt, which adds
+	  boards/common/serial_companion.conf when there is no USB companion.
 
 config ZEPHCORE_ADVERT_TAG
 	bool "Mark own adverts as ZephCore in the reserved FEAT2 field"
@@ -1314,8 +1323,8 @@ config ZEPHCORE_BLE_OTA
 	  "start ota" registers the MCUmgr SMP GATT service for a time window;
 	  a passkey-bonded client (nRF Connect Device Manager) uploads an image
 	  into MCUboot slot1 and resets. Enabled by boards/common/ble_ota.conf,
-	  which CMakeLists.txt adds to ESP32 S3/C-series companion builds made
-	  with --sysbuild.
+	  which CMakeLists.txt adds to ESP32 companion builds made with
+	  --sysbuild.
 
 config ZEPHCORE_BLE_OTA_WINDOW_S
 	int "BLE OTA window (seconds)"

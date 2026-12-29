@@ -52,8 +52,8 @@ Notes on the mapping:
   written at `0x10000`. As of 2026-07-09 ZephCore's ESP32 app slot is at `0x10000` (see
   `boards/esp32/<board>/partitions.overlay`), matching Mesh America's fixed flash-update
   offset — so app-only updates that keep settings now work. `build.sh` ships `-update.bin`
-  for both ESP32 companion and repeater roles. **Classic-ESP32 (T-Beam)** uses simple boot
-  (no MCUboot), produces no `-update.bin`, and is naturally flash-wipe-only.
+  for both ESP32 companion and repeater roles. The **classic-ESP32 T-Beam** has the same files since
+  1.19.3; a node on an older release has no MCUboot and needs `flash-wipe` once.
 - **Companion firmware** is one image serving BLE + USB; it's listed under both
   `companionBle` and `companionUsb` (same file). Native-Linux companions use a
   custom `companionTcp` role.

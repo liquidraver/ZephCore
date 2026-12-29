@@ -62,37 +62,25 @@ package() {
         esp32)
             [[ $target =~ (esp32[^/]*) ]] || { echo "Unknown chip for: $target" >&2; exit 1; }
             local chip=${BASH_REMATCH[1]}
-            if [[ $chip == "esp32" ]]; then
-                # Classic ESP32 (T-Beam, PICO-D4): simple boot for both roles. The
-                # companion's BLE controller leaves no DRAM for MCUboot and the
-                # repeater is CLI-only (WiFi OTA overflows DRAM by ~10 KB), so
-                # zephyr.bin is the complete bootable image at the 0x1000 ROM
-                # bootloader offset; also wrapped as a full-flash merged image.
-                python -m esptool --chip "$chip" merge-bin \
-                    --output "$out-merged.bin" \
-                    --flash-mode dio --flash-freq 40m --flash-size 4MB \
-                    0x1000 build/zephyr/zephyr.bin
-                cp build/zephyr/zephyr.bin "$out.bin"
-            else
-                # S3/C-series: sysbuild + MCUboot. Only the merged image (MCUboot @
-                # 0x0 + signed app @ 0x10000) is bootable on a bare chip. The signed
-                # app alone is the app-only update payload (configurator
-                # "flash-update" at 0x10000, WiFi-OTA upload) and is NOT bootable
-                # standalone -- never publish it as a plain .bin (bricked boards when
-                # flashed like classic-ESP32's image, GH #42).
-                local flash_size
-                flash_size=$(python3 zephcore/scripts/dts_flash_size.py \
-                    "${ZEPHYR_DTS:-build/zephcore/zephyr/zephyr.dts}")
-                python -m esptool --chip "$chip" merge-bin \
-                    --output "$out-merged.bin" \
-                    --flash-mode dio --flash-freq 40m --flash-size "$flash_size" \
-                    0x00000 build/mcuboot/zephyr/zephyr.bin \
-                    0x10000 build/zephcore/zephyr/zephyr.signed.bin
-                cp build/zephcore/zephyr/zephyr.signed.bin "$out-update.bin"
-                # The same image as a GDFU package (`start gdfu`), on SX126x boards
-                if grep -q '^CONFIG_ZEPHCORE_GDFU=y' build/zephcore/zephyr/.config; then
-                    cp build/zephcore/zephyr/zephyr.gdfu.zip "$out-gdfu.zip"
-                fi
+            # sysbuild + MCUboot. Only the merged image (MCUboot + signed app @
+            # 0x10000) is bootable on a bare chip. The signed app alone is the
+            # app-only update payload (configurator "flash-update" at 0x10000,
+            # WiFi/BLE-OTA upload) and is NOT bootable standalone -- never publish
+            # it as a plain .bin (GH #42). The ROM loads MCUboot from 0x1000 on
+            # the classic ESP32, from 0x0 on S3/C-series.
+            local flash_size boot_offset=0x0
+            [[ $chip == "esp32" ]] && boot_offset=0x1000
+            flash_size=$(python3 zephcore/scripts/dts_flash_size.py \
+                "${ZEPHYR_DTS:-build/zephcore/zephyr/zephyr.dts}")
+            python -m esptool --chip "$chip" merge-bin \
+                --output "$out-merged.bin" \
+                --flash-mode dio --flash-freq 40m --flash-size "$flash_size" \
+                "$boot_offset" build/mcuboot/zephyr/zephyr.bin \
+                0x10000 build/zephcore/zephyr/zephyr.signed.bin
+            cp build/zephcore/zephyr/zephyr.signed.bin "$out-update.bin"
+            # The same image as a GDFU package (`start gdfu`), on SX126x boards
+            if grep -q '^CONFIG_ZEPHCORE_GDFU=y' build/zephcore/zephyr/.config; then
+                cp build/zephcore/zephyr/zephyr.gdfu.zip "$out-gdfu.zip"
             fi
             ;;
     esac

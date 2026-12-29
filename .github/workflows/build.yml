@@ -318,7 +318,6 @@ jobs:
       if: matrix.part == strategy.job-total
       run: |
         west build -b xiao_esp32c3 zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/kiss_modem.conf"
-        west build -b heltec_wifi_lora32_v3/esp32s3/procpu zephcore --pristine -- -DEXTRA_CONF_FILE="boards/common/serial_companion.conf"
 
     - name: ccache stats
       if: always()

@@ -120,7 +120,7 @@ The board list is one manifest per board (`zephcore.yml`), read by `build.sh`, t
 **Rules**
 - R4.1 A board directory declares hardware only (pins, peripherals, partitions, identity), never role policy.
 - R4.2 CMake auto-includes a conf only where the combination is otherwise broken, or where a feature is the
-  default on every board that can hold it (repeater → WiFi OTA on S3/C-series; S3 companion → native USB;
+  default on every board that can hold it (ESP32 repeater → WiFi OTA; ESP32 companion → native USB or its companion UART;
   WiFi-capable companion → WiFi companion; sysbuild companion → BLE OTA unless the board says `ble_ota: false`).
 - R4.3 Later layers override earlier ones, for Kconfig and devicetree alike
   ([ADR 0003](adr/0003-devicetree-overlay-precedence.md)).

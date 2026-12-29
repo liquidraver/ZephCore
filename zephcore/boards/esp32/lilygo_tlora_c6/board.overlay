@@ -15,6 +15,11 @@
 #include <zephyr/dt-bindings/lora/sx126x.h>
 
 / {
+	chosen {
+		/* Wired companion and text CLI on the USB-C port. */
+		zephcore,companion-uart = &usb_serial;
+	};
+
 	aliases {
 		lora0 = &lora;
 		led0 = &user_led;

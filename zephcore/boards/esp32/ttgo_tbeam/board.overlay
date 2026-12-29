@@ -71,14 +71,12 @@
  * HCI controller, so forcing CONFIG_BT=y would otherwise leave the Espressif
  * controller/PHY Kconfig half-configured (BT_ESP32 stays off). Enabling the HCI
  * node selects BT_ESP32, which in turn pulls in the shared PHY.
- *
- * WiFi is intentionally left disabled. The companion transport is BLE, and the
- * classic ESP32 repeater is CLI-only (WiFi OTA's functional driver + 64KB heap
- * overflow this board's DRAM, so it's excluded in CMakeLists.txt — see there).
  */
 / {
 	chosen {
 		zephyr,bt-hci = &esp32_bt_hci;
+		/* Wired companion and text CLI: the USB port is a USB-UART bridge. */
+		zephcore,companion-uart = &uart0;
 		/* GPS is powered by the AXP2101 ALDO3 rail (no discrete enable GPIO),
 		 * so the GPS manager toggles this regulator to switch GPS on/off. */
 		zephcore,gps-power = &vdd_gnss;
@@ -96,6 +94,11 @@
 };
 
 &esp32_bt_hci {
+	status = "okay";
+};
+
+/* WiFi: repeater OTA, WiFi companion. */
+&wifi {
 	status = "okay";
 };
 
@@ -145,36 +148,6 @@
 /* I2C sensors — auto-detected at runtime (OLED + AXP2101 already in base DTS). */
 &i2c0 {
 	#include "../../common/sensors-i2c.dtsi"
-};
-
-/*
- * Flash partitions — repurpose the 192KB storage_partition (0x3B0000) as
- * LittleFS, same as ttgo_lora32. The 4MB AMP layout keeps its MCUboot slots.
- */
-/delete-node/ &storage_partition;
-
-/ {
-	chosen {
-		zephyr,settings-partition = &storage_partition;
-	};
-};
-
-&flash0 {
-	partitions {
-		/* LittleFS 192KB for DataStore (identity, prefs, creds) */
-		lfs_partition: partition@3b0000 {
-			compatible = "zephyr,mapped-partition";
-			label = "lfs";
-			reg = <0x3B0000 0x30000>;
-		};
-		/* BLE bond store — 16KB NVS, isolated from /lfs (see esp32_common.conf).
-		 * Placed in the unused scratch region just above lfs (lfs unchanged). */
-		storage_partition: partition@3e0000 {
-			compatible = "zephyr,mapped-partition";
-			label = "storage";
-			reg = <0x3E0000 0x4000>;
-		};
-	};
 };
 
 /* LittleFS auto-mount — standard /lfs mount point */

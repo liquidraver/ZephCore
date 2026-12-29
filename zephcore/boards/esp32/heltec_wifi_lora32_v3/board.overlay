@@ -31,8 +31,7 @@
 		zephyr,shell-uart = &uart0;
 		/* Plain-UART companion backend (CONFIG_ZEPHCORE_COMPANION_SERIAL):
 		 * the wired companion + text CLI run over uart0 (USB-C via CP2102).
-		 * Inert unless that conf is built; in a serial-companion build the
-		 * conf also moves console/shell off uart0 so the companion owns it. */
+		 * serial_companion.conf also takes the console off uart0. */
 		zephcore,companion-uart = &uart0;
 	};
 

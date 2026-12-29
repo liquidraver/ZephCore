@@ -216,23 +216,18 @@ if(ZEPHCORE_PLATFORM STREQUAL "esp32")
         message(STATUS "  ESP32 light sleep: auto-enabled (companion, board declares it; opt-in at run time)")
     endif()
 
-    # WiFi OTA for S3/C-series repeaters: WiFi AP + HTTP server + MCUboot image
-    # management, so these builds need --sysbuild. Not on the classic ESP32
-    # (".../esp32/..."): with WiFi functional, the driver buffers + 64 KB OTA heap
-    # overflow its DRAM by ~10 KB, so the classic repeater stays CLI-only on simple
-    # boot.
-    if(ZEPHCORE_BUILD_ROLE STREQUAL "repeater" AND NOT BOARD MATCHES "/esp32/")
+    # WiFi OTA for repeaters: WiFi AP + HTTP server + MCUboot image management,
+    # so these builds need --sysbuild.
+    if(ZEPHCORE_BUILD_ROLE STREQUAL "repeater")
         zephcore_add_conf(${_zc}/wifi_ota.conf)
         message(STATUS "  WiFi OTA: auto-enabled (ESP32 repeater)")
     endif()
 
-    # BLE OTA (MCUmgr SMP) for companions on MCUboot images: S3/C-series built
-    # with --sysbuild, as every release is. A plain simple-boot build has no
-    # slot1 and the classic ESP32 has no MCUboot, so both go without; a board
-    # without the DRAM opts out with `ble_ota: false` in its zephcore.yml
+    # BLE OTA (MCUmgr SMP) for companions on MCUboot images: built with
+    # --sysbuild, as every release is. A plain simple-boot build has no slot1; a
+    # board without the DRAM opts out with `ble_ota: false` in its zephcore.yml
     # (docs/lld/08-connectivity.md, ADR 0011).
-    if(ZEPHCORE_BUILD_ROLE STREQUAL "companion" AND SYSBUILD AND NOT BOARD MATCHES "/esp32/"
-       AND NOT ZEPHCORE_BOARD_NO_BLE_OTA)
+    if(ZEPHCORE_BUILD_ROLE STREQUAL "companion" AND SYSBUILD AND NOT ZEPHCORE_BOARD_NO_BLE_OTA)
         zephcore_add_conf(${_zc}/ble_ota.conf)
         message(STATUS "  BLE OTA: auto-enabled (companion, MCUboot)")
     endif()
@@ -264,6 +259,11 @@ if(ZEPHCORE_PLATFORM STREQUAL "esp32")
         if(_board_overlay_text MATCHES "esp32s3_usb_otg\\.dtsi")
             zephcore_add_conf(${_zc}/esp32s3_usb.conf)
             message(STATUS "  USB CDC companion: auto-enabled (board declares USB OTG CDC-ACM)")
+        elseif(_board_overlay_text MATCHES "zephcore,companion-uart *=")
+            # No USB OTG: the port is a USB-UART bridge or the USB Serial/JTAG
+            # peripheral, which the board names as the companion's UART.
+            zephcore_add_conf(${_zc}/serial_companion.conf)
+            message(STATUS "  Wired companion: auto-enabled (board names a companion UART)")
         endif()
     endif()
 endif()

@@ -11,9 +11,6 @@
  * LoRa SPI3 pins: NSS=18, DIO0=26, DIO1=35, DIO2=34
  * LoRa control:   RESET=23
  * Display I2C0:   SDA=21, SCL=22 (SSD1306 @ 0x3C)
- *
- * Flash layout (partitions_0x1000_amp_4M.dtsi):
- *   storage_partition @ 0x3B0000 (192KB) — repurposed as LittleFS
  */
 
 / {
@@ -21,37 +18,8 @@
 		/* UART0 console is correct for classic ESP32 (no native USB) */
 		zephyr,console = &uart0;
 		zephyr,shell-uart = &uart0;
-	};
-};
-
-/*
- * Flash partitions — repurpose storage_partition as LittleFS.
- * The 4MB layout has appcpu slots we don't use (procpu-only build),
- * but we leave them to avoid changing the partition map.
- */
-/delete-node/ &storage_partition;
-
-/ {
-	chosen {
-		zephyr,settings-partition = &storage_partition;
-	};
-};
-
-&flash0 {
-	partitions {
-		/* LittleFS 192KB for DataStore (identity, prefs, creds) */
-		lfs_partition: partition@3b0000 {
-			compatible = "zephyr,mapped-partition";
-			label = "lfs";
-			reg = <0x3B0000 0x30000>;
-		};
-		/* BLE bond store — 16KB NVS, isolated from /lfs (see esp32_common.conf).
-		 * Placed in the unused scratch region just above lfs (lfs unchanged). */
-		storage_partition: partition@3e0000 {
-			compatible = "zephyr,mapped-partition";
-			label = "storage";
-			reg = <0x3E0000 0x4000>;
-		};
+		/* Wired companion and text CLI: the USB port is a USB-UART bridge. */
+		zephcore,companion-uart = &uart0;
 	};
 };
 

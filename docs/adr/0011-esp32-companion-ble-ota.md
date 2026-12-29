@@ -24,7 +24,7 @@ Options considered:
 
 ## Decision
 
-ESP32 companions built with `--sysbuild` (S3/C-series, every release) carry MCUmgr SMP over BLE
+ESP32 companions built with `--sysbuild` (every release) carry MCUmgr SMP over BLE
 (`boards/common/ble_ota.conf`, auto-included by CMake; `adapters/ota/ble_ota.c`):
 - the SMP GATT service is registered at runtime only while an OTA window is open (`start ota`, the UI's
   DFU/BLE OTA entry; 600 s, kept open while an upload runs; `stop ota` closes it), so the boot GATT table and
@@ -38,7 +38,7 @@ ESP32 companions built with `--sysbuild` (S3/C-series, every release) carry MCUm
 A board without the DRAM opts out with `ble_ota: false` in its `zephcore.yml`. On 2026-10-26 that is the four
 no-PSRAM WiFi companions (Heltec V3, Wireless Tracker, LilyGo T-Lora C6, XIAO ESP32-C6): they already run at
 the largest contact count that links (ADR 0009) and BLE OTA needs about 6 KB more. The architect chose keeping
-their contacts over BLE OTA. Classic ESP32 boards have no MCUboot and no BLE OTA.
+their contacts over BLE OTA. The classic ESP32 boards have it since 2026-12-29, with MCUboot (ADR 0001).
 
 ## Consequences
 

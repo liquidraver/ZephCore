@@ -220,6 +220,12 @@ static void usb_link_update(void)
 static void usb_session_begin(uint8_t log_tag, bool is_text)
 {
 	if (usb_session_active) {
+#if !COMPANION_HAS_DTR
+		/* Nothing ends a text session here: an app's frame takes it over. */
+		if (!is_text) {
+			usb_session_is_text = false;
+		}
+#endif
 		return;
 	}
 	usb_session_active = true;
