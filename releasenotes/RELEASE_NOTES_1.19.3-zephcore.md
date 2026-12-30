@@ -32,3 +32,6 @@ have more, favourites and the most recently changed ones are kept.
 
 - nRF52 and nRF54L boards no longer restart ("Restarted: SOFTWARE") when the Bluetooth connection to the phone gets stuck for a moment. The
   connection carries on.
+- Opening the sensor or telemetry screen for your own companion no longer starts a GPS search. The app shows the last position, and the GPS keeps to
+  its set period. A telemetry request from another node that may see your position still wakes it
+  ([issue 142](https://github.com/liquidraver/ZephCore/issues/142), reported by @marcelverdult).

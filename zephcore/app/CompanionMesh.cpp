@@ -1223,11 +1223,6 @@ int CompanionMesh::appendSelfTelemetry(uint8_t *reply, uint8_t permissions)
 		telemetry.addTemperature(TELEM_CHANNEL_SELF, temperature);
 	}
 
-	/* ZEPHCORE: wake the GPS so the next request has a fresher fix. */
-	if ((permissions & TELEM_PERM_LOCATION) && gps_is_enabled()) {
-		gps_request_fresh_fix();
-	}
-
 	uint8_t tlen = telemetry.getSize();
 	memcpy(reply, telemetry.getBuffer(), tlen);
 	return tlen;
@@ -1275,6 +1270,11 @@ uint8_t CompanionMesh::onContactRequest(const ContactInfo &contact, uint32_t sen
 			// back as a 4-byte tag, then append battery/GPS/env/power.
 			memcpy(reply, &sender_timestamp, 4);
 			int n = appendSelfTelemetry(&reply[4], permissions);
+			/* ZEPHCORE: wake the GPS so the next request has a fresher fix. The
+			 * app's own reads do not (LLD 10 section 40). */
+			if ((permissions & TELEM_PERM_LOCATION) && gps_is_enabled()) {
+				gps_request_fresh_fix();
+			}
 			return 4 + n;
 		} else {
 			LOG_INF("onContactRequest: telemetry denied for contact");
