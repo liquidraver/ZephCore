@@ -13,6 +13,10 @@
  * 4MB default layout: lpcore kept @0x3A0000, so slots fill 0x10000..0x3A0000;
  * lfs (192KB) @0x3B0000 and storage @0x3E0000 unchanged.
  */
+&boot_partition {
+	reg = <0x0 0x10000>;
+};
+
 /delete-node/ &sys_partition;
 /delete-node/ &slot0_partition;
 /delete-node/ &slot1_partition;

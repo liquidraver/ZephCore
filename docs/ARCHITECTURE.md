@@ -1331,6 +1331,8 @@ New drivers in `patches/zephyr-new/` (LR11xx, LR20xx, the ZephCore operation lay
 
 ### 9.5 Flash Partition Layouts
 
+ESP32 board overlays shared by the app and MCUboot end the boot partition at slot0 (0x10000).
+
 **nRF52840 SD v6**: SoftDevice 152KB → App 680KB → NVS 16KB → LFS 128KB → UF2 48KB
 **nRF52840 SD v7**: SoftDevice 156KB → App 676KB → NVS 16KB → LFS 128KB → UF2 48KB
 **ESP32 (4MB)**: Boot + App → LFS 192KB + NVS 16KB

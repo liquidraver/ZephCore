@@ -13,6 +13,10 @@
  *
  * 8MB layout.
  */
+&boot_partition {
+	reg = <0x0 0x10000>;
+};
+
 /delete-node/ &sys_partition;
 /delete-node/ &slot0_lpcore_partition;
 /delete-node/ &slot1_lpcore_partition;

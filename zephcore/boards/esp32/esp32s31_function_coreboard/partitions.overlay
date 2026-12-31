@@ -15,6 +15,10 @@
  * 16 MB layout: slots 0x10000..0xF90000 (7.75 MB each), lfs 384 KB @0xF90000,
  * storage 16 KB @0xFF0000.
  */
+&boot_partition {
+	reg = <0x2000 0xE000>;
+};
+
 /delete-node/ &sys_partition;
 /delete-node/ &slot0_partition;
 /delete-node/ &slot1_partition;

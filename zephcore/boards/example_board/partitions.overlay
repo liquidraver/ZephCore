@@ -64,6 +64,10 @@
 
 #if 0 /* ---------- LAYOUT A: ESP32-S3, 4 MB flash (xiao_esp32s3) ---------- */
 
+&boot_partition {
+	reg = <0x0 0x10000>;
+};
+
 /delete-node/ &sys_partition;
 /delete-node/ &slot0_lpcore_partition;
 /delete-node/ &slot1_lpcore_partition;
@@ -111,6 +115,10 @@
 #if 0 /* ---------- LAYOUT B: ESP32-C3 / C6, 4 MB flash (xiao_esp32c3) ---------- */
 
 /* The stock LP-core slots at 0x3A0000 are kept, so the app slots stop there. */
+&boot_partition {
+	reg = <0x0 0x10000>;
+};
+
 /delete-node/ &sys_partition;
 /delete-node/ &slot0_partition;
 /delete-node/ &slot1_partition;
