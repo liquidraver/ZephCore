@@ -356,7 +356,7 @@ SystemTimeScreen::SystemTimeScreen(JoystickUITask *task, mesh::RTCClock *rtc)
 
 int SystemTimeScreen::render(JoystickDisplay &display)
 {
-	renderScreenHeader(display, _editing ? "Time - OK save" : "Time - OK edit", 0, 0);
+	renderScreenHeader(display, "Time", 0, 1);
 	display.setTextSize(1);
 	display.setColor(JoystickDisplay::GREEN);
 
