@@ -1230,11 +1230,9 @@ void JoystickUITask::newChannelMsg(const char *channel_name, const char *text,
 		_ch_preview_count++;
 	}
 	if (_unread) {
-		char ch_from[48];
-		snprintf(ch_from, sizeof(ch_from), "#%s", channel_name ? channel_name : "?");
 		/* App connected → it reads via the offline queue, don't count as unread. */
-		_unread->addPreview(path_len, ch_from, text, _rtc->getCurrentTime(),
-				/*initially_read=*/_app_connected);
+		_unread->addPreview(path_len, channel_name, text, _rtc->getCurrentTime(),
+				/*initially_read=*/_app_connected, /*is_channel=*/true);
 	}
 	if (_wake_on_msg && !_app_connected && !_display.isOn()) {
 		_display.turnOn();  /* display.c reschedules auto-off internally */

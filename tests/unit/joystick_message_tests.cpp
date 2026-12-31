@@ -12,14 +12,14 @@
 namespace {
 
 struct UnreadScreen {
-    struct MsgEntry { uint32_t timestamp; char from[33]; uint8_t path_len; char msg[240]; bool read; };
+    struct MsgEntry { uint32_t timestamp; char from[33]; uint8_t path_len; char msg[240]; bool read; bool is_channel; };
     static const int MAX_UNREAD_MSGS = 16;
     MsgEntry _entries[MAX_UNREAD_MSGS] = {};
     int _entry_count = 0, _visible_unread_count = 0, _head_index = MAX_UNREAD_MSGS - 1, _selected = 0;
 
     void normalizeUnreadState();
     void addPreview(uint8_t path_len, const char *from_name, const char *msg, uint32_t timestamp,
-                    bool initially_read = false);
+                    bool initially_read = false, bool is_channel = false);
     void markSentEntryStatus(uint32_t ts, const char *contact_name, bool delivered);
     int getContactMsgCount(const char *contact_name) const;
     bool getContactMsgAt(const char *contact_name, int idx, const char *&out_msg, uint32_t &out_ts,
@@ -54,12 +54,28 @@ struct JoystickUITask {
     Mesh mesh, *_mesh = &mesh;
     int completed = 0;
 
+    static const int JOYSTICK_OFFLINE_QUEUE_SIZE = 2;
+    struct ChannelMsgPreview { char channel[33]; char text[240]; uint32_t timestamp; uint8_t path_len; };
+    ChannelMsgPreview _ch_previews[JOYSTICK_OFFLINE_QUEUE_SIZE] = {};
+    int _ch_preview_head = 0, _ch_preview_count = 0;
+    UnreadScreen *_unread = nullptr;
+    struct Clock {
+        uint32_t getCurrentTime() const { return 100; }
+    } clock, *_rtc = &clock;
+    struct Display {
+        bool isOn() const { return true; }
+        void turnOn() {}
+    } _display;
+    bool _app_connected = false, _wake_on_msg = false;
+    int _next_refresh = 0;
+
     void contactsChanged() {}
     void schedulePendingRetry(int) {}
     void completePendingSend(int i) { _pending_sends[i].active = false; ++completed; }
     void doPendingSend(int slot_idx);
     void processPendingRetries();
     ContactInfo *tryMatchPendingAck(uint32_t ack);
+    void newChannelMsg(const char *channel_name, const char *text, uint32_t ts, uint8_t path_len);
 };
 
 #include "joystick_messages.inc"
@@ -133,4 +149,22 @@ TEST(joystick_heading, "UNIT-JOY-004", "The heading average turns the short way 
         float r = gpsSmoothHeading(float(h), float(b));
         CHECK(r >= 0.0f && r < 360.0f);
     }
+}
+
+TEST(joystick_unread_channel_names, "UNIT-JOY-007", "Unread uses the channel name and keeps channel messages out of contact history") {
+    UnreadScreen s;
+    JoystickUITask t;
+    t._unread = &s;
+    s.addPreview(2, "Public", "direct message", 98);
+    t.newChannelMsg("#test", "hashtag message", 99, 2);
+    CHECK(origin(s) == "(2) #test:");
+    t.newChannelMsg("Public", "channel message", 100, 2);
+    CHECK(origin(s) == "(2) Public:");
+
+    const char *msg = nullptr;
+    uint32_t ts = 0;
+    CHECK(s.getContactMsgCount("Public") == 1);
+    CHECK(s.getContactMsgAt("Public", 0, msg, ts));
+    CHECK(std::string(msg) == "direct message" && ts == 98);
+    CHECK(!s.getContactMsgAt("Public", 1, msg, ts));
 }
