@@ -511,11 +511,8 @@ int AlarmScreen::render(JoystickDisplay &display)
 				p->alarm_on ? "ON" : "OFF"};
 	for (int i = 0; i < 3; ++i) {
 		const int y = kContentY + 2 + i * kMenuLineH;
-		const bool selected = i == _selected;
+		renderMenuListText(display, y, i == _selected, labels[i]);
 		display.setColor(JoystickDisplay::GREEN);
-		if (selected) display.fillRect(0, y, display.width(), display.fontH());
-		display.setColor(selected ? JoystickDisplay::DARK : JoystickDisplay::GREEN);
-		display.drawTextLeftAlign(1, y, labels[i]);
 		display.drawTextRightAlign(display.width() - 1, y, values[i]);
 		if (i == 0 && _editing) {
 			int x = display.width() - 1 - display.getTextWidth(time) +
