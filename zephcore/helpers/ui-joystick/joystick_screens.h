@@ -334,6 +334,31 @@ public:
 	void checkAlarm();
 };
 
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+/* ===== AlarmScreen ===== */
+class AlarmScreen : public UIScreen {
+	JoystickUITask *_task;
+	mesh::RTCClock *_rtc;
+	struct k_timer _timer;
+	uint32_t _next_fire = 0, _last_fire = 0;
+	int16_t _tz = 0;
+	int64_t _ring_until = 0, _next_chime = 0;
+	int _selected = 0;
+	uint8_t _digit = 0;
+	bool _editing = false, _dirty = false;
+	static void timerCb(struct k_timer *t);
+	void changed();
+public:
+	AlarmScreen(JoystickUITask *task, mesh::RTCClock *rtc);
+	int render(JoystickDisplay &display) override;
+	bool handleInput(char c) override;
+	void onExit() override;
+	void checkAlarm();
+	bool isRinging() const { return _ring_until != 0; }
+	void dismiss();
+};
+#endif
+
 /* ===== SnakeScreen ===== */
 class SnakeScreen : public UIScreen {
 	JoystickUITask *_task;

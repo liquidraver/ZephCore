@@ -10,6 +10,10 @@
 #include "screen_helpers.h"
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/ui/ui_task.h>
+#include <helpers/ui/ui_mesh_actions.h>
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+#include "buzzer.h"
+#endif
 #ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
 #include <helpers/ui/doom_game.h>
 #endif
@@ -18,17 +22,27 @@
 #include <string.h>
 #include <stdio.h>
 
-#ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
-enum ToolsItem { TOOLS_REPEATERS=0, TOOLS_STOPWATCH, TOOLS_COUNTDOWN, TOOLS_SNAKE, TOOLS_DOOM, TOOLS_COUNT };
-static const char * const kToolsItems[TOOLS_COUNT] = {
-	"Discover repeaters", "Stopwatch", "Countdown", "Snake", "Doom"
-};
-#else
-enum ToolsItem { TOOLS_REPEATERS=0, TOOLS_STOPWATCH, TOOLS_COUNTDOWN, TOOLS_SNAKE, TOOLS_COUNT };
-static const char * const kToolsItems[TOOLS_COUNT] = {
-	"Discover repeaters", "Stopwatch", "Countdown", "Snake"
-};
+enum ToolsItem {
+	TOOLS_REPEATERS, TOOLS_STOPWATCH, TOOLS_COUNTDOWN,
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+	TOOLS_ALARM,
 #endif
+	TOOLS_SNAKE,
+#ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
+	TOOLS_DOOM,
+#endif
+	TOOLS_COUNT
+};
+static const char * const kToolsItems[TOOLS_COUNT] = {
+	"Discover repeaters", "Stopwatch", "Countdown",
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+	"Alarm",
+#endif
+	"Snake",
+#ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
+	"Doom",
+#endif
+};
 
 ToolsScreen::ToolsScreen(JoystickUITask *task, mesh::RTCClock *rtc)
 	: _task(task), _rtc(rtc), _selected(0)
@@ -42,6 +56,14 @@ int ToolsScreen::render(JoystickDisplay &display)
 	int y = kContentY + 2;
 	for (int i = start; i < TOOLS_COUNT && i < start + UI_RECENT_LIST_SIZE; i++) {
 		renderMenuListText(display, y, i == _selected, kToolsItems[i]);
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+		if (i == TOOLS_ALARM && _task->getPrefs()->alarm_on) {
+			char time[8];
+			snprintf(time, sizeof(time), "%02u:%02u",
+				 _task->getPrefs()->alarm_hour, _task->getPrefs()->alarm_min);
+			display.drawTextRightAlign(display.width() - 1, y, time);
+		}
+#endif
 		y += kMenuLineH;
 	}
 	return 500;
@@ -55,6 +77,9 @@ bool ToolsScreen::handleInput(char key)
 		case TOOLS_REPEATERS: _task->gotoRepeatersScreen(); break;
 		case TOOLS_STOPWATCH: _task->gotoStopwatchScreen(); break;
 		case TOOLS_COUNTDOWN: _task->gotoCountdownScreen(); break;
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+		case TOOLS_ALARM: _task->gotoAlarmScreen(); break;
+#endif
 		case TOOLS_SNAKE: _task->gotoSnakeScreen(); break;
 #ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
 		case TOOLS_DOOM:       _task->gotoDoomScreen();        break;
@@ -359,6 +384,190 @@ bool CountdownScreen::handleInput(char c)
 	if (c == KEY_CANCEL || c == KEY_HOME) { _task->gotoToolsScreen(); return true; }
 	return false;
 }
+
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+static constexpr uint8_t kAlarmRepeats[] = {
+	alarm_clock::ONCE, alarm_clock::DAILY, alarm_clock::WEEKDAYS, alarm_clock::WEEKENDS
+};
+static const char *const kAlarmRepeatNames[] = {"Once", "Daily", "Weekdays", "Weekends"};
+
+static int alarmRepeatIndex(uint8_t mask)
+{
+	for (int i = 0; i < 4; ++i) {
+		if (kAlarmRepeats[i] == mask) return i;
+	}
+	return 1;
+}
+
+AlarmScreen::AlarmScreen(JoystickUITask *task, mesh::RTCClock *rtc)
+	: _task(task), _rtc(rtc)
+{
+	k_timer_init(&_timer, timerCb, nullptr);
+	k_timer_user_data_set(&_timer, this);
+}
+
+void AlarmScreen::timerCb(struct k_timer *t)
+{
+	auto *self = static_cast<AlarmScreen *>(k_timer_user_data_get(t));
+	self->_task->notify();
+}
+
+void AlarmScreen::changed()
+{
+	_dirty = true;
+	_next_fire = 0;
+	_last_fire = 0;
+	checkAlarm();
+}
+
+void AlarmScreen::onExit()
+{
+	_editing = false;
+	if (_dirty) {
+		mesh_save_prefs();
+		_dirty = false;
+	}
+}
+
+void AlarmScreen::dismiss()
+{
+	if (!isRinging()) return;
+	_ring_until = 0;
+	buzzer_stop();
+	k_timer_stop(&_timer);
+	_task->notify();
+	checkAlarm();
+}
+
+void AlarmScreen::checkAlarm()
+{
+	auto *p = _task->getPrefs();
+	if (!p->alarm_on && !isRinging()) {
+		_next_fire = 0;
+		if (k_timer_remaining_get(&_timer)) k_timer_stop(&_timer);
+		return;
+	}
+	const uint32_t now = _rtc->getCurrentTime();
+	const int16_t tz = tz_offset_minutes(p->tz_offset);
+	const int64_t up = k_uptime_get();
+
+	if (isRinging()) {
+		if (up >= _ring_until) {
+			dismiss();
+		} else if (up >= _next_chime) {
+			_task->playCountdownAlarm();
+			if (!_task->getDisplay().isOn()) _task->getDisplay().turnOn();
+			mc_display_reset_auto_off();
+			_next_chime = up + 2000;
+			const int64_t remaining = _ring_until - up;
+			k_timer_start(&_timer, K_MSEC(remaining < 2000 ? remaining : 2000), K_NO_WAIT);
+		}
+		return;
+	}
+	if (now <= alarm_clock::VALID_TIME) {
+		_next_fire = 0;
+		k_timer_stop(&_timer);
+		return;
+	}
+	if (_tz != tz) {
+		_tz = tz;
+		_next_fire = 0;
+	}
+	if (alarm_clock::due(now, _next_fire)) {
+		_last_fire = _next_fire;
+		_next_fire = 0;
+		if (!p->alarm_repeat_mask) {
+			p->alarm_on = 0;
+			mesh_save_prefs();
+		}
+		_ring_until = up + 60000;
+		_next_chime = up;
+		_task->notify();
+		checkAlarm();
+		return;
+	}
+	if (!_next_fire || now >= _next_fire) {
+		_next_fire = alarm_clock::nextFire(now > _last_fire ? now : _last_fire,
+				tz, p->alarm_hour, p->alarm_min, p->alarm_repeat_mask);
+	}
+	if (!_next_fire) return;
+	const uint32_t seconds = _next_fire - now;
+	const uint32_t delay = (seconds > 7 * 86400 ? 7 * 86400 : seconds) * 1000;
+	const uint32_t remaining = k_timer_remaining_get(&_timer);
+	// The wall clock can step or slew independently of the kernel timer.
+	if (!remaining || remaining > delay + 1000 || delay > remaining + 1000) {
+		k_timer_start(&_timer, K_MSEC(delay), K_NO_WAIT);
+	}
+}
+
+int AlarmScreen::render(JoystickDisplay &display)
+{
+	auto *p = _task->getPrefs();
+	renderScreenHeader(display, "Alarm", _selected, 3);
+	char time[8];
+	snprintf(time, sizeof(time), "%02u:%02u", p->alarm_hour, p->alarm_min);
+	const char *labels[] = {"Time", "Repeat", "Armed"};
+	const char *values[] = {time, kAlarmRepeatNames[alarmRepeatIndex(p->alarm_repeat_mask)],
+				p->alarm_on ? "ON" : "OFF"};
+	for (int i = 0; i < 3; ++i) {
+		const int y = kContentY + 2 + i * kMenuLineH;
+		const bool selected = i == _selected;
+		display.setColor(JoystickDisplay::GREEN);
+		if (selected) display.fillRect(0, y, display.width(), display.fontH());
+		display.setColor(selected ? JoystickDisplay::DARK : JoystickDisplay::GREEN);
+		display.drawTextLeftAlign(1, y, labels[i]);
+		display.drawTextRightAlign(display.width() - 1, y, values[i]);
+		if (i == 0 && _editing) {
+			int x = display.width() - 1 - display.getTextWidth(time) +
+				(_digit + _digit / 2) * display.fontW();
+			mc_display_invert_rect(x, y, display.fontW(), display.fontH());
+		}
+	}
+	if (p->alarm_on && _rtc->getCurrentTime() <= alarm_clock::VALID_TIME) {
+		display.setColor(JoystickDisplay::GREEN);
+		display.drawTextLeftAlign(0, kContentY + 2 + 3 * kMenuLineH, "Waiting for time");
+	}
+	return 60000;
+}
+
+bool AlarmScreen::handleInput(char c)
+{
+	auto *p = _task->getPrefs();
+	if (_editing) {
+		if (c == KEY_LEFT || c == KEY_RIGHT) {
+			_digit = (_digit + (c == KEY_LEFT ? 3 : 1)) % 4;
+		} else if (c == KEY_UP || c == KEY_DOWN) {
+			alarm_clock::stepDigit(p->alarm_hour, p->alarm_min, _digit, c == KEY_UP ? 1 : -1);
+			changed();
+		} else if (c == KEY_ENTER || c == KEY_CANCEL) {
+			_editing = false;
+		} else if (c == KEY_HOME) {
+			_task->gotoHomeScreen();
+		}
+		return true;
+	}
+	if (handleCommonListNavigation(c, _selected, 3)) return true;
+	if (c == KEY_CANCEL || c == KEY_HOME) {
+		_task->gotoToolsScreen();
+		return true;
+	}
+	if (c == KEY_ENTER || c == KEY_LEFT || c == KEY_RIGHT) {
+		if (_selected == 0 && c == KEY_ENTER) {
+			_editing = true;
+			_digit = 0;
+		} else if (_selected == 1) {
+			int i = alarmRepeatIndex(p->alarm_repeat_mask);
+			p->alarm_repeat_mask = kAlarmRepeats[(i + (c == KEY_LEFT ? 3 : 1)) % 4];
+			changed();
+		} else if (_selected == 2) {
+			p->alarm_on ^= 1;
+			changed();
+		}
+		return true;
+	}
+	return false;
+}
+#endif
 
 StopwatchScreen::StopwatchScreen(JoystickUITask *task)
 	: _task(task), _running(false), _start_ms(0), _elapsed_ms(0),

@@ -19,6 +19,7 @@
 
 /* TZ_OFFSET_MIN / TZ_OFFSET_MAX and the quarter-hour helpers for tz_offset. */
 #include "tz_offset.h"
+#include "AlarmSchedule.h"
 #include <adapters/sensors/radiacode_proto.h>
 
 /* ── Accepted radio parameter ranges ──
@@ -261,6 +262,7 @@ struct NodePrefs {
 	uint8_t display_brightness;     // 0 = default (100%), else 10–100
 	uint8_t wake_on_msg;            // 0 = don't wake display on message, 1 = wake (default)
 	uint16_t screen_off_secs;       // 0 = default (Kconfig), else 5–300
+	uint8_t alarm_on, alarm_hour, alarm_min, alarm_repeat_mask;
 	uint16_t auto_shutdown_mv;      // low-batt auto-shutdown threshold; 0 = off, else 2900–4200
 	/* 1 = auto_shutdown_mv is a choice made after the default moved from
 	 * 3300 to 3200 mV; a stored 3300 without it is the old default and
@@ -488,6 +490,16 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 	/* 0 = board/Kconfig default on both, else the range the UI offers. */
 	if (p->display_brightness != 0) p->display_brightness = clampPref<uint8_t>(p->display_brightness, 10, 100);
 	if (p->screen_off_secs != 0) p->screen_off_secs = clampPref<uint16_t>(p->screen_off_secs, 5, 300);
+	if (p->alarm_on > 1 || p->alarm_hour > 23 || p->alarm_min > 59 ||
+	    (p->alarm_repeat_mask != alarm_clock::ONCE &&
+	     p->alarm_repeat_mask != alarm_clock::DAILY &&
+	     p->alarm_repeat_mask != alarm_clock::WEEKDAYS &&
+	     p->alarm_repeat_mask != alarm_clock::WEEKENDS)) {
+		p->alarm_on = 0;
+		p->alarm_hour = 7;
+		p->alarm_min = 0;
+		p->alarm_repeat_mask = alarm_clock::ONCE;
+	}
 	/* 0 = off.  Outside the cell range it either never fires or powers the
 	 * node off the moment it boots — the one that looks like a dead device. */
 	if (p->auto_shutdown_mv != 0 &&
@@ -575,6 +587,7 @@ static inline void initNodePrefs(NodePrefs* prefs) {
 	prefs->lowbatt_sleep_mv = LOWBATT_SLEEP_DEFAULT_MV;
 	prefs->lowbatt_resume_mv = LOWBATT_RESUME_DEFAULT_MV;
 	prefs->eco_on = 0;
+	prefs->alarm_hour = 7;
 	prefs->wake_on_msg = 1;           // Default ON — wake display when message arrives
 	prefs->display_rotate = 0;        // Default OFF — panel in the stock case orientation
 	prefs->input_rotate = 0;          // Default OFF — joystick axes as the board wires them

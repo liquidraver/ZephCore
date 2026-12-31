@@ -1178,6 +1178,11 @@ Two UI frontends share the same plumbing (`helpers/ui/`: display, buzzer, multi-
 - **Button UI** (`helpers/ui-button/`): single-button page cycler — most boards, every role. Renders on the system work queue; changes mesh state only through `ui_mesh_actions` (posted, applied on the main thread).
 - **Joystick UI** (`helpers/ui-joystick/`): 5-way joystick / keypad menu UI, companion only (Wio Tracker L1, Wio L1 1W, GAT562-30S, ThinkNode M9). Keys go through a queue to `JoystickUITask::loop()` **on the main thread**, so its direct `CompanionMesh` calls (through `getMesh()`) are safe. `screens/repeater_admin.cpp` is the remote admin screen; it takes answers from the repeater it is open for only. Channels can be added on the device: a #channel by name, a private one by name and its 32-digit hex key, or a new private one with a random key, which is shown once. A message sent from the device counts as delivered on the ACK of any of its up to five attempts.
 
+The joystick UI on boards with a buzzer offers Tools > Alarm, a persisted local-time alarm (once, daily,
+weekdays or weekends). It reuses the countdown's timer/event and buzzer paths, checks wall-clock changes
+on the existing companion housekeeping event, and wakes a blank or locked display. Any queued key dismisses
+the 60-second ring. The configured UTC offset is used; automatic DST and wake from System OFF are not supported.
+
 Battery percentage on both UIs is the board's own (`ZephyrBoard::getBattPercent()`: discharge curve, or the fuel gauge). Low-battery policy is not UI: see `app/PowerPolicy.cpp` (the UI only draws `ui_show_low_battery()`).
 
 ```

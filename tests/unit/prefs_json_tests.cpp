@@ -25,6 +25,7 @@ public:
 
 TEST(pjson_companion_roundtrip, "UNIT-PJSON-001", "Companion prefs survive prefs.json field for field") {
     NodePrefs p = sample();
+    p.alarm_on = 1; p.alarm_hour = 6; p.alarm_min = 45; p.alarm_repeat_mask = alarm_clock::WEEKDAYS;
     MemStream s;
     CHECK(companionPrefsToJson(p, s));
     NodePrefs q = defaults();
@@ -37,6 +38,21 @@ TEST(pjson_companion_roundtrip, "UNIT-PJSON-001", "Companion prefs survive prefs
     CHECK(q.gps_first_fix == 1800);
     CHECK(std::strcmp(q.ble_name, "My Radio") == 0);
     CHECK(q.cad_ceiling == 42);
+    CHECK(q.alarm_on == 1 && q.alarm_hour == 6 && q.alarm_min == 45 && q.alarm_repeat_mask == alarm_clock::WEEKDAYS);
+}
+
+TEST(pjson_alarm_defaults, "UNIT-PJSON-ALARM-DEFAULT", "Absent alarm keys keep the alarm disabled") {
+    NodePrefs p = defaults();
+    MemStream old("{zc:{bright:80}}");
+    CHECK(companionPrefsFromJson(p, old));
+    CHECK(!p.alarm_on && p.alarm_hour == 7 && p.alarm_min == 0);
+}
+
+TEST(pjson_alarm_invalid, "UNIT-PJSON-ALARM-INVALID", "Invalid alarm preferences are disarmed") {
+    NodePrefs p = defaults();
+    MemStream input("{zc:{alarm:1,alarm_h:25,alarm_m:0,alarm_rep:62}}");
+    CHECK(companionPrefsFromJson(p, input));
+    CHECK(!p.alarm_on && p.alarm_hour == 7);
 }
 
 TEST(pjson_server_roundtrip, "UNIT-PJSON-002", "Server prefs survive prefs.json field for field") {
