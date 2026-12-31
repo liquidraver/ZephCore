@@ -377,15 +377,13 @@ int SystemTimeScreen::render(JoystickDisplay &display)
 	formatUnixDateTime(epoch, timeText, sizeof(timeText), dateText, sizeof(dateText));
 	tz_offset_format_label(tz_min, tzText, sizeof(tzText));
 
-	char editText[TZ_OFFSET_TEXT_LEN + 4];
-	snprintf(editText, sizeof(editText), "<%s>", tzText);
-
 	const char *labels[4] = { "Time:", "Date:", "TZ:", "Source:" };
-	const char *values[4] = { timeText, dateText, _editing ? editText : tzText,
+	const char *values[4] = { timeText, dateText, tzText,
 							   time_sync_display_label() };
 	int y = kContentY + 2;
 	for (int i = 0; i < 4; i++) {
 		renderMenuListText(display, y, i == 2, labels[i]);
+		display.setColor(i == 2 && _editing ? JoystickDisplay::YELLOW : JoystickDisplay::GREEN);
 		display.drawTextRightAlign(display.width() - 1, y, values[i]);
 		y += kMenuLineH;
 	}
