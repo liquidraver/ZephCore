@@ -54,7 +54,7 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
 set(JOYSTICK_UI "${PRODUCTION}/helpers/ui-joystick")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JOYSTICK_UI}/screens/messaging.cpp"
   "${JOYSTICK_UI}/screens/screen_helpers.h" "${JOYSTICK_UI}/joystick_ui_task.cpp"
-  "${JOYSTICK_UI}/screens/repeater_admin.cpp")
+  "${JOYSTICK_UI}/screens/repeater_admin.cpp" "${JOYSTICK_UI}/screens/system.cpp")
 execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
   "${JOYSTICK_UI}/screens/messaging.cpp" "${CMAKE_CURRENT_BINARY_DIR}/joystick_messages.inc"
@@ -75,6 +75,11 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
   "${JOYSTICK_UI}/screens/repeater_admin.cpp" "${CMAKE_CURRENT_BINARY_DIR}/joystick_admin.inc"
   RepeaterAdminScreen::handlePasswordKey
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
+  "${JOYSTICK_UI}/screens/system.cpp" "${CMAKE_CURRENT_BINARY_DIR}/joystick_time.inc"
+  SystemTimeScreen::handleInput
   COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
@@ -153,6 +158,7 @@ add_executable(zephcore_unit
   unit/joystick_login_tests.cpp
   unit/contacts_save_tests.cpp
   unit/joystick_message_tests.cpp
+  unit/joystick_time_tests.cpp
   unit/route_hold_tests.cpp
   unit/chat_contacts_tests.cpp
   unit/client_acl_tests.cpp

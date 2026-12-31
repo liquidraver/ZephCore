@@ -143,10 +143,13 @@ public:
 class SystemTimeScreen : public UIScreen {
 	JoystickUITask *_task;
 	mesh::RTCClock *_rtc;
+	int16_t _edit_minutes = 0;
+	bool _editing = false;
 public:
 	SystemTimeScreen(JoystickUITask *task, mesh::RTCClock *rtc);
 	int render(JoystickDisplay &display) override;
 	bool handleInput(char c) override;
+	void onExit() override { _editing = false; }
 };
 
 /* ===== TelemetryScreen ===== */
