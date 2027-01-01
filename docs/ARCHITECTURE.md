@@ -1307,7 +1307,6 @@ Applied automatically at CMake configure time; a failed patch aborts the configu
 |-------|------|---------|
 | 0003-lora-sx126x-native | **HIGH** | SX126x chip code on the shared operation handling: `lora_radio_ops` (DIO1 work queue, duty cycle, RX re-entry), CAD tables (symbol count encoded as `cadSymbolNum`), band RSSI/AGC calibration, PA/OCP tuning, errata, FEM, chip-level extension API; the ZephCore operations are in `drivers/lora/sx126x_zc.c` |
 | 0005-gnss-config-and-version-query | MEDIUM | Air530Z nav-rate config + `$PCAS06` version query; NMEA generic dump |
-| 0008-flash-sim-per-node-file | LOW | Flash simulator defaults to per-node settings file (native Linux) |
 | 0009-display-ssd16xx-fill-ram-white | LOW | E-paper helpers: `ssd16xx_fill_ram_white()` (full-refresh-to-white anti-ghosting) and `ssd16xx_deep_sleep()` (deep sleep mode 1 when the screen goes off; the next display call wakes it with a hardware reset and reloads the profile, RAM kept) |
 | 0010-uarte-pm-suspend-bounded-rxto-wait | MEDIUM | Bounds the nRF UARTE STOPRX/RXTO spin on PM suspend; unbounded upstream, wedges the mesh thread |
 | 0019-usb-cdc-acm-poll-out-flush | MEDIUM | USB CDC ACM: a full TX buffer is handed to the stack from `poll_out()`. Without it console bursts are cut at 64 bytes. (The `fifo_fill()` hang it also fixed is upstream's since 15f0ee7fcf3) |
@@ -1318,7 +1317,7 @@ Applied automatically at CMake configure time; a failed patch aborts the configu
 
 **One patch per file.** No upstream file is touched by more than one patch, so
 apply order is irrelevant and no patch can be anchored inside another's added
-lines. Consolidated 2026-08-20 (15 → 9): `0002` folded into `0001` (gone since 2027-01-01, as are `0006` and `0007`), and
+lines. Consolidated 2026-08-20 (15 → 9): `0002` folded into `0001` (gone since 2027-01-01, as are `0006`, `0007` and `0008`), and
 `0011`–`0015` folded into `0003`, each keeping its rationale (now in
 `docs/lld/03-radio-contract.md` §35). `0002` is a deliberate numbering gap. Add a new
 sx126x fix by regenerating `0003`, never by stacking an `0016` on it — see

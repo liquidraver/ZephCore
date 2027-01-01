@@ -416,8 +416,9 @@ ls -l meshcore_settings_*.bin     # appears after the first run
   `cp flash.bin meshcore_settings_$(hostname).bin` before first run to keep your
   existing identity.
 
-> Implementation: `patches/zephyr/0008-flash-sim-per-node-file.patch` makes the
-> flash simulator default to the per-node filename instead of `flash.bin`.
+> Implementation: `adapters/transport/linux_native_flash_file.c` registers
+> `--flash=meshcore_settings_<hostname>.bin` as if it came before your own options,
+> so yours win. `--help` still names the simulator's own default, `flash.bin`.
 
 ---
 
@@ -574,7 +575,7 @@ All native-Linux board files live under **`boards/linux_native/`**:
 - `drivers/gpio/gpio_native_linux*` — GPIO driver (kernel GPIO V2 chardev ioctls, no libgpiod)
 - `drivers/entropy/entropy_native_linux.c` — entropy from the host's `/dev/urandom`, for the `zephcore,native-linux-rng` node `linux_common.overlay` sets; `--seed=<N>` makes a run reproducible
   (all three are in ZephCore's Zephyr module, [ADR 0030](adr/0030-own-drivers-as-zephyr-module.md))
-- `patches/zephyr/0008-flash-sim-per-node-file.patch` — flash simulator defaults to `meshcore_settings_<hostname>.bin` for persistent per-node storage
+- `adapters/transport/linux_native_flash_file.c` — host side: the flash file defaults to `meshcore_settings_<hostname>.bin` for persistent per-node storage
 
 ---
 

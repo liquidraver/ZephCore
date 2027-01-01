@@ -533,8 +533,11 @@ endif()
 # Native-Linux (native_sim) runtime setup: force real-time clock mode so the
 # simulated clock tracks wall time (required for the real SX126x radio's
 # BUSY/DIO1 timing).  Bakes in the equivalent of the --rt command-line flag.
+# The second file is the host side: the flash file's default name.
 if(CONFIG_ARCH_POSIX)
   target_sources(app PRIVATE adapters/transport/linux_native_setup.c)
+  target_sources(native_simulator INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/adapters/transport/linux_native_flash_file.c)
 endif()
 
 # ========== Radio Driver Selection ==========

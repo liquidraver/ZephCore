@@ -24,7 +24,8 @@ tree changes as a barrier to reading and helping.
 ## Consequences
 
 - `0001`, `0007` and the CMakeLists hunks of `0003` and `0021` are gone. `0006` went too: Zephyr sets that default
-  itself (`9fa30fc2bfe`).
+  itself (`9fa30fc2bfe`). `0008` went the same day: the Linux flash file name is a default option ZephCore registers with
+  the simulator.
 - The LoRa backend choice is extended from our Kconfig (`drivers/lora/Kconfig`), so LR1110 and LR2021 boards still get
   the native backend.
 - Linux nodes use a driver of their own (`zephcore,native-linux-rng`) instead of a replaced upstream file.

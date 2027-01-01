@@ -38,7 +38,7 @@
  * prefs, contacts, and channels.
  * The sim-flash is FILE-BACKED on native_sim (ARCH_POSIX): it persists across
  * restarts in meshcore_settings_<hostname>.bin in the binary's working dir
- * (see patches/zephyr/0008-flash-sim-per-node-file.patch). Pass --flash=<path>
+ * (see adapters/transport/linux_native_flash_file.c). Pass --flash=<path>
  * to override, or --flash_in_ram to make it ephemeral. */
 &flash0 {
 	partitions {
