@@ -129,3 +129,22 @@ TEST(companion_serial_asker_disconnects, "UNIT-CSER-003",
     CHECK(c.write(REPLY_B) == 0);
     CHECK(!c.serial.holding());
 }
+
+TEST(companion_serial_dump_keeps_owner, "UNIT-CSER-004",
+     "A multi-frame reply stays with its client when another sends a command in between: delivery and pacing follow the owner") {
+    Companion c;
+    CHECK(c.command(c.ble, 0x04));
+    BaseSerialInterface *owner = c.serial.source();
+    CHECK(c.command(c.usb, 0x14));                     // another client asks something mid-dump
+    c.serial.answer(owner);
+    c.ble.room = 0;
+    CHECK(c.serial.isWriteBusy());                     // paced by the owner, not by the free client
+    CHECK(c.write(REPLY_A) == REPLY_A.size());
+    CHECK(c.serial.holding());
+    c.serial.answerSource();
+    c.ble.room = SIZE_MAX;
+    c.serial.retry();
+    CHECK(c.ble.times(REPLY_A) == 1);
+    CHECK(c.write(REPLY_B) == REPLY_B.size());         // ordinary replies go to the last asker again
+    CHECK(c.usb.times(REPLY_B) == 1);
+}
