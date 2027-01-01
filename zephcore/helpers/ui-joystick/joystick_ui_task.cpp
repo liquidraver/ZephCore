@@ -616,6 +616,9 @@ void JoystickUITask::begin(BaseChatMesh *mesh, mesh::ZephyrRTCClock *rtc, NodePr
 #endif
 	_stopwatch = make_screen<StopwatchScreen>(this);
 	_countdown = make_screen<CountdownScreen>(this);
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+	_alarm = make_screen<AlarmScreen>(this, rtc);
+#endif
 	_snake = make_screen<SnakeScreen>(this);
 #ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
 	_doom = make_screen<DoomScreen>(this);
@@ -677,6 +680,10 @@ void JoystickUITask::setWifi(uint8_t state, const char *ssid, const char *ip, ui
 #endif
 void JoystickUITask::gotoStopwatchScreen()    { setCurrScreen(_stopwatch); }
 void JoystickUITask::gotoCountdownScreen()    { setCurrScreen(_countdown); }
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+void JoystickUITask::gotoAlarmScreen()        { setCurrScreen(_alarm); }
+void JoystickUITask::checkAlarm()            { if (_alarm) _alarm->checkAlarm(); }
+#endif
 void JoystickUITask::gotoSnakeScreen()        { setCurrScreen(_snake); }
 #ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
 void JoystickUITask::gotoDoomScreen()         { setCurrScreen(_doom); }
@@ -849,6 +856,15 @@ void JoystickUITask::loop()
 	 * deadline checks needed here. */
 
 	if (_countdown) _countdown->checkAlarm();
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+	checkAlarm();
+#ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
+	if (_alarm && _alarm->isRinging() && doom_game_is_running()) {
+		doom_game_stop();
+		gotoToolsScreen();
+	}
+#endif
+#endif
 
 	/* Catch display state transitions (mainly display.c's auto-off, which
 	 * happens behind our back) so the current screen can pause/resume any
@@ -868,6 +884,15 @@ void JoystickUITask::loop()
 		nkeys++;
 	}
 
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+	if (nkeys && _alarm && _alarm->isRinging()) {
+		_alarm->dismiss();
+		nkeys = 0;
+		_alert_expiry = 0;
+		_render_immediate = true;
+		_pending_render = true;
+	}
+#endif
 	for (int i = 0; i < nkeys; i++) {
 		char key = keys[i];
 
@@ -981,6 +1006,14 @@ void JoystickUITask::loop()
 		}
 		if (delay_ms <= 0) delay_ms = 100;
 	}
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+	if (_alarm && _alarm->isRinging()) {
+		char label[20];
+		snprintf(label, sizeof(label), "Alarm %02u:%02u", _prefs->alarm_hour, _prefs->alarm_min);
+		showAlert(label, 0);
+		renderAlertOverlay();
+	}
+#endif
 	_next_refresh = now + (uint32_t)delay_ms;
 	if (s_schedule_render_fn) s_schedule_render_fn((uint32_t)delay_ms);
 	_display.endFrame();
@@ -1208,7 +1241,7 @@ void JoystickUITask::newMsg(uint8_t path_len, const char *from_name, const char 
 	}
 	_next_refresh = 0;
 #ifdef CONFIG_ZEPHCORE_UI_BUZZER
-	if (!_app_connected) {
+	if (!_app_connected && !(_alarm && _alarm->isRinging())) {
 		buzzer_play("MsgRcv3:d=4,o=6,b=200:32e,32g,32b,16c7");
 	}
 #endif
@@ -1241,7 +1274,7 @@ void JoystickUITask::newChannelMsg(const char *channel_name, const char *text,
 	}
 	_next_refresh = 0;
 #ifdef CONFIG_ZEPHCORE_UI_BUZZER
-	if (!_app_connected) {
+	if (!_app_connected && !(_alarm && _alarm->isRinging())) {
 		buzzer_play("kerplop:d=16,o=6,b=120:32g#,32c#");
 	}
 #endif

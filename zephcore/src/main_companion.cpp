@@ -513,6 +513,9 @@ static void mesh_event_loop(void)
 			if (companion_mesh_ptr) {
 				companion_mesh_ptr->timeSyncTick();
 			}
+#if IS_ENABLED(CONFIG_ZEPHCORE_UI_DESIGN_JOYSTICK) && IS_ENABLED(CONFIG_ZEPHCORE_UI_BUZZER)
+			joystick_ui_task.checkAlarm();
+#endif
 
 			/* Low-battery auto-shutdown and the v-contact alert, UI or
 			 * not (app/PowerPolicy.cpp). */

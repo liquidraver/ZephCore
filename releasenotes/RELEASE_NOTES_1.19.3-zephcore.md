@@ -30,6 +30,9 @@ have more, favourites and the most recently changed ones are kept.
 
 ## Smaller fixes
 
+- Joystick companions with a buzzer have Tools > Alarm: edit HH:MM digit by digit, choose repeat days and arm it.
+  It rings with the display off or locked; any key dismisses it. The device must remain powered on.
+
 - nRF52 and nRF54L boards no longer restart ("Restarted: SOFTWARE") when the Bluetooth connection to the phone gets stuck for a moment. The
   connection carries on.
 - Opening the sensor or telemetry screen for your own companion no longer starts a GPS search. The app shows the last position, and the GPS keeps to

@@ -144,6 +144,10 @@ protected:
 		def("bright", _p->display_brightness);
 		def("wake", _p->wake_on_msg);
 		def("scr_off", _p->screen_off_secs);
+		def("alarm", _p->alarm_on);
+		def("alarm_h", _p->alarm_hour);
+		def("alarm_m", _p->alarm_min);
+		def("alarm_rep", _p->alarm_repeat_mask);
 		def("auto_off_mv", _p->auto_shutdown_mv);
 		def("aoff_set", _p->auto_shutdown_set);
 		def("vc_en", _p->v_contact_enabled);

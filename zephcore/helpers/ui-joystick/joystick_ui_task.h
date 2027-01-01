@@ -88,6 +88,10 @@ public:
 #endif
 	void gotoStopwatchScreen();
 	void gotoCountdownScreen();
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+	void gotoAlarmScreen();
+	void checkAlarm();
+#endif
 	void gotoSnakeScreen();
 #ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
 	void gotoDoomScreen();
@@ -269,6 +273,9 @@ private:
 #endif
 	StopwatchScreen *_stopwatch;
 	CountdownScreen *_countdown;
+#ifdef CONFIG_ZEPHCORE_UI_BUZZER
+	AlarmScreen *_alarm = nullptr;
+#endif
 	SnakeScreen *_snake;
 #ifdef CONFIG_ZEPHCORE_EASTER_EGG_DOOM
 	DoomScreen *_doom;
