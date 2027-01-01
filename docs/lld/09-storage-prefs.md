@@ -9,12 +9,13 @@ Everything that persists a node's state across reboots:
 
 | File | Lines | Role |
 |---|---|---|
-| `adapters/datastore/ZephyrDataStore.{h,cpp}` | 110 + 1435 | Companion store: identity, `new_prefs` (272 B), contacts3, channels2, advert blob LRU, shutdown marker, /ext migration, first-boot helpers |
+| `adapters/datastore/ZephyrDataStore.{h,cpp}` | 110 + 1435 | Companion store: identity, `new_prefs` (272 B), contacts, channels2, advert blob LRU, shutdown marker, /ext migration, first-boot helpers |
+| `adapters/datastore/ZephyrFsChunks.{h,c}` | 59 + 393 | Contacts as block-sized chunk files: changed-chunk save, tail-first migration from a single `contacts3` (§29) |
 | `app/RepeaterDataStore.{h,cpp}` | 61 + 503 | Repeater / room server / observer store under `/lfs/repeater/`: identity, `prefs` (311 B), a rooted `FILESYSTEM` for ClientACL/RegionMap |
 | `adapters/datastore/ZephyrFsFormat.{h,c}` | 49 + 155 | Factory erase of every storage region (lfs, BLE-bond NVS, QSPI) + remount, shared by all roles; `zephcore_fs_mount_ext()`, the only way `/ext` comes up (§18) |
 | `helpers/NodePrefs.h` | 476 | The one prefs struct, `initNodePrefs()`, `sanitizeNodePrefs()`, radio range constants |
 | `helpers/compat/ZephyrFS.{h,cpp}`, `helpers/IdentityStore.h` | 52 + 112 + 14 | Arduino `FILESYSTEM`/`File` over Zephyr fs, for upstream-shaped code (ClientACL, RegionMap) |
-| `helpers/boot_prefs.h` | ~60 | Apply LED/GPS prefs to hardware after load (server roles) |
+| `helpers/boot_prefs.h` | ~70 | Apply LED/GPS prefs to hardware after load (every role; `enum boot_gps` says what the role uses the GPS for) |
 | first-boot blocks in `src/main_companion.cpp` (~1019) and `src/server_main_common.cpp` (~668), `app/main_observer.cpp` (~311) | | Volume adoption policy per role |
 
 BLE bonds are not ours: the Zephyr settings subsystem stores them (NVS in `storage_partition` on nRF52 and ESP32, the file backend at `/lfs/settings` elsewhere: nRF54L, MG24). Only the factory erase and one first-boot heuristic touch them.
@@ -26,7 +27,8 @@ Out of scope: ClientACL / RegionMap / TransportKeyStore file formats (slice 7, u
 | ZephCore | Upstream | State |
 |---|---|---|
 | `ZephyrDataStore` | `examples/companion_radio/DataStore.{h,cpp}` | Same public surface (`DataStoreHost`, load/save contacts/channels, blobs, identity, prefs, `formatFileSystem`, storage stats). Different implementation: Zephyr fs calls, atomic replace, /ext migration, first-boot helpers. Not upstream-shaped. |
-| contacts3 (152 B/record), channels2 (68 B/record), adv_blobs `BlobRec` | same | **Byte-identical** layouts. |
+| contact record (152 B) | `contacts3` record | Same record bytes. Stored as chunk files `contacts3.NNN`, not upstream's single `contacts3` (§29); a UF2 move between the two firmwares formats the volume anyway. |
+| channels2 (68 B/record), adv_blobs `BlobRec` | same | **Byte-identical** layouts. |
 | `/lfs/new_prefs` | upstream wrote `/new_prefs` until PR #2982; now writes `/prefs.json` (`ConfigSerializer`) and reads `new_prefs` only to migrate | Deliberately not followed (decision 2026-07-30, `UPSTREAM_TRACKER.md` Deferred). Offsets 0-92 match upstream's old layout; **from 93 they diverge**: upstream `default_scope_name` at 93, ours at 96 (93 = leds_disabled, 94-95 reserved). |
 | `RepeaterDataStore::load/savePrefs` | `CommonCLI::loadPrefsInt/savePrefs` | Same field order to offset ~290 (incl. the 25-byte bridge block, read and discarded); ZephCore tail to 311. |
 | identity `pub‖prv` | `IdentityStore` `_main.id` | Same content; ZephCore adds the pub/prv coherence check, recovery and `.bad` parking. |
@@ -49,9 +51,8 @@ Byte maps: the maintainer's notes (both prefs layouts, kept in sync with the cod
 
 | File | Write | Notes |
 |---|---|---|
-| identity, prefs (both roles), channels2, shutdown marker | `.tmp` + `fs_sync` + `fs_rename` | |
-| contacts3 on /ext | same | |
-| contacts3 on /lfs | in place + `fs_truncate` | Deliberate: two copies do not fit 128 KB /lfs (comment in `saveContacts`). |
+| identity, prefs (both roles), channels2, ACL, regions2 (§31), shutdown marker | `.tmp` + `fs_sync` + `fs_rename` | |
+| contacts `contacts3.NNN` (/lfs or /ext) | changed chunks only, each `.tmp` + `fs_sync` + `fs_rename` | One free block per save; the list as a whole is not atomic (§29). |
 | adv_blobs | in place, fixed-size records | |
 
 ## 9. Invariants
@@ -264,19 +265,9 @@ the decision runs once per volume (also in `docs/ARCHITECTURE.md` 7.2):
   once has the marker.)
 - our prefs and no `/lfs/settings`: the bonds already live in NVS, everything is kept.
 
-**Contacts are replaced atomically only where there is external flash. Deliberate, not to be "fixed".**
-`zephcore_fs_atomic_write()` needs room for a second full copy before the rename. `contacts3` is by far the largest
-store (152 B per record, about 47 KB at 313 contacts) and internal `/lfs` on these boards is 128 KB in total, shared
-with identity, prefs and `channels2`. Two copies would be about 94 KB of 128 KB before LittleFS metadata, so the
-atomic path could fail with ENOSPC exactly when it is most needed, a worse failure than the one it prevents.
-`channels2`, identity and prefs are atomic everywhere, because their second copy is small.
-
-**Without external flash the contacts file is overwritten in place and then truncated, never unlinked first.** The
-code used to `fs_unlink()` the file before recreating it, which left a window over the whole ~47 KB write in which
-`contacts3` did not exist: a power cut there lost every contact. The unlink was only ever a way to truncate.
-Truncating afterwards gives the same result without the window; the file is always present, at worst briefly longer
-than its new contents. `FS_O_TRUNC` cannot be used: Zephyr's LittleFS backend maps only CREATE/READ/WRITE/APPEND and
-drops TRUNC silently, which would leave the stale tail in place.
+**Contacts: superseded 2026-12-14 by §29.** Until then the contacts file was replaced atomically only on `/ext`
+and rewritten in place, then truncated, on `/lfs`, on the reasoning that two copies do not fit 128 KB. The in-place
+rewrite needs that second copy too: LittleFS keeps the old blocks until the sync (§29).
 
 **A server role counts only its own files as "this role's data" (`hasRoleData()`).** The roles are deliberately not
 interchangeable: a companion's contacts and blob cache would eat into the same 128 KB the repeater needs, so a
@@ -444,3 +435,128 @@ rather than a boundary, since there is no "off". Not in the legacy binary layout
 `NodePrefs::ro_password[16]` after `guest_password`, in `ServerJson` as `ro_pass` (upstream's key and place),
 terminated by `sanitizeNodePrefs()`, "" by default (off). Not in the legacy binary layouts (their tables use
 `offsetof`, so the new member moves nothing in the files). UNIT-PJSON-002. LLD 07 §33.
+
+## 29. Contacts in chunk files (2026-12-14, GH #131)
+
+**Cause.** `saveContacts()` rewrote `/lfs/contacts3` in place and truncated it. LittleFS is copy-on-write: the blocks
+of the committed file stay allocated until `fs_sync()` commits the new version, so the rewrite needs as many free
+blocks as the file holds, the same as the atomic replace it was meant to avoid. At 350 contacts the file is 53,200 B,
+14 of the 32 blocks; with identity, prefs, `channels2` and `adv_blobs` there are not enough free blocks, the write
+fails with ENOSPC, the sync keeps the old version, and the change is lost at the next reboot while the app saw OK.
+Reported on a T1000-E (no QSPI), boundary about 322 contacts. UNIT-CHUNK-001 reproduces it on the host.
+
+**Upstream** (`examples/companion_radio/DataStore.cpp`, `0ec90837`): `openWrite()` on nRF52 unlinks the file and
+writes a new one, which frees the blocks first but loses every contact on a power cut during the save.
+
+**Design** (`adapters/datastore/ZephyrFsChunks.{h,c}`, the same on `/lfs` and `/ext`):
+- The list lives in `<base>.000`, `<base>.001`, ... (`base` = `/lfs/contacts3` or `/ext/contacts3`). A chunk holds
+  `f_frsize / 152` whole records, one block (26 on 4 KB blocks, 3,952 B); the last may be shorter. The record count
+  per chunk comes from `fs_statvfs()`, so other erase sizes need no settings. Flat files in the volume root: a
+  subdirectory would cost a metadata pair, two of the 32 `/lfs` blocks.
+- **Save:** each chunk is compared with the records it should hold, streamed one record at a time (two 152 B buffers,
+  no heap); only a chunk that differs is written, through `zephcore_fs_atomic_write()`. Chunks past the new end (and a
+  leftover `.tmp`) are removed. A save needs one free block. A save with nothing changed writes nothing
+  (UNIT-CHUNK-003); one changed contact rewrites one block instead of 14.
+- **Write cost:** the common changes (a rename, an advert updating a contact) cost one block instead of the whole
+  file. A delete near the front shifts every later record (`BaseChatMesh::removeContact()`), so every later chunk is
+  rewritten: about the old cost plus one metadata commit per chunk.
+- **In steps since 2026-12-24:** the companion writes one chunk per loop pass (§32).
+- **Power loss:** each chunk is atomic, the list is not. Chunks are written front to back, so after a delete a record
+  that moved into an earlier chunk can be present twice, never missing; `CompanionMesh::onContactLoaded()` drops a
+  record whose key is already loaded. A cut before the stale last chunk is removed can bring back the contact just
+  deleted. UNIT-CHUNK-005 cuts power at ~100 points of such a save.
+- **Migration from a single `contacts3`** runs before the load (`loadContacts()`) and before every save. Writing all
+  chunks while `contacts3` exists would need the second copy again, so it goes from the tail: copy the last chunk's
+  worth of records into the chunk they belong to, then shrink `contacts3` by them (`lfs_file_truncate_` only moves the
+  head back in the CTZ list, no copy) and sync. Each step takes one block and frees about one, so one free block is
+  enough (UNIT-CHUNK-006). `<base>.mig` (empty, inline in the metadata) marks a migration in progress: without it,
+  chunks next to a `contacts3` are older than it (written before a downgrade) and are removed first (UNIT-CHUNK-007).
+  A step can be repeated after a power cut; while `contacts3` exists the loader reads it first and then the chunks
+  after the one its tail would go to, so the order is kept and nothing repeats (UNIT-CHUNK-004, ~100 cut points). With
+  no free block the migration stops, every contact still loads, and saves fail as they did before.
+- **`/ext` migration** (`migrateToExternalFS()`): what `/lfs` holds is converted to chunks there, then copied to
+  `/ext` highest index first, so `/ext` chunk 0 exists only once every chunk does; then the `/lfs` copy is removed.
+- **Downgrade:** older firmware finds no `contacts3` and starts with no contacts.
+
+**Host tests** (`zephcore_fs_unit`): the chunk store and `ZephyrFsUtil.c` against the pinned LittleFS
+(`modules/fs/littlefs`, compiled into the test) on a 32 x 4 KB RAM device with the `/lfs` cache and program sizes,
+behind a `fs.h` stand-in (`tests/support/lfs/`) that maps flags as Zephyr's backend does. CI fetches littlefs at the
+revision in `zephyr/west.yml` (`.github/workflows/tests.yml`); a west update that moves it updates that line.
+
+**Bench, 2026-12-14, T1000-E companion (no QSPI), bench channel, factory reset first:** on the old image (dev,
+build of 2026-12-13) 350 contacts added over USB were all stored (80 of 128 KB used); renaming contact 100, waiting
+40 s and rebooting brought the old name back (the bug). The new image (UF2 over it, data kept) migrated the 350
+contacts with order and names identical, 80 KB used. Then, each followed by a reboot and a full contact dump: the
+rename was kept; deleting contact 5 (every later chunk shifts) left 349 in order; a new contact was kept; removing
+contact 200 and resetting with a 1200-baud touch 10 s later (no reboot-time flush) kept the removal. Removing every
+contact removed the chunk files (24 KB used). Built for t1000_e, wio_tracker_l1, rak4631 and xiao_esp32s3.
+
+**Bench, 2026-12-14, Wio Tracker L1 companion (`/ext` QSPI), the architect's live node:** 1.19.0 (build of
+2026-12-11) with a full table, 350 contacts in `/ext/contacts3`, 88 of 2048 KB used. The new image (UF2, data kept)
+migrated them on `/ext`: keys, names and order identical; the only raw differences were advert timestamps that
+arrived meanwhile. One contact renamed (its own record with a changed name), 40 s, reboot: kept; its original
+record written back, reboot: original name, only `lastmod` changed. Not run: the `/lfs` to `/ext` chunk copy in
+`migrateToExternalFS()`, which needs a node whose contacts sit on `/lfs` while `/ext` is empty.
+
+**Left out:** a failed save is still only logged; `flushDirtyContacts()` clears the dirty flag either way and the app
+is not told.
+
+## 30. `zc.lowbatt`, `lb_eco`, `lb_sleep`, `lb_resume`, `eco` (2026-12-22)
+
+Server `prefs.json` only. The three limits are checked together (2100-4200 mV, sleep < eco < resume); a file that fails
+gets all three defaults. Absent keys leave the mode off. Entering and leaving hibernate writes the `/lfs/shutdn` marker once each.
+
+## 31. ACL and region map: atomic replace (2026-12-24, audit 05 item 3.1)
+
+When the ACL is written, and the flush before a reboot: LLD 07b §12.
+
+`ClientACL::save()` and `RegionMap::save()` are upstream text over the `FILESYSTEM` shim, whose `open(path, "w")` removed
+the file first. A power cut, a reset or a full volume before `close()` left no `/acl` or `/regions2`: every saved client or
+region gone. The fix is in the shim, so the shared files are untouched: `"w"` opens `<path>.tmp`, and `File::close()` syncs
+and renames it over the file, unless a write came up short, in which case the old file stays. `zephcore_fs_atomic_write()`
+was split into `zephcore_fs_atomic_begin()` / `_commit()` for it, so there is still one implementation. `close()` is void
+as in Arduino: a failed sync or rename is only logged. A failed write still makes `RegionMap::save()` return false.
+
+**Room for the second copy.** A save now needs the file's size free: at most 4,352 B (32 clients) and 5,258 B (32 regions).
+On 4 KB blocks and 128 KB or more that is nothing. On the LoRa-E5 (16 blocks of 2 KB) it was simulated with 400 rounds of
+ACL, region and prefs saves: no failure with both tables full, or with a further file (`filter`) and `prefs.json` up to
+2 KB. With both tables over 4 KB (31+ clients and 25+ regions), a `filter` file and a `prefs.json` over 2 KB, one block is
+missing and the ACL and region saves keep failing, the old files staying in place. Accepted: it needs a hop filter and
+nearly full tables on that one board, and the alternative is to delete first again.
+
+**Tests** (`zephcore_fs_unit`, on LittleFS): UNIT-FS-001 replace, UNIT-FS-002 power cut after every program/erase of a save,
+UNIT-FS-003 a file that does not fit. 002 and 003 fail on the old shim. Not on hardware.
+
+## 32. Contacts saved one chunk per loop pass (2026-12-24, audit 05 finding 8.2)
+
+A delete near the front rewrites nearly every chunk (§29). In one go that held the main thread for 6.4-7.6 s on the Wio (QSPI) and
+3.5-5.4 s on the T1000-E. The radio keeps receiving, but its ring holds 7 packets, and ACKs wait.
+
+- `zephcore_chunks_save()` takes a `struct zephcore_chunks_step`: it compares one full chunk, writes it if it differs, notes the next
+  chunk, its first record and the records per chunk, and returns. The last chunk and the removal of stale ones are one step. NULL is the whole list, for the flush
+  before a reboot or power-off.
+- `CompanionMesh::loop()` does one step while `contactsSaveDue()`; the main loop then posts `TX_DRAIN` to itself. The next pass takes
+  received packets, app frames and due sends first. `notifyTxQueued()` is not used: it would replace a pending send wake-up.
+- **A change during the save.** `markContactsDirty()` zeroes the step, so the save compares from the first chunk again: a delete
+  moves records from later chunks into ones already written, and going on would leave them in no file. Every change of the list
+  goes through it. A substantive change also restarts the 5 s delay, with the save half done; that state is as safe as a power cut.
+- **Rejected:** starting at chunk 0 on every step, without state. Rereading the earlier chunks made the steps on QSPI grow from 0.7 to over 1 s.
+  Checking for a migration and `fs_statvfs()` on every step also cost much: steps of 0.7-0.9 s and a last one of 2 s.
+
+- Going on to the first chunk that differs, in one step, is out too: for a new contact that read 13 chunks first, 1.2-1.3 s on QSPI. One chunk
+  per step gives several pauses of 0.35-0.84 s (2026-12-25).
+
+**Tests:** UNIT-CHUNK-009 (one chunk per call, deletes, a change and an addition in between, power cuts inside every step),
+UNIT-COMP-SAVE-001 and -002 (one file per pass, restart after a change, the flush finishes).
+
+**Bench**, one contact deleted near the start, 43 messages at 0.4 s intervals during the save (no ACKs, so no collisions):
+
+| | before | after |
+|---|---|---|
+| Wio Tracker L1, 342 contacts: longest pause | 6.4-7.6 s | 0.56 s |
+| T1000-E, 343 contacts: longest pause | 4.0-5.4 s | 0.44 s |
+| T1000-E: messages arrived | 36 and 40 of 43 | 43 of 43 |
+| T1000-E: slowest of 12 ACKs (messages every 1.5 s) | 3.4 s | 0.5 s |
+
+The Wio got 43 of 43 after; before, a phone was taking its messages, so there is no figure. The save as a whole takes about as long as before
+(5-6 s). On the T1000-E a reboot and a reset through the 1200-baud touch about 1.8 s into the save lost no contact and kept the order.

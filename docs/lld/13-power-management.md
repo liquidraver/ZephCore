@@ -942,3 +942,56 @@ controller's own crystal-clocked sleep timer lives in the closed library and was
 Open: which boards could use a 32 kHz crystal as the slow clock (`CLOCK_CONTROL_ESP32_RTC_CLK_SRC_EXT_CRYS`);
 the ppm limits of the time checks; the set-time design under discussion (forward step, backward slew, a cap on
 the lead), which has to cover these rates.
+
+## 18. Server low-battery mode: eco and hibernate (2026-12-22, ADR 0020)
+
+**Why.** A SenseCAP Solar P1 repeater stayed dead after a deep discharge although the sun had recharged it; 5 V on USB
+revived it. Repeaters took no low-battery action, so they ran until the supply collapsed; the nRF52840 can lock up near
+1.7 V then (Meshtastic PR 7882). Not reproduced on the P1: that needs a bench supply in place of the battery.
+
+**Shape.** `helpers/LowBattPolicy.h` decides (no Zephyr, `UNIT-LOWB-001..007`), `app/LowBattery.cpp` acts,
+`CONFIG_ZEPHCORE_LOW_BATTERY` (server roles) gates the CLI. Two entry points: `low_battery_boot()` after `loadPrefs()`,
+`low_battery_tick()` at the end of each event-loop pass.
+
+- **Hibernate is a reboot into a wait**, not a stop of the running node. The radio layer has no "off", and stopping a
+  live radio, its TX thread and the GPS state machine would be a second shutdown path. At boot nothing has started yet, and
+  a node that resets on a low battery takes the same path.
+- **The `/lfs/shutdn` marker carries the state.** `Low Voltage` at boot means "came down to hibernate": the resume limit
+  applies, not the sleep limit, else the unloaded cell reads high enough to boot and the node cycles, sending an advert each time.
+  Written again on the way out, so `get pwrmgt.bootreason` tells the story. A reset during the wait loses the marker; the
+  sleep limit then applies.
+- **Wait:** `zephcore_usbd_wait_dtr()` with a 10 min timeout where the console is USB CDC (an opened port ends the wait at
+  once), else `k_msleep()`. nRF52 VBUS alone is seen at the next check. The SoC stays in System ON idle; ESP32
+  light-sleep builds sleep, other ESP32 builds only idle.
+- **An unreadable battery ends the wait** (the next boot decides), so a gauge on a switched rail cannot strand a node.
+- **Manual eco** ends at the resume limit once three readings have been below it, so it can be set on a full battery.
+  Hibernating clears it: the node wakes above the limit.
+- **Not covered:** the WiFi uplink stays up in eco (`zc_wifi_station_*` has no stop); eco does not switch RX duty cycle
+  on; the display is off in hibernate but a button can still wake it.
+
+**CPU wakes.** P1, `power_diag.conf` build, GPS off, about 62 s idle each: maintenance wakes 4 with `lowbatt` off, 4 with it
+on (total 5 and 6; the extra one was a received packet). On external power the battery is still read, so the window
+covers the read.
+
+**Bench log (P1, its serial port).** CLI and eco on the release-style image: GPS off in eco, eco kept over a reboot, GPS back after `set eco off`,
+wrong limits refused. The cycle on a scratch variant with fake readings, USB ignored and 5 s / 10 s intervals: eco, GPS
+off, reboot, console silent for three waits, reboot, GPS on, `Shutdown: Low Voltage`, clock kept.
+**On battery (P1, 1.19.2 release, 2026-12-31).** Shipped timers, cells in, USB off, driven over LoRa from a RAK4631 companion
+(a bench script); the voltages were real ADC readings scaled with `set adc.multiplier`. 3250 mV:
+eco after about 95 s; 3500 mV: still eco after 150 s; 3700 mV: eco off after 80 s; 3100 mV: silent within 119 s, no answer to
+logins for 588 s. A USB charger connected meanwhile did nothing until the 10 min check, then the node rebooted: `source` external,
+`Reset: SOFTWARE; Shutdown: Low Voltage`, clock kept.
+**Wake on solar (P1, 1.19.2 release, 2027-01-01).** Same script, `sun` mode, real unscaled readings, limits set around the resting
+voltage. Attempt 1 failed by its setup: a full cell (about 4173 mV at rest, resume 4191) got about 50 min of winter sun and read
+4189 mV on USB afterwards. For attempt 2 the cell was drained to 4147 mV at rest (54 min at 22 dBm into a dummy load), limits
+4155 / 4152 / 4172: 57 min hibernating in the dark without a wake, panel in the sun at about 12:50, answering over LoRa at
+13:12:21. `source` stayed `battery` in the sun, so the panel does not count as external power and only the voltage ends the wait;
+bootmv 4173, 4178 mV a few seconds later, `Reset: SOFTWARE; Shutdown: Low Voltage`, clock kept.
+At the two checks before (12:52 and 13:02) the white LED blinked briefly and the node stayed silent. Probable cause, from the code
+and not proven: the check in the wait reads with all loads off, the boot check reads the same limit with the GPS powered, a few mV
+lower, and goes back to hibernate. It costs one short restart per 10 min while the cell sits at the resume limit, and was left as is.
+Not measured: hibernate current, a real discharge, any board but the P1, forwarding refused on the
+air in eco.
+
+**Builds:** repeater on sensecap_solar, xiao_esp32s3, lora_e5_mini, xiao_nrf54l15, xiao_mg24; uplink on Heltec V3; forwarder,
+room and sensor on rak4631; companion on wio_tracker_l1.

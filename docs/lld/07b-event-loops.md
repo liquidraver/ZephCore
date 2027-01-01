@@ -120,7 +120,7 @@ anyway. No change proposed.
 
 **2026-11-26: the observer runs radio maintenance.** It never called `Dispatcher::maintenanceLoop()`, so the
 noise floor was never sampled (`getNoiseFloor()` stayed 0 and CoreScope showed 0 for every ZephCore observer for
-the whole retention window) and the AGC watchdog, image recalibration and radio-stall flag never ran. The loop now
+the whole retention window) and the AGC watchdog (removed 2026-12-21), image recalibration and radio-stall flag never ran. The loop now
 runs `maintenanceLoop()` on every pass and arms a one-shot `maintenance_timer` (`MESH_EVENT_MAINTENANCE`) for
 `msUntilNextMaintenance()`, with the servers' 50 ms floor and no backstop (the noise-floor deadline is always
 pending). CAD probing stays off: the observer never calls `setCadParams()`, so `cadMaintenance()` returns at once.
@@ -304,3 +304,35 @@ BW500 (300). Builds: observer, room, repeater, companion, healthcheck, nRF54L15,
 Production repeater/room images change only by the echo moving thread and the RX pause; the column-0 code is
 compiled out without `CONFIG_ZEPHCORE_PACKET_LOGGING`.
 
+## 10. Sensor role (2026-12-14)
+
+The sensor (`src/main_sensor.cpp`, ADR 0017) is a third `ServerRole` on `server_main_common.cpp`: the server loop, no
+timer of its own. `SensorMesh::msUntilNextMaintenance()` (fenced) folds in, besides the room server's list (adverts,
+temp radio, ACL flush, time sync): the next sensor read, in RTC seconds as `loop()` tests it (`last_read_time +
+sensor.interval`), and the head of the alert queue. Upstream's `loop()` steps one ACL contact per pass while the head
+alert's `send_expiry` has passed ("next contact tested in next ::loop()"); that is a zero deadline here, so the queue
+walks its contacts in consecutive passes instead of one per unrelated wake. Idle with no alert queued, the sensor wakes
+once per read (60 s by default) plus the shared items.
+
+## 11. Low-battery check (2026-12-22)
+
+`low_battery_tick()` runs at the end of every server pass, before `arm_maintenance_wake()`. It reports no deadline: with
+`lowbatt` or manual `eco` on it reads the battery when 30 s have passed since the last reading, on whatever wake comes
+next. An idle repeater wakes for the radio probe (15 s by default); with `probe.interval 0` the 60 s backstop bounds
+it, so three readings take at most about 3 minutes. LLD 13 §18.
+
+## 12. Servers flush the lazy ACL save before going down (2026-12-24)
+
+ACL changes are written 5 s after the first one (`dirty_contacts_expiry`); only an admin login on a repeater or sensor is
+written at once. A clean reboot or power-off inside those 5 s lost them, because `zephcore_persist_before_off()` was the weak
+no-op on servers. `server_main_common.cpp` now provides it, as `main_companion.cpp` does: on the main thread (or before the
+loop runs) it calls `ServerRole::flush_pending` directly; from another thread it posts `MESH_EVENT_PERSIST` and waits up to
+5 s for the main loop. The CLI reboots are the usual case for that, since `CommonCLI` runs them from the system work queue. Each role's
+`flushPendingWrites()` saves only if a save is waiting; the forwarder asks both sides, which share one ACL.
+
+After `erase`, a waiting save can write an ACL onto the fresh volume, as the lazy timer already could. It does not survive: the
+next boot finds neither prefs nor identity (`hasRoleData()`) and formats again.
+
+**Not covered:** the dead-pair filter's learned table is saved up to 60 s after a pair died or revived and otherwise at most every
+6 h, so a clean reboot still loses that much learning; it is learned again. The observer and the KISS modem defer nothing. No
+host test (none of these files build on the host) and not run on hardware.

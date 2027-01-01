@@ -5,7 +5,7 @@ change. They complement `docs/DESIGN.md` (system view), `docs/ARCHITECTURE.md` (
 `docs/adr/` (decisions).
 
 These are published copies of the maintainer's working notes, refreshed at release time with local bench details
-removed. Live-mesh nodes are named "repeater A", "B" and "C". The maintainer keeps the source, so these files are
+removed. Live-mesh nodes are named "repeater A" to "D". The maintainer keeps the source, so these files are
 not edited in a PR; report a correction as an issue.
 
 | File | Area |
@@ -22,5 +22,5 @@ not edited in a PR; report a correction as an issue.
 | `11-ui.md` | display, input, UI variants |
 | `13-power-management.md` | power management, sleep |
 
-References to LLD 06, 07, 12 and 14 point to notes that are not published. Some sections of 02 are kept short
-on purpose.
+References to LLD 06, 07, 12 and 14 point to notes that are not published. "Audit 05" is not published
+either. Some sections are kept short or left out on purpose.

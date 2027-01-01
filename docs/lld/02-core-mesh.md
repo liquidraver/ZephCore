@@ -84,7 +84,7 @@ because a UI action does not itself run `loop()`.
 stateDiagram-v2
     [*] --> Idle
     Idle --> DutyGate: outbound due
-    DutyGate --> Idle: budget short (admin exempt) → wake later
+    DutyGate --> Idle: budget short (own admin packets exempt) → wake later
     DutyGate --> RetryHold
     RetryHold --> Idle: before next_tx_time → wake then
     RetryHold --> BusyGate
@@ -96,7 +96,7 @@ stateDiagram-v2
     FinalGate --> Sending: startSendRaw ok
     FinalGate --> Idle: LBT refused → requeue, wider backoff; streak > 60 s → cadRelaxOnTxStarvation()
     Sending --> Idle: isSendComplete → charge computed airtime
-    Sending --> Idle: expiry && !isTxActive → give up
+    Sending --> Idle: expiry && !isTxActive → requeue once, then drop
 ```
 
 **RX:** drain ring → `tryParsePacket` → score/airtime → `Mesh::onRecvPacket` → action RELEASE / HOLD /
@@ -301,7 +301,7 @@ comparison of every core object; S2-06 and S2-07 need a bench TX/RX regression (
 - **Only an empty queue ends an LBT streak.** A refusal re-queues a backoff ahead (§18), so "nothing due now" happens
   between retries; resetting on it restarted the streak clock forever.
 - **Admin duty-cycle exemption.** This is strictly outside EN 300 220, since admin floods still consume airtime. It is
-  accepted because an unreachable managed node is worse.
+  accepted because an unreachable managed node is worse. Since 2026-12-24 for the node's own packets only (§37).
 
 ## 14. Design notes (moved out of code comments, whole tree, 2026-10-06)
 
@@ -740,6 +740,9 @@ Not committed when written.
   so a more important packet that becomes due meanwhile still goes before it. There is always room, since the packet
   was just removed and nothing is queued in between; if the queue were full anyway, the normal `queueOutbound()`
   eviction applies.
+- **Third site (2026-12-22).** `loop()` uses it for a packet the radio accepted and then failed to send, once per
+  packet (`_zc_tx_retried`); LLD 03 §38. Other packets may have been queued during the transmit, so a full queue can
+  evict here.
 - **Side effects.** Among equal priorities the front slot is also the last one `findLowestPriority()` evicts (it
   takes the highest index among the worst), so a refused packet is no longer the first eviction candidate of its
   priority when the queue is full. A packet first queued with a longer delay and an earlier table index, not yet due
@@ -857,8 +860,9 @@ the maintainer's notes, LLD 03 §15.
   12-13% of airtime (MeshOS Repeater 1.6.2 post, 2026-10-29), which ships a similar key-less guard.
 - **Rule** (`helpers/TwinGuard.{h,cpp}`, repeater only). A flood of type REQ, RESPONSE, TXT_MSG, GRP_TXT, GRP_DATA,
   ANON_REQ or PATH that passed every other forward check is not forwarded when a payload this node forwarded in the
-  last 60 s has the same type and length, differs in 1 to 24 bits, and was received at least twice on paths without
-  this node's hash. Otherwise it is forwarded and its payload kept, in a ring of 16 (about 3 KB, `RepeaterMesh`).
+  last 60 s has the same type and length, the same bytes up to its last 20, differs in 1 to 24 bits within those 20,
+  and was received at least twice on paths without this node's hash. Otherwise it is forwarded and remembered, in a
+  ring of 16 (about 510 bytes, `RepeaterShared`; the memory layout is below, "Memory").
 - **Why these numbers.** Same-type, same-length flood pairs within 180 s: 9,706 at 1-24 bits (damage, 93% only in the
   last two bytes), then a gap; genuine near pairs are retries to the same destination, which differ in the MAC and
   one AES block (about 144 random bits, mean 72), the closest seen 41-60. Twins came a median 5-6 s after the
@@ -877,11 +881,29 @@ the maintainer's notes, LLD 03 §15.
 - **Replay** of the station logs (Nov 9-25) through the rule: repeater A 6,819 twins refused (431 a day, about 10% of
   its distinct forwards), repeater B 4,773, repeater C 2,938. On the Public channel, whose key is public so the MAC is ground
   truth, every refused twin failed its MAC (23, 14 and 7) and no genuine message was refused.
-- **Not covered.** Copies whose length changed (another frame glued on, or a path hop lost) and damage that reached
-  this node before any intact copy and was heard twice.
-- **Tests.** `UNIT-TWIN-001..007` (a real pair from the logs, support, echoes, window across an uptime wrap, 0/24/25
-  bits, types and routes, ring wrap, 2,000 retry-shaped pairs all over 24 bits apart); `UNIT-PJSON-002/003` for the
-  key. Suite 185 of 185 under ASan/UBSan.
+- **Not covered.** Copies whose length changed (another frame glued on, or a path hop lost), damage that reached
+  this node before any intact copy and was heard twice, and (since 2026-12-16) damage further than 20 bytes from the
+  end of the payload.
+- **Memory (2026-12-16).** A slot no longer holds the whole payload (192 bytes a slot, about 3 KB; with it the
+  LoRa-E5 repeater was at 97.7% static RAM). It holds a CRC-32 (Zephyr `crc32_ieee`, so the repeater and forwarder
+  roles select `CONFIG_CRC`) of the payload up to its last 20 bytes, and those 20 bytes: 32 bytes a slot, 512 for the
+  ring. A twin must match the CRC exactly and differ by 1 to 24 bits within the 20 bytes; a payload of 20 bytes or less
+  is compared whole. LoRa-E5 repeater after the change: `repeater_shared` 2,560 bytes smaller, static RAM 93.7%, code
+  +340 bytes. Replay of the same archives (repeater A 15.8 days, repeater B 11.0, repeater C 9.1; own hash taken from echoes two hops
+  longer than the first copy; scratch script, not kept): 72% of twins changed only the last byte, 93-94% only the last
+  two, 97.1-97.4% only the last 16, 98.6-98.8% the last 32. Refusals kept, as a share of the whole-payload compare, by
+  tail length: 16 bytes 97.4-97.6%, 20 bytes 98.0-98.4%, 24 bytes 98.2-98.5%, 32 bytes 98.6-98.9%; none was a genuine
+  Public message. 20 bytes takes most of the gain over 16 for half the extra RAM of 24 (a 16-byte build ran on
+  repeater A, repeater C and repeater D from 2026-12-16 08:15 UTC). Ring depth needed with a 60 s window: the newest 4 forwards
+  97.8-98.4%, the newest 8 99.9-100%, deepest 8-14 (8 whole-payload slots, 1.5 KB, would have kept everything; the
+  smaller layout was chosen). A genuine retry differs in the MAC and an AES block: where they lie before the tail the
+  CRC keeps it apart, otherwise the 24-bit limit does, as it did for the whole payload (closest retry pair seen 41
+  bits). The lost 2% are copies damaged before the tail, which are flooded on as before. Upstream has no CRC-32
+  helper; a port would use its own or a truncated SHA-256.
+- **Tests.** `UNIT-TWIN-001..008` (a real pair from the logs, support, echoes, window across an uptime wrap, 0/24/25
+  bits, types and routes, ring wrap, 2,000 retry-shaped pairs all over 24 bits apart, tail edge, changed head, short
+  payloads); `UNIT-PJSON-002/003` for the key. The host build compiles a copy of Zephyr's `crc32_ieee`
+  (`tests/support/crc32_ieee.c`), since CI does not fetch Zephyr. Suite 292 of 292 under ASan/UBSan (2026-12-16).
 
 ## 31. Failed peer datagrams are budgeted per source hash (2026-11-30)
 
@@ -918,3 +940,284 @@ flood wait (5.3 s at SF7/62.5/CR8) had run out. ACKs and path returns are a smal
 cannot starve the rest. Origin priorities (`sendFlood`: PATH 2, ADVERT 3, else 1) are unchanged; a companion's queue
 is rarely backlogged. Test UNIT-CHAT-012 (a flooded TXT at 4, ACK and PATH at 0; fails with the rule disabled). Not
 measured on air: an `lbt_logging` build shows the queue depth per transmit if the backlog needs quantifying.
+
+## 34. Replies a node originates are queued without a fixed delay (2026-12-16)
+
+Every fixed reply delay is 0 in every role: `TXT_ACK_DELAY` (upstream 200 ms), `SERVER_RESPONSE_DELAY` (300 ms),
+`CLI_REPLY_DELAY_MILLIS` (600 ms, sensor 1000 ms) and the reciprocal path return in `Mesh::onRecvPacket` (500 ms).
+Defined in `BaseChatMesh.cpp`, `SensorMesh.cpp`, `Mesh.cpp` (Shared, fenced), `RepeaterMesh.cpp`,
+`RoomServerMesh.{h,cpp}`. ZephCore up to 1.19.1 had upstream's values. None of them did channel-access work: the packet
+still passes every gate in `Dispatcher::checkSend()` (receiving, busy hold, duty budget, LBT/CAD with re-queue), and a
+fixed value is tied neither to the preset (a 6-byte ACK is tens of ms at SF7/BW250 and hundreds at SF11/BW62.5) nor to
+the flood's re-forward window (`getRetransmitDelay`, the contention window), which a 200-500 ms reply lands in the
+middle of. At 0 the reply usually leaves before that wave starts. A zero-delay send still wakes the loop
+(`Dispatcher::sendPacket` calls `notifyTxQueued` for 0).
+
+Order is kept by the queue, not by time. Where an ACK precedes a CLI reply (repeater and room server, plain texts), both
+take the same route (`out_path_len` known: direct, priority 0; unknown: flood, priority 1; server roles add no flood
+jitter), the reply is queued after the last ACK copy at the same scheduled time or later, and `PacketQueue::get` takes
+the oldest among equal priorities; an LBT refusal re-queues the ACK ahead of its peers (`requeueOutbound`, §26). Pinned
+by UNIT-POOL-002 and UNIT-POOL-005. The room server's reply goes at the last ACK copy's delay (0, or 300 with
+multi-ACK). Companion and sensor CLI replies have no ACK before them. Kept: the 300 ms multi-ACK spacing (two copies
+should not share one interference burst), the room server's `PUSH_NOTIFY_DELAY_MILLIS` after login and the 3 s
+return-path retry in `BaseChatMesh::handleReturnPathRetry`. Not yet measured on air: planned A/B with DMs (ACK
+delivery and round-trip time), plus the LBT lines for replies deferred right after delivery.
+
+## 35. Frozen backoff: a busy channel pauses the count, it does not restart it (2026-12-20; kept 2026-12-21, ADR 0019)
+
+**Why.** A CoreScope dump (12-04..12-20): about 17 repeaters in one city moved from upstream firmware to
+ZephCore 1.19.1 in two waves (12-10/12 and 12-16/17; dated by their per-hop delay and the FEAT2 advert tag). At every
+observer there they are now the last to forward: mean 1.4-6.3 s from hearing the previous hop to hearing them, p90 6-13
+s, against -1..+1 s for the upstream neighbours. Their copies are decoded about twice as often as before the switch
+(per observer x1.3-1.9, per-node median x1.8-2.5) and the upstream neighbours' decode share did not fall against far
+controls, so going last costs the others nothing; the cost is the tail. The cause in the code: every reception end
+after a busy reading draws a fresh `getCADFailRetryDelay()` from the full window (§19-§21). In a burst of 15-20
+copies a node that draws late in one gap starts again at the next, with no credit for the gaps it already waited
+through, so a loser keeps losing until the burst ends. HU ZephCore nodes in sparser areas (repeater B)
+are mid-pack, so it is density, not version.
+
+**What it does.** 802.11 DCF's other half (§19 took the first: count from the end of the busy period): the count
+freezes while the channel is busy and resumes with what was left.
+- `Dispatcher::noteBusyAt(now)` at the first busy verdict (hold-rx, final gate, LBT refusal) keeps the time the count
+  was stopped and the reception end it ran from (`getLastRxEndMillis()`, if under 2 s old). Later verdicts before the
+  next reception end leave it alone: the timer fallback fires repeatedly inside one long reception (a hold-rx every
+  60-200 ms), and the first flash build took the last of them as the stop, which inflated every remainder to the
+  window cap (`retry=228` with `win` 19 on repeater A, 13:08 UTC); UNIT-DISPATCH-034 pins it. The stop is the hold's
+  due time when a hold set after that reception end has run out, not the moment the loop noticed: with back-to-back
+  packets the start estimate can fall before the count's start, and a late wake then grew a remainder by a slot
+  (24 -> 36 ms, second build); UNIT-DISPATCH-035.
+- At the next reception end (`checkSend()`'s `rx-end` branch), `frozenRetry()` takes the start of the reception that
+  ended (`Radio::getLastRxStartMillis()`: end less `getEstAirtimeFor(len)`; `LoRaRadio` keeps end and length in one
+  atomic word, `_rx_last`, so the RX callback does no float maths and a reader never pairs one packet's end with
+  another's length). Remainder = stop time - max(reception start, count start), rounded up to whole slots, at least
+  one, at most the window (`Mesh::getLbtWindowMs()` = slot x `lbtWindowSlots()`). The hold runs from the reception end
+  as before.
+- Fresh draw instead when the start is unknown (a CRC/header error: about 22% of receptions on repeater A, and the 45%
+  of busy readings that are undecoded energy end on the timer fallback anyway), when the reception began after the
+  stop (not the one that stopped the count), or with no count start.
+- A transmit that gets out, or an empty queue, clears the frozen state. The forward's first wait is unchanged (one
+  draw from the reception end, §21).
+
+The remainder never grows: each new one is measured from a later reception start, so a node that keeps losing comes
+back with fewer slots each time and goes first once it is down to one or two. Nodes that froze on the same reception
+keep the spread of their original draws (their remainders are those draws less a common start), so ties are no more
+likely than in the first gap; a fresh contender draws the whole window and lands behind them. What is unchanged: a
+busy reading is never transmitted over; `cad.ceiling`, the starvation relax and the stuck-RX recovery.
+
+**Trial switch (removed 2026-12-21).** The A/B builds had `set lbt.freeze off|on|ab` (RAM only; `ab` on when
+`(uptime_ms / 1200000)` is even). After the A/B the switch, its CLI and its callbacks were removed; the freeze is always
+on. The `rx-end` LBT line keeps `fz=`: `y` resumed a frozen remainder, `n` drew afresh, `-` nothing was frozen. Host
+tests UNIT-DISPATCH-030..032, 034, 035 (033 tested the switch and went with it).
+
+**A/B on repeater A (2026-12-20 13:16 to 12-21 13:10 UTC).** Image `frz-20261220c` (`build-bl-frz`), `lbt.freeze ab`, no
+reboot, 72 blocks (36 on, 36 off), first 30 s of each left out; 1635 flood sends on, 1447 off. Pulled from diagsink, deduplicated.
+- Flood `q` at `clr`: on p50 1511 / p90 3721 / max 21736 ms, off 1572 / 3660 / 10786. Under 30+ receptions per
+  minute (70% of sends): on 1643 / 3909, off 1716 / 3891.
+- Paired blocks (each on block against the off block after it, flood median): on lower in 25 of 36, sign test
+  p = 0.03, median pair difference -111 ms; a block bootstrap of the pooled medians gives -61 ms, 95% CI -265..+137.
+- So the median falls about 60-110 ms (4-7%) and the p90 does not move. The expectation above (tail falls, median
+  barely) was wrong: with ~7 contenders per gap repeater A rarely loses many gaps in a row, and the gain shows as many
+  slightly earlier sends. A denser site should see more.
+- No cost seen: RX error share 23.1% in both arms; busy CAD followed by an errored reception 26.0% on, 25.1% off;
+  busy share of LBT checks 72.5% / 71.4% (resumed remainders are short, so slightly more CADs per send: mean refusals
+  before `clr` 3 vs 2). `final` re-queues 15 on / 10 off (Fisher p = 0.55). One `ceiling`, in an on block: a jam with
+  51 receptions in 22 s while newer, higher-priority packets kept jumping the queue (`qa` 21.5 s over several
+  packets); the pre-A/B image had a 26.6 s maximum streak over 45 h, so it is not the freeze.
+- `fz=y` on 41% of rx-end wakes in on blocks; the rest drew afresh (undecoded energy, an RX error, or a reception that
+  began after the stop).
+- Decision 2026-12-21 (architect): keep, always on, no setting (ADR 0019).
+
+**To check with the A/B data (2026-12-20; all closed 2026-12-21).** Ideas from 802.11's MAC, none implemented; decide each from the
+repeater A LBT logs of this A/B before writing code.
+1. *Ties under freezing.* Freezing keeps the order and spacing of the nodes it stops (every node subtracts the same
+   reception start), so nodes do not converge; but two nodes that drew the same slot stay tied and collide once when
+   they come out, where a fresh draw would usually have split them. Expected about two tied pairs per burst for 10
+   nodes in a 22-slot window. Check: RX error share and `lbt.stats` `rx` (busy followed by a real reception) in on vs
+   off blocks. If on is worse: add rand(0..2) slots to each resumed remainder. **Closed 2026-12-21:** no sign of
+   ties in the A/B (RX errors 23.1% both arms, busy-then-error 26.0% on vs 25.1% off); no jitter added.
+2. *No backoff after our own transmit (802.11 post-backoff).* From the code, `Dispatcher::loop()` sets no hold when
+   a transmit completes, so a second packet already due gets its CAD at once while every neighbour is only starting
+   its count from our end: we win back to back. Upstream does the same (`Dispatcher.cpp` 100-106, b65500ed: no hold
+   unless the duty budget is low). **Confirmed on air 2026-12-20** (repeater A diagsink 11-20..25, 26138 own transmits): 88.9% are followed by a reception first, but 11.1% by our own next
+   attempt with nothing heard between, a fixed 30-47 ms after our TX end (TX-done latency + CAD, no draw): `clr` 4.5%
+   of all transmits (sent back to back, gap p50 32 ms), `busy` 6.6% (a neighbour with a 1-3 slot draw started first,
+   p50 47 ms). Our CAD at about slot 2-3 of the neighbours' count is where their early draws land, so those 4.5% risk
+   a clash as well as capturing the gap. Proposed: when a transmit completes with more queued, hold one draw from our
+   own TX end (`holdTxUntil(end + getCADFailRetryDelay())`), so we contend like everyone else; cost about W/2 slots
+   (~84 ms on repeater A) for a second queued packet. **Not pursued (decided 2026-12-20):** it adds delay where the goal
+   is cutting ZephCore's per-hop delay (about +0.1-0.5 s for the 4.5% back-to-back sends, +5-20 ms averaged over all
+   forwards), the benefit is fairness to neighbours plus collisions repeater A cannot see, and upstream behaves the same
+   (no post-TX hold). Revisit only with evidence that our back-to-back sends cause collisions at other receivers
+   (e.g. RX errors at a CoreScope observer near repeater A, timed against our `clr` lines).
+3. *A smaller window for urgent packets (EDCA access categories).* The queue orders by priority, but a due packet of
+   any type draws the same window. ACKs, path returns and direct forwards could draw a smaller one than floods (the
+   12-07 live test lost about half the direct ACKs). Check: per-hop `q` and LBT waits of route=D and type 3/8 lines
+   against floods. Measure separately from the freeze A/B.
+4. *Size the window by idle slots (Idle Sense, Heusse et al. 2005; research, not the standard).* Tune the window so
+   the mean idle slots between transmissions hits a target, measured locally from CAD clear/busy and the rx-end
+   timeline, instead of the duplicate EMA. Largest change; only if the data says the window size is the problem.
+   Check: idle gap lengths between `rxend` and the next start, against `get txdelay` win.
+5. *A longer wait after a corrupted packet (EIFS).* A CRC error is often two copies of one flood colliding, so more
+   copies are probably on the way; a larger draw after an error (or freezing as if decoded) may suit. Check: what
+   follows `rxend err` within one airtime (another reception? our CAD busy?); `fz=n` share after errors.
+6. *Know how long the channel will be busy (the duration field).* During a reception the fallback timer wakes the loop
+   every 60-200 ms (`hold-rx`); the decoded header's length gives the end, so one wake would do. Power and wake-ups
+   only, nothing on air. Check: `hold-rx` lines per reception.
+**Offline results for 3-6 (2026-12-20,** repeater A diagsink 11-20..25, 851k LBT events, and 12-17 12:00..12-20 12:00,
+305k events with zero reply delays (§34); the two sets agree):
+- *3, smaller window for urgent packets: not needed for direct packets.* Direct TXT/REQ/RESP already go almost at once:
+  LBT wait p50 23-24 ms, p90 0.35-0.8 s, 87-92% sent without a refusal (Dec). They rarely meet a flood burst. Flood
+  ACKs and PATHs wait like every flood (LBT wait p50 1.3 s / 1.7 s; PATH sent without a refusal only 24%), and their
+  queue priority 0 (§33) does not shorten LBT contention. A smaller window for flooded ACK/PATH is possible, but
+  nothing shows that their delay is what loses ACKs (the 12-07 losses were direct ACKs, which wait 24 ms here). Not
+  pursued.
+- *4, Idle Sense: not pursued; revisit after the A/B only if the median, not the tail, is still the problem.* Inside
+  bursts the idle gap between frames is p50 9.2 slots, mean 16.7 (Dec; Nov 9.1 / 16.1), against a rough saturated
+  optimum of sqrt(Tc/2) = 3 slots (Tc = median airtime 213 ms = 17.8 slots). The gap is overstated: undecoded energy
+  (45% of busy readings, LLD 03 §19) is not in the timeline. After a retry drawn from a reception end, another frame
+  starts first 64%, CAD busy 23%, we send 14%: about a fair share with ~7 contenders, and the next start after an end
+  is p50 86 ms (7 slots), about the mean of our 14-slot draw. Idle Sense converges only when every node runs it; in a
+  mostly upstream mesh, shrinking our window mainly takes gaps from the neighbours.
+- *5, a longer wait after an RX error: not pursued.* After an error the other half of the collision is often still
+  on air (next decoded start p10 -31 ms, i.e. before the error's end), so the retry CAD reads busy 37-38% (22-23%
+  after a decoded packet) and clear 5% (13-14%). LBT already catches it and a busy CAD costs one CAD; a longer wait
+  would save CADs, not delay.
+- *6, one wake per reception: not pursued.* During a deferral the fallback timer wakes the loop p50 3 times per
+  reception (p90 5-6), about 0.4 extra wakes/s; CPU time is negligible beside RX current. Its only real cost is log
+  volume in LBT builds (74k `hold-rx` lines in 3 days).
+
+Not transferable: doubling the window after a collision (needs a missing ACK; floods have none, and 802.11 does not
+double for broadcasts either), RTS/CTS (unicast reservation), fixed-timing standard ACKs (new frame on air, breaks
+byte compatibility).
+
+## 36. Window floor 16 slots: a same-slot tie costs the packet at a two-path node (2026-12-21, issue 137)
+
+**Report.** GitHub issue 137 (xejarque, 2026-12-18, MeshBench 0.5.0, SF8/62.5): a diamond Alice -> Relay, Relay2 -> Bob,
+Bob hearing only the relays. 1 of 9 floods both relays sent in the same 10 ms step, 116 ms after the reception, and
+Bob decoded neither. Checked against the code: every forward waits `computeForwardDelay()`, one
+`slot * (1 + rnd % W)` from the stamped reception end (§21); the slot is one CAD plus turnaround, so a node one slot
+later sees the earlier preamble, and two in the same slot both read clear. Jitter inside the slot does not help (a
+CAD only sees a transmit that started before it). With W = 10 (the floor, also before warmup) two forwarders tie
+1 in 10; §21 counted a tie as one airtime, true for the channel, but at a node whose only paths are those two it is
+the packet. Field match: 44-47% of repeater A/repeater B CRC errors were same-flood copies colliding 0-200 ms after the
+previous copy (survey 2026-11-26).
+
+**Upstream** (`examples/simple_repeater/MyMesh.cpp`, ff1d5a12): `getRetransmitDelay()` = `nextInt(0, 5*t + 1)`,
+t = airtime x `tx_delay_factor` (0.5): continuous over 0-2.9 s at SF8/62.5, ties only within a preamble-detect time
+(~2%), median wait about ten times ours. SNR ordering (issue option 2) was checked by the reporter: 11% vs 11.5% at
+equal SNR, so not used.
+
+**Change.** `LBT_BACKOFF_SLOTS` 10 -> 16 (architect, 2026-12-21). Two forwarders tie 6.3% (was 10%); with 4
+contenders the lowest slot is unique 86% (was 81%). Cost: mean first draw 8.5 slots instead of 5.5, +36 ms at
+SF7/62.5 kHz (12 ms slot), +60 ms at SF8/62.5, only where `2·est + 2 < 16` (est under 7: sparse sites, and every
+node for its first four forwards); repeater A (est 5.9-6.5) had 13-15 slots, now 16. A frozen remainder (§35) is capped
+by the same window. 20 slots (5%) was weighed and left: twice the delay for one more point. Not measured on air yet.
+
+## 37. The duty-cycle exemption covers the node's own admin packets only (2026-12-24, audit 05 item 3.6)
+
+**Before.** With the budget under half an MTU's airtime, any due REQ, RESPONSE, ANON_REQ or CONTROL in the queue opened the
+gate, relayed ones included, and `getNextOutbound()` then sent whatever had the best priority. Flood requests and logins
+are about a third of the airtime in the CoreScope data (ADR 0018), so a busy repeater went on relaying over its budget.
+The reason given for the exemption (§13) is that the node itself stays reachable.
+
+**Change** (the maintainer's decision). `Packet::_zc_own` is set in `sendPacket()` and cleared in `queueRetransmit()`, the one place
+every relayed packet but an ACK goes through (a forwarder's other side included). `txBudgetAllowsSend()` returns the queue
+index of the node's due admin packet with the best priority, and over budget `checkSend()` takes that one only
+(`PacketManager::getOutboundPriority()` is new, for the re-queue after an LBT refusal). The rest wait for the refill, as
+all packets do upstream (0ec90837: no exemption at all).
+
+- **Cost.** Behind a repeater that has used its budget, requests and replies now wait like other traffic: from an empty budget
+  about 4 s per packet at SF7/62.5 kHz and 10 %, and those that do not fit the queue are dropped.
+- **Not exempt, before or now:** the reply to a flooded login or request (type PATH) and a CLI reply (TXT_MSG). They wait their
+  turn by priority. Widening the list was not part of the decision.
+- A relayed ACK is sent with `sendPacket()` and so counts as own; an ACK is not an admin type, so it is not exempt.
+- UNIT-DISPATCH-037 (relayed: waits), 038 (own: alone, best first, keeps its place after a refusal); both fail on the old
+  rule. 008 (own packet passes) is unchanged. Not run on hardware.
+
+## 39. `sort_array` in 16 bits (2026-12-24, audit 05 item 6.2.4)
+
+`BaseChatMesh::scanRecentContacts()` sorts indexes into the contact table. They were `int`, upstream's type; `uint16_t` saves 716 bytes
+on a companion with 350 contacts. Fenced, as the file is shared.
+
+## 40. Shared secrets: a cache of 8 in place of one per contact (2026-12-24, audit 05 item 6.2.6)
+
+Upstream keeps the ECDH secret of every contact in `ContactInfo` once it has been calculated: 32 of a contact's 184 bytes, 11.4 KB at 358
+slots. It was never saved, only recalculated after a reboot. `SharedSecretCache` keeps the 8 used last for the whole table (580 B).
+
+- **Cost of a miss:** one X25519, 30.4 ms on an nRF52840 and 13.1 ms on an ESP32-S3 (`crypto_bench`, 2026-08-03), on the main thread. A
+  sent text or request needs one. A received datagram for our one-byte hash needs one per contact with the sender's byte (1.4 on
+  average at 350 contacts, `MAX_SEARCH_RESULTS` at most); `MacFailThrottle` bounds what junk can cost per source byte. The path return and ACK use
+  the secret already found. Channel messages, adverts and forwarding need none.
+- **Why 8:** it covers the contacts of a conversation and a polled repeater; 32 would cost 1.6 KB more, 0 would save 0.6 KB more and
+  recalculate for every message.
+- **Keyed by the peer's whole public key.** The cache remembers whose secrets it holds and empties itself when the node's identity changes
+  (`CMD_IMPORT_PRIVATE_KEY`). That command reloaded all contacts from flash for this, as upstream does, and lost contact changes that
+  were still waiting to be saved; the reload is gone. Entries do not move, so a returned pointer holds until 8 other peers have
+  been asked for.
+- `shared_secret_valid` is gone from the shared files (fenced). On PSRAM boards the contacts are in PSRAM and the cache is in DRAM: +0.6 KB there.
+- **RAM:** Wio Tracker L1 238,624 -> 227,680 B, T1000-E 218,016 -> 207,136, LR2021 EVK (450 contacts) 220,504 -> 206,432. The contact limits
+  of the boards without PSRAM are unchanged; a contact now takes 154 B, but the freed RAM stays free (decided 2026-12-24).
+- UNIT-SECRET-001 to 003 (more contacts than entries, least recently used, new identity). On three boards 2026-12-24, audit 05 section 8.
+
+## 41. One send wake, for the packet due first (2026-12-25, audit 05 finding 8.3)
+
+Upstream polls `loop()`; here a delayed packet needs a wake. Each role has one `tx_drain_work`, and every `notifyTxQueued()` replaces its
+delay. `sendPacket()` and `queueRetransmit()` asked for the packet just queued, and `checkSend()` returned without asking when nothing was
+due yet, so a packet could sit in the queue without a wake until any other event (a reception, a TX end) or the maintenance deadline (15 s on
+an idle repeater, the 5 s tick on a companion).
+- **Fix:** `Dispatcher::notifyNextDue()` asks for the earliest schedule in the queue, from both queueing sites and from `checkSend()` when only
+  later packets are queued. The waits under a hold, an LBT refusal or the duty budget are as before.
+- **Reproduced** on the LR2021 EVK repeater: a remote `advert` (due after 1.5 s) followed by its CLI reply (due at once) went out after 10.2,
+  13.5, 13.4, 13.4 and 13.4 s; with the fix after 2.2 s (airtime and the request included).
+- UNIT-DISPATCH-039 (every order of delays) and -040 (a second forward during the first one's wait); both fail on the old code.
+- **Effect on a busy repeater: small.** repeater A, 2026-12-24, 3437 sends: 53 were first looked at more than 100 ms late, 8 s in all, against
+  5479 s of waiting, because receptions wake the loop all the time. It matters on quiet nodes and for delays over a second.
+
+## 42. Where a forward's time goes on a dense node (2026-12-25)
+
+repeater A's LBT log of 2026-12-24 (diagsink, 23.2 h, 3437 sends, 39,140 receptions; a bench script). Drawn delay 88 ms on average,
+then 1594 ms until on air (p50 1296, p90 3662).
+
+| receptions during the wait | share of floods | mean wait | refused CADs |
+|---|---|---|---|
+| 0 | 26% | 53 ms (p50 24) | 0.1 |
+| 1 | 12% | 541 ms | 0.9 |
+| 2 | 7% | 1052 ms | 1.8 |
+| 3-4 | 17% | 1758 ms | 3.0 |
+| 5-8 | 30% | 2528 ms | 3.6 |
+| 9 and more | 8% | 4684 ms | 6.8 |
+
+- Each reception costs about half a second: its airtime (median 244 ms), the slot draw after it, and further CADs. By what the packet waited after:
+  a held reception 52%, the draw after a reception 23%, a refused CAD 16%, a header-less preamble 5%, our own transmit 1.4%.
+- The software adds little: p50 1 ms from due to the first look, main loop and work queue included; 3 ms from a reception's end to the draw.
+- False busy is not the cause (LLD 03 §24: under 0.5% of CADs). A `busy` line is stamped about 15 ms later than a `clr` line, so refusal rates
+  by time since the last reception show a step at 48 ms that is not real.
+- Waits over 10 s are bursts in which 2-6 of our own packets went first.
+What is left is policy, not a fault: a node that never sends over traffic it hears goes after neighbours that do (§35).
+
+**repeater A with the three fixes (2026-12-25, 07:56-10:00 UTC, 363 sends, 30.6 receptions/min).** Channel free: 18 ms from due to on air (24 before, LLD 03 §42). Overall 1546 ms mean, 1237 median,
+within the days before (1894 on the 24th at 35.8 receptions/min, 1487 on the 23rd at 36.3). CAD at the operating level: 2 false of 154 probes.
+
+## 43. Upstream port: 63 hops, one hash per ACK, short payloads (2026-12-27, upstream `786abf3c..a783b24a`)
+
+- **A flood stops at 63 hashes** (`fb0aab44`, `a9a9885a`). With 1-byte hashes the byte limit alone (64) let a 64th hash in. The count
+  field has 6 bits, so 64 spilled into the hash size: the packet went out as `path_len` 0x40, zero hops of 2 bytes, and any node whose
+  seen table had dropped it flooded it again from the start. `flood.max` cannot catch it: its default is 64 and the count
+  never passes 63. 2 and 3-byte hashes stop at 32 and 21. UNIT-CHAT-015.
+- **A multipart ACK is hashed as the ACK it carries** (`17fb8b9e`, issue 4177). The packet hash includes the payload type, so the multipart and the plain copy of one
+  ACK were two packets to the seen table. With `multi.acks 1` everywhere each relay forwarded both, 4 frames per hop
+  in place of 2, and the endpoint handled the ACK twice. Upstream's simulation (6 relays, not hardware): 26 frames down to
+  14; delivery at 10% loss per link 98.6% to 94.1%, at 30% 74.5% to 50.8%, because the accidental copies helped. `multi.acks` is 0 by
+  default. UNIT-CHAT-016.
+- **Fences gone, upstream has them now:** the TRACE header and whole-hash checks (`ba63c383`), the inner path of a PATH payload
+  (`a557c2fd`), and `sendFlood()` returning a refused packet to the pool (`033dd4e6`). `traceVisitsOk()` stays ours.
+- **CONTROL with no payload** (`ba63c383`): upstream text taken; ours never got there, as `Packet::readFrom()` refuses an empty payload.
+- UNIT-CHAT-015 and -016 fail on the old `Mesh.cpp`. Not run on hardware.
+
+## 44. `clear()` forgets every entry of a packet (2026-12-28, upstream `dc4de44a`)
+
+`importContact()` clears the advert from the seen table before it loops the packet back. The table can hold the same hash twice:
+`markSeen()` does not look for an existing entry, and an advert is marked when it is received and again when `shareContactZeroHop()` sends it.
+`clear()` stopped at the first match, so the import was dropped as a duplicate while the app got an OK. It happens when a contact is shared,
+deleted and imported again before 160 newer packets have pushed the entry out. A contact still in the list is not affected: its import is refused by
+the advert timestamp anyway. `importContact()` is the only caller of `clear()`. UNIT-PACKET-009. Not run on hardware.

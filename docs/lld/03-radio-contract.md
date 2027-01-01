@@ -15,7 +15,7 @@ The adapter that turns a Zephyr LoRa driver into a `mesh::Radio`, plus the SX126
 | `adapters/radio/LoRaRadioBase.{h,cpp}` | 546 + 2374 (1221 NLOC, 62 fns) | shared state machine and algorithms |
 | `adapters/radio/SX126xRadio.{h,cpp}` | 52 + 188 | SX126x hooks over `sx126x_ext.h` |
 | `adapters/radio/radio_common.h` | 305 | constants, RSSI/airtime helpers, CAD tuning constants |
-| `patches/zephyr/0003-lora-sx126x-native.patch` | 2028 (+1399/−89 lines, 9 files; 2026-12-08, rationale in §35) | SX126x driver: async DIO1, duty cycle + retention, RX-busy latch/grace/deadline, CAD first-class, FEM LNA select, RSSI calibration tables, Heltec 0x8B5, PA table |
+| `patches/zephyr/0003-lora-sx126x-native.patch` | 2015 (+1341/−84 lines, 10 files; 2026-12-28, rationale in §35, §48) | SX126x driver: async DIO1, duty cycle + retention, RX-busy latch/grace/deadline, CAD first-class, FEM LNA select, RSSI calibration tables, AGC registers 0x8B5 and 0x8A3, PA table |
 
 Not in scope: LR11xx (slice 4), LR20xx/SX127x (slice 5) — except where they share the contract below.
 
@@ -35,19 +35,18 @@ reported in stats). Everything else — adaptive CAD, RX-busy gating, duty cycle
 
 **Down (hardware hooks, subclass):** 7 core hooks every radio implements (`hwConfigure`, `hwCancelReceive`,
 `hwSendAsync`, `hwGetCurrentRSSI`, `hwGetRssiBurst`, `hwIsReceiving`, `hwSetRxBoost`), CAD hooks
-(`hwCadProbe/RxOutcome/RxTimeoutMs/SetPeakOffset/BasePeak/PeakMin/PeakMax`), hygiene hooks (`hwResetAgc`,
-`hwRecalibrate`, `hwNeedsAgcReset`, `hwHasDriftRecal`), `hwIsChipBusy`, `hwWakeupTimeUs`.
+(`hwCadProbe/RxOutcome/RxTimeoutMs/SetPeakOffset/BasePeak/PeakMin/PeakMax`), hygiene hooks
+(`hwRecalibrate`, `hwHasDriftRecal`), `hwIsChipBusy`, `hwWakeupTimeUs`.
 
 | Hook group | SX126x | SX127x | LR1110 | LR2021 |
 |---|---|---|---|---|
 | core (7) | all | all | all | all |
 | CAD (7) | all | none (no HW CAD) | all | all |
-| AGC reset | yes | — | — | — |
-| drift recal | — | — | yes | yes |
+| drift recal | yes (§37) | — | yes | yes |
 | `hwIsChipBusy` | yes | — | — | — |
 
-**Driver extension API:** `sx126x_ext.h` (created by patch 0003) — 16 functions (RSSI inst/burst, `is_receiving`,
-RX boost, FEM LNA, AGC reset, CAD probe/outcome/timeout, detPeak offset/base/min/max, duty-cycle restarts…).
+**Driver extension API:** `sx126x_ext.h` (from `patches/zephyr-new`) — 17 functions (RSSI inst/burst, `is_receiving`,
+RX boost, FEM LNA, CAD probe/outcome/timeout, detPeak offset/base/min/max, duty-cycle restarts…).
 Included from the driver-private directory via `CMakeLists.txt` (`zephyr/drivers/lora/native/sx126x`).
 
 ## 4. Execution context
@@ -57,7 +56,7 @@ Included from the driver-private directory via `CMakeLists.txt` (`zephyr/drivers
 - Driver DIO1 work queue → `rxCallbackStatic` (writes the SPSC ring, bumps counters, calls the RX notify callback that
   posts `MESH_EVENT_LORA_RX`).
 - `lora_tx_wait` thread (per adapter, 2 KB): waits on the TX poll signal with a budget of
-  `max(TX_TIMEOUT_MS, 2 x airtime + 1 s)`, publishes the completion latch, restarts RX.
+  `max(TX_TIMEOUT_MS, 2 x airtime + 1 s)`, publishes the completion latch, restarts RX. Priority above the main thread (§47).
 - Shared state across contexts: atomics (`_in_recv_mode`, `_tx_active`, `_tx_complete`, ring head/tail, counters);
   `_last_rssi/_last_snr` are word-aligned volatiles.
 
@@ -66,8 +65,7 @@ Included from the driver-private directory via `CMakeLists.txt` (`zephyr/drivers
 TX: `startSendRaw` (final `isReceiving` gate → `_tx_active` → configureTx → async send; LBT in-driver) → wait thread →
 latch → `isSendComplete()` consumes it. RX: `startReceive` (continuous or duty-cycled, sized from primary-source
 constraints) → DIO1 → ring. CAD: probe scheduling → probe (CAD_ONLY + explicit RX) → verdict → per-level stats →
-safety step / staircase (knee-seeking) → offset → `hwCadSetPeakOffset`. Receiver hygiene: silence + frozen-RSSI
-evidence → AGC reset (SX126x only); temperature drift (confirmed twice, post-TX quiet window) → recalibration
+safety step / staircase (knee-seeking) → offset → `hwCadSetPeakOffset`. Receiver hygiene: temperature drift (confirmed twice) → recalibration
 (LR families only).
 
 ## 6. Data owned
@@ -97,7 +95,7 @@ type), `helpers/LoRaConfig.h` (defaults). In: all four `main_*.cpp`, roles (via 
    override the staircase is suspended and only the starvation relax may step the *visitor's* offset.
 5. Duty-cycle windows honour `deaf ≤ (P − 2D − 1)·Tsym` and `2R + S ≥ (P + 14)·Tsym`; RX gain and TX modulation
    registers stay in the retention list (set once at init).
-6. AGC reset only on families that have the fault (SX126x); drift recal only on families that specify it (LR).
+6. No AGC reset on any family (§36); drift recal on every family but the SX127x (§37).
 
 ## 10. Known debt
 
@@ -265,7 +263,7 @@ produce: a seed, or a median `NOISE_FLOOR_CONFIRM_DB` (6) or more below the floo
 A genuinely quieter channel confirms itself; a dip does not. Cost: one 10 ms sleep of the mesh thread on such
 ticks only (RX completion runs on the driver's work queue). Counted as `c` in `get cad.stats`; readings still below
 the thermal minimum after that are dropped and counted as `l`, and the tick is retried like a refused burst. The CAD
-probe and the stuck-AGC evidence use the confirmed value. The threshold is narrow-band-safe: at BW <= 41.7 kHz the
+probe uses the confirmed value. The threshold is narrow-band-safe: at BW <= 41.7 kHz the
 thermal minimum is below -127, so an empty-code read there is caught only by the confirmation. After warm-up, samples ≥ floor + 14 dB are rejected, except every 16th tick, so new
 interference or an antenna change is still tracked; the EMA's 1/8 weight damps isolated spikes. The step rounds to
 nearest with a sign-aware half: plain `>>` biases down (−1>>3 = −1, +1>>3 = 0), and plain `/` has a ±7 dead zone.
@@ -311,7 +309,7 @@ BW31.25 sits ~3 dB below BW62.5), because a fixed rail pinned narrow presets hig
   steps (512 s), so the LR2021 is probed too (not hardware-verified at the time; corrected in slice 5).
 
 **Receiver hygiene.**
-- *Stuck AGC.* Semtech's remedy (warm sleep + recalibration) is not in the datasheets. A periodic reset fires most
+- *Stuck AGC (removed 2026-12-21, §36; kept here for the measurements).* Semtech's remedy (warm sleep + recalibration) is not in the datasheets. A periodic reset fires most
   on busy channels, where a received packet has just proved the AGC works. Arduino's `agc_reset_interval` shipped
   defaulted to 0. The reset is not free: it fires at the *end* of a silence, which is when traffic resumes, and a
   packet was lost 92 ms after the re-arm (T1000-E, 2026-08-23). So silence is a prerequisite and a frozen floor
@@ -322,9 +320,9 @@ BW31.25 sits ~3 dB below BW62.5), because a fixed rail pinned narrow presets hig
 - *Board temperature.* The MCU die sensor is used, not the radio's junction: reading the radio during its
   duty-cycle sleep wedged the LR1110 BUSY-high 7 times in 47 min (12-18 s deaf each, one packet lost, 2026-08-23),
   and the junction sensor also sees PA self-heating.
-- *Timing.* The recal waits `IMAGE_CAL_TX_QUIET_MS` after a TX and confirms on a second reading. Temperature is
+- *Timing.* The recal confirms on a second reading (it also waited 60 s after a TX until 2026-12-21, §37). Temperature is
   read hourly; at 15 s that was 240 chip commands an hour.
-- *Family gating.* Only the SX126x has the jammed-AGC fault (Semtech's remedy and Arduino's `agc_reset_interval` are
+- *Family gating (AGC reset, removed: §36).* Only the SX126x has the jammed-AGC fault (Semtech's remedy and Arduino's `agc_reset_interval` are
   both SX126x-era; neither the LR11xx UM nor the LR2021 DS describes one). On a T1000-E (2026-08-23), the 60 s after
   an AGC reset carried a 7.4% packet-miss rate against 0.6% elsewhere, and one deaf stretch began at one reset and
   ended at the next.
@@ -340,9 +338,10 @@ BW31.25 sits ~3 dB below BW62.5), because a fixed rail pinned narrow presets hig
 `lora_config()` call is skipped. The driver already holds a valid configuration for the target direction from an
 earlier cycle (RadioSetRxConfig / RadioSetTxConfig with TxTimeout 4000), and `Radio.Rx(0)` / `Radio.Send()` use those
 register values directly. That avoids the modem_acquire -> modem_release -> `Radio.Sleep()` round trip, about 5 ms on
-every TX/RX transition. It is not used for loramac-node: there `Radio.SetTxConfig()` and `Radio.SetRxConfig()`
-configure disjoint internal state (TxTimeout included), so skipping either on a direction change leaves that state
-uninitialised.
+every TX/RX transition. Since 2026-12-14 it covers the SX127x too: the LoRa Basics Modem backend keeps one modem
+config for both directions. The loramac-node backend it replaced was excluded, because there `Radio.SetTxConfig()`
+and `Radio.SetRxConfig()` configured disjoint internal state (TxTimeout included), so skipping either on a direction
+change left that state uninitialised (LLD 05 §23).
 
 ### `adapters/radio/radio_common.h`
 
@@ -362,7 +361,7 @@ share exactly. The hard constraint is the display: a remote CLI reply is capped 
 and has to hold the header plus three level lines, so no field may grow without bound. At one burst per 15 s a free
 counter passes 500 000 in three months; 8192 keeps it to four digits. The second reason: halving turns the totals
 into an exponential forgetting window, so they describe recent conditions and are not anchored to the channel at
-boot. The same idea as `CAD_STATS_DECAY_MS`, which halves the CAD counters on a timer.
+boot. The same idea as `CAD_STATS_DECAY_PROBES`, which halves the CAD counters every 1440 probes (§44).
 
 **Noise-floor retry is 5000 ms (`NOISE_FLOOR_RETRY_MS`).** A due sample that lands while the radio is mid-packet,
 transmitting or in its duty-cycle sleep window is retried on this deadline instead of waiting a full interval. The
@@ -510,6 +509,7 @@ Outcomes:
 | `rx-end` | busy gate | a reception ended while a deferral waited for it; `retry` is the backoff from now (LLD 02 §19) |
 | `rxend ok len= air= rssi= snr=`, `rxend err` | RX callback | a reception ended (decoded / CRC or header error), uptime of the callback; printed by the mesh thread on its next `recvRaw()` |
 | `fpre n=` | busy gate (SX126x) | `t` is when the RX-busy gate first saw a preamble that then gave no header within the grace (foreign sync word or failed sync); `n` such preambles since the last line, only the latest time kept. Printed with the `rxend` lines (§19) |
+| `txfail`, `txfail-drop` | `loop()`, transmit accepted but not sent | first failure: the packet is queued again, the next line for it is the retry / second failure: dropped (§38, 2026-12-22). No `U: TX` line belongs to that attempt |
 | `relax`, `relax-max` | 60 s starvation | CAD relaxed one step / already at its least sensitive step |
 
 Lines start with `LBT ` and contain neither `U: ` nor `-> `, so mctomqtt neither takes them for packet lines (its
@@ -835,7 +835,9 @@ and in the RX phase of a duty cycle it sent SetSleep and then Calibrate(ALL) wit
 refuses them there, the AGC reset did nothing but restart RX. It now issues SetStandby(STDBY_RC) first. The TX_DONE
 handler does the same before SetSleep, because the chip is in FS then (fallback mode 0x40); only with
 `CONFIG_LORA_SX126X_NATIVE_SLEEP`, since without it nothing is sent and FS is the wanted state. Whether the chip
-tolerated the old order was never measured; the change makes the sequence the documented one.
+tolerated the old order was never measured; the change makes the sequence the documented one. Since 2026-12-21
+(Zephyr `8f30dfc72ac`) the chip sleeps only through device runtime PM, which no ZephCore build enables: the
+standby-before-SetSleep moved into `sx126x_suspend()`, and after an operation the chip rests in STDBY_RC (§35; in FS after a transmit or a packet, §45).
 
 **SNR in quarter dB.** The Zephyr RX callback carries `int8_t` dB and the driver floored the chip's quarter-dB value
 (-9.25 dB read -10), so every SNR we put on the wire (`Packet::_snr`, stats, companion frames, all x4) was a
@@ -879,10 +881,10 @@ of the undocumented register 0x08B5 (MeshCore PR#1398). It was written by the ad
 sleep and RX duty cycle sleeps the chip between windows, so the bit reverted within moments; on two V4/V4.3
 repeaters the register read 0x04 where 0x05 was expected. PR #114 (lygris) moved it into the driver:
 `sx126x_apply_heltec_rx_patch()` runs while the chip is awake and locked, in `sx126x_chip_init()` and at the end of
-`lora_config()`; `sx126x_install_retention_list()` adds 0x08B5 as the third entry (of four the chip allows), so it
-survives warm sleep, and the AGC reset path, which reinstalls the list after Calibrate(ALL), sets it again. SPI and
-list errors now fail init and configuration; the void AGC reset logs them. The retention debug check expects n=3
-with 0x08B5 when the option is on. Host tests UNIT-HELTEC-001..004 compile the helpers out of patch 0003 against a
+`lora_config()`; `sx126x_install_retention_list()` adds 0x08B5 as the third entry (of four the chip allows; since §48 it is 0x08A3 instead), so it
+survives warm sleep. (The AGC reset, which reinstalled the list after Calibrate(ALL), is gone since 2026-12-21, §36.)
+SPI and list errors now fail init and configuration. The retention debug check expects n=4
+with 0x08A3 (0x08B5 before §48) when the option is on. Host tests UNIT-HELTEC-001..004 compile the helpers out of patch 0003 against a
 fake SPI and warm sleep. The public `sx126x_apply_heltec_reg_patch()` and the ops table's `post_begin` entry, which
 had no other user, are removed. Hardware: 0x05 held across boot and transmissions on the two repeaters; no AGC
 reset happened in that window, so the post-calibration path is covered only by the tests.
@@ -1155,7 +1157,7 @@ Not committed when written. The Dispatcher side and the reasons are LLD 02 §27.
   cancel and full config, and stays set until a config with LBT has been accepted, so a failed restore is retried
   at the next configure instead of leaving later sends without LBT.
 - **Cost.** Two full configs and an RX restart per forced send, a few a day at the default (LLD 02 §27).
-- **SX127x** (loramac-node) has no driver LBT: `startSendRawNoLbt()` is a plain send there and changes no config.
+- **SX127x** (LoRa Basics Modem backend) has no driver LBT: `startSendRawNoLbt()` is a plain send there and changes no config.
 - **Counters.** A send without LBT is not counted as `clr`; the Dispatcher counts it as `ceil:`.
 - **Hardware (2026-11-20).** repeater A (RAK3401, SX1262), 22 h on the build: 7 forced sends. After each one the next
   `busy` refusal (driver CAD) came 0.3 to 25.6 s later and the next reception 0.6 to 1.4 s later, so the restore
@@ -1255,7 +1257,8 @@ Patch `0003` carried its own state machine (atomic state word, CAS entry, messag
 conflicted in 15 places, almost all of them that machine against code upstream no longer had.
 
 **Structure (hybrid, ADR 0016).**
-- `0021-lora-radio-hooks` owns `lora_radio.{c,h}`: `lora_radio_config.work_q` (our per-radio DIO1 queue),
+- `0021-lora-radio-hooks` owns `lora_radio.{c,h}`: `lora_radio_config.work_q` (our per-radio DIO1 queue; upstream's
+  `lora_radio_data.irq_workq` since 2026-12-13, see §35),
   `lora_radio_op_begin/_end/_abort`, `lora_radio_register_waiter`, `lora_radio_rx_restart` exported and the
   waiter struct in the header, `LORA_RADIO_OP_CAD` with `ops.irq_other`, duty-cycle periods in microseconds (ms
   rounding grew the sleep by up to 1 ms against a catch budget sized in symbols), RX re-armed before the async
@@ -1268,7 +1271,7 @@ conflicted in 15 places, almost all of them that machine against code upstream n
   Notes on every IRQ status read (`sx126x_zc_irq_note()`, from the driver's `irq_get`): CAD_RX signal and resolution,
   the HEADER_VALID latch (in a reception only, no terminal bit), terminal resets, the duty-cycle restart count.
 - `0003` keeps the chip code: the ops (`rx_start` / `rx_duty_cycle_start` clear IRQ_ALL, reset the gate and
-  re-apply the RX gain; `rx_prepare` calibrates on a fresh duty-cycle entry; `rx_read` keeps the zombie, zero-length
+  re-apply the RX gain; `rx_prepare` is upstream's since §36; `rx_read` keeps the zombie, zero-length
   and header-without-CRC rejections; the sleep op issues STDBY_RC before SetSleep), errata, FEM, AGC/retention, CAD
   tables, and the chip-level extension API. `sx126x.c` went from +2369/-306 to +1216/-81 against upstream.
 - The adapter (`LoRaRadio`, `LoRaRadioOps`) is unchanged. The interrupt work now holds the radio mutex throughout.
@@ -1317,7 +1320,7 @@ Layout: the driver data starts with `struct lora_radio_data common`, then `struc
 SX126x ops table, the parked-RX watchdog (its fields moved to `struct sx126x_data`) and the `sx126x_ext.h` wrappers.
 
 Change in common behaviour: an in-place switch to new duty-cycle periods now takes the running reception out with the
-radio's `stop` op (SX126x: raw NSS wake when BUSY, then STDBY_RC) before re-arming; the SX126x used to send the NSS
+radio's `stop` op (SX126x: raw NSS wake when BUSY, then STDBY_RC, checked: §35) before re-arming; the SX126x used to send the NSS
 wake alone. `send_async` refuses a zero-length payload (the LR11xx did, the SX126x did not).
 
 Tests: `tests/support/lora_radio_zc_fakes.h` is one fake environment for both test files (lora_radio primitives,
@@ -1345,7 +1348,8 @@ off-channel interference"; opt out with `-D SX126X_REGISTER_PATCH=0`). `CONFIG_Z
 now `default y if DT_HAS_SEMTECH_SX1262_ENABLED`, and the six `board.conf` lines that set it (§23) are gone. The
 devicetree gate matches upstream's scope: SX1262 only, not SX1261/SX1268/LLCC68 (no ZephCore board has those) or
 the STM32WL (`st,stm32wl-subghz-radio`, LoRa-E5). The symbol keeps its name; the driver (patch 0003, §23) is
-unchanged: the bit is set while awake and locked, kept by the retention list (n=3) and set again after AGC reset.
+unchanged: the bit is set while awake and locked, kept by the retention list (n=3). Since 2026-12-21 it replaces the AGC reset (§36).
+Since 2026-12-28 the option clears 0x08A3 instead (§48).
 Cost on the boards that gain it: the third retention entry and two SPI transfers per configure. Not measured on
 hardware here.
 
@@ -1367,8 +1371,9 @@ operation handling" below.  The driver supplies lora_radio_ops; lora_radio_zc.c
 adds the operations ZephCore needs on top of upstream's:
 
   * DIO1 handling on a work queue, one per instance with its own stack,
-    defined with the instance and passed in sx126x_hal_config (a node can
-    carry two radios); lora_radio runs its interrupt work there.
+    defined with the instance (a node can carry two radios); lora_radio runs
+    its interrupt work there through upstream's lora_radio_data.irq_workq
+    (since 2026-12-13; before, 0021's own lora_radio_config.work_q).
 
   * RX duty cycle -- the .recv_duty_cycle_async slot of the lora.h 0.9.0 API,
     with Rx-gain retention across warm sleep (the retention list, DS Sec 9.6),
@@ -1516,6 +1521,10 @@ the ~273 s SF12/BW7.81 bound to ~11 s.
 
 ### Scale the chip-side Tx timeout from airtime instead of a fixed 10 s
 
+Superseded 2026-12-13: the timeout is upstream's 2 x airtime + 100 ms since
+e7a567bcaba, and this hunk is gone (see "Rebased onto upstream's operation
+rework" below).  Kept for the reasoning against a fixed ceiling.
+
 sx126x_lora_send_async() programmed SetTx with a constant 10000 ms. DS section
 13.1.5 is explicit that when the Tx timer fires the transmission is stopped, so
 that constant is not a safeguard on slow presets -- it is a truncation.
@@ -1559,7 +1568,8 @@ Worse, it was self-amplifying: Calibrate(ALL) reverts image calibration to the
 DIO2 RF-switch role and resets StopTimerOnPreamble. Four of the seven steps in
 that branch existed only to repair the damage done by the second one.
 
-The AGC reset itself is NOT being removed. Semtech give warm sleep plus
+(Superseded 2026-12-21: the AGC reset and the Calibrate(ALL) on a fresh entry
+are both gone, §36.)  The AGC reset itself is NOT being removed. Semtech give warm sleep plus
 recalibration as the remedy for a jammed AGC, and sx126x_reset_agc() still does
 exactly that. What was wrong was the trigger. Firing on reception is
 anti-correlated with need: it runs most often on a busy channel, where the packet
@@ -1635,7 +1645,8 @@ might plausibly disturb it, and one that is off the packet path.
 The write itself is replaced by upstream main's sx126x_add_reg_to_retention(): a
 read-modify-write that cannot clobber an earlier entry and enforces the
 four-register capacity rather than assuming it, plus a bounds guard on the count
-byte so a blank or corrupt value cannot index past the buffer.  The register
+byte so a blank or corrupt value cannot index past the buffer (upstream's own
+bound since f99e39440bf, 2026-12-13; ours is dropped).  The register
 constant is renamed SX126X_REG_RX_GAIN_RETENTION_0 -> SX126X_REG_RETENTION_LIST
 to match.
 
@@ -1667,7 +1678,7 @@ with rather than the one about to be reapplied.  A healthy node logs
   retention[install]: list ok n=2 [0]=0x08AC [1]=0x0889
 
 (n=3 on boards with CONFIG_ZEPHCORE_SX126X_HELTEC_REG_PATCH, whose third
-entry 0x08B5 the check also verifies)
+entry 0x08A3 the check also verifies)
 
 at boot and "retention[dc-rx]: ok gain=0x.." on the first duty-cycled packet and
 every 64th after that; a broken one warns on the first packet following a sleep
@@ -1693,6 +1704,9 @@ Only 500 kHz presets are affected; ZephCore defaults to 62.5 kHz, but `set bw
 500` reaches it.
 
 ### Report an unsupported bandwidth instead of substituting 125 kHz
+
+Since 2026-12-13 upstream carries the exact bandwidths (9e75f7fe8f2) and this
+patch no longer has its own table.
 
 bandwidth_to_reg() and bandwidth_to_hz() returned a silent 125 kHz default for
 any enum they did not recognise.  Both now take an out-parameter and return
@@ -2037,7 +2051,8 @@ rather than reverting it:
   API table gains .config_gfsk under CONFIG_LORA_GFSK.
 
 CONFIG_LORA_GFSK is off in every ZephCore build, so sx126x_gfsk.c is not
-compiled and SX126X_IS_GFSK() is constant false.
+compiled and SX126X_IS_GFSK() is constant false.  (No longer so
+since 2026-12-22: ESP32 repeaters with a GDFU target select it, §39.)
 
 ### Rebased onto the SX1268/LLCC68 variants (2026-11-08, upstream eee6a309582)
 
@@ -2127,7 +2142,8 @@ AGC/retention, CAD tables and the chip-level extension API.
 Behaviour kept: transmit and CAD from a running reception, LBT with the
 reception restored on busy, the probe staying in Rx on a positive verdict,
 in-place re-entry of a running reception, the RX-busy gate and its bounds,
-the parked-RX watchdog, Calibrate(ALL) on a fresh duty-cycle entry only, the
+the parked-RX watchdog, Calibrate(ALL) on a fresh duty-cycle entry only
+(removed 2026-12-21, §36), the
 RX gain re-applied on every RX (re)start, standby before every SetSleep.
 
 Behaviour changed on purpose:
@@ -2149,6 +2165,133 @@ Behaviour changed on purpose:
   * Interrupt work runs under the radio lock throughout (upstream), so
     sx126x_is_receiving() finds the lock taken more often and then reports
     "receiving" while a reception is in flight, as before.
+
+### Rebased onto upstream's operation rework (2026-12-13, Zephyr 1b0463223f6, PR 130)
+
+Upstream reworked the native operation handling between add26c03d61 and
+1b0463223f6 (#127687): a CAD op and back-to-back RX hooks in lora_radio.c
+(17ce58d7aed, 033607b106a), tx_start with a timeout and TX timeouts from
+airtime (e7a567bcaba), rx_start with a `continuous` flag and host timeouts for
+blocking RX (24e1436213e), the time on air shared in lora_radio.c with SF5/SF6
+and an unrounded symbol time (780e317dba5, bdfe0dc8fe7, 84648038db2), PM busy
+marked between op begin and end (8761687469e).  It also took fixes this patch
+carried.  0003 and 0021 no longer applied; PR 130 (Marek Matej) ported both.
+
+What this patch dropped, because upstream now has it:
+  * The scaled chip-side Tx timeout (subsection above).  The timeout is
+    upstream's rule, 2 x airtime + 100 ms, for the SX126x, LR11xx and LR20xx
+    alike (host test UNIT-SX126X-ZC-014).  MeshCore gives up on a send at
+    1.5 x its own airtime estimate (Dispatcher.cpp), so the chip timer is only
+    a backstop past that and nothing changes on air.
+  * The Sec 15.2 TX clamp hunk: d395e83d532 sets TxClampConfig on SPI radios
+    as the STM32WL backend did.
+  * The SF5/SF6 airtime hunk, and the exact-bandwidth table (9e75f7fe8f2;
+    the subsection on unsupported bandwidths below describes the signature
+    this patch used to carry).
+  * The retention-count clamp: upstream bounds the count byte (f99e39440bf,
+    returns -EIO), so the clamp to 0 behind it was unreachable.
+
+What changed in the interface: rx_start() takes `bool continuous`.  Passing
+the old 0 (which meant continuous) through would have armed a single
+reception.  The microsecond duty cycle keeps upstream's period bound
+(a37c39d314b rejects periods above the 24-bit timer), converted in 64-bit math.
+
+0021 now uses upstream's irq_workq, LORA_RADIO_OP_CAD and
+rx_rearm_before_callback instead of its own versions, and keeps the exported op
+primitives, the microsecond duty cycle, delivery of failed receptions and async
+RX that survives a timeout.  A CAD's interrupts go to irq_other: upstream's CAD
+handling ends the operation on the verdict, ours hands a clear channel straight
+to the transmit.  Moving our CAD onto upstream's cad_start needs upstream to
+keep the radio awake after the verdict; not done.
+
+Also in the range, untouched by us: bc8a481bbb7 sets the STM32WL SMPS clock
+detection (CLKDE, DS13105 3.9.1) at the end of sx126x_hal_reset() (lora_e5_mini).
+
+Bench, 2026-12-14, at e642f1831c7, on all three native radios: T1000-E
+(LR1110), XIAO ESP32-S3 + Wio-SX1262 and the LR2021 EVK LM20A, each A/B
+against its pre-PR image, bench channel at 2 dBm, companions.  Same results on
+both sides: direct and flood DMs all acknowledged at SF7, 150-character DMs at
+SF12/62.5 kHz (about 13 s on air, past the old 10 s floor) all acknowledged
+with the same packet counts, zero-hop adverts 120/120, CAD running on all
+three, and the same with rxduty 1 on all three.  Record:
+westchanges/e642f1831c7_2026-12-13.md §6.
+
+### Rebased onto device runtime PM (2026-12-21, Zephyr 69b0171c042, upstream 8f30dfc72ac)
+
+Upstream moved the SX126x's sleep into device runtime PM.  lora_radio_ops lost
+`sleeps`, `wake()` and `sleep()` and gained `void idle()`, which op_end() calls
+before it drops the runtime-PM reference op_begin() took; the PM action sends
+SetSleep on suspend and wakes the chip on resume; LORA_SX126X_NATIVE_SLEEP is
+gone.  Without CONFIG_PM_DEVICE_RUNTIME the references do nothing, so on every
+ZephCore build the chip now stays awake between operations (STDBY_RC after a stop or a CAD, FS after a transmit or a packet, §45), where it used
+to warm-sleep.  ZephCore radios are almost always in an operation (RX or the RX
+duty cycle); the gaps are a transmit's end to the next RX start and a
+configuration, milliseconds each.
+
+Upstream's claims all start from no operation.  lora_radio_zc.c also takes the
+chip out of a running reception for a CAD or a transmit (zc_claim()), with the
+chip possibly in the sleep phase of a duty cycle, and called the old wake() for
+that.  0021 keeps `wake` as a ZephCore hook in lora_radio_ops, called only there.
+For the SX126x it is the new sx126x_wake(): NSS-edge wake into STDBY_RC and the
+TCXO error clear, which is what sx126x_ensure_ready() did with native sleep on
+(the default, so the old behaviour); upstream's sx126x_resume() now calls it.  The
+LR11xx and LR20xx keep their wake() (standby, hardware reset if refused); their
+no-op sleep() became idle().  They have no PM device, so since
+2026-12-21 they call it themselves on a claim from rest (LLD 04 §22).  sx126x_suspend() keeps our SetStandby before
+SetSleep (DS §13.1.1).
+
+Upstream's `.rx_continuous = true` (1508fcdf573) is removed in this patch.  With
+it, a good packet in plain async RX is not followed by a new SetRx: the chip
+stays in continuous RX by itself, so the re-arm, its IRQ clear and the RX gain
+rewrite are skipped.  None of the three is needed by our code (the RX-busy gate
+clears on the terminal interrupt, irq_get clears every bit it read, the gain is
+only lost on a warm-start wake), and Arduino MeshCore re-arms after every SX126x
+packet (RadioLibWrappers.cpp, ff1d5a12), so the flag was benched before taking
+it.  RAK4631 companion receiving zero-hop adverts from the XIAO ESP32-S3, bench
+channel, 2 dBm, rxduty 0: with the flag 186/200 paced (1 s apart) and 101/120
+back to back, one run 1/20; with an image that differs in that one byte, 200/200
+and 40/40.  No loss was counted as a receive error, so the chip saw no header.
+In the other direction (the XIAO receiving with the flag) nothing was lost in 9
+runs.
+
+The cause is our own CAD probe (found 2026-12-21).  After a positive probe,
+lora_radio_zc_irq_other() arms a bounded Rx (cad_rx_arm, SetRx with a timeout)
+and gives the operation back as LORA_RADIO_OP_RX.  Such an Rx ends with its packet
+(DS §13.1.5, "Single mode with timeout"), and with the flag nobody re-arms it: the
+chip rests in the fallback mode, FS, until the next probe or transmit restarts it,
+up to 15 s later.  Upstream has no such probe, so its flag is right for upstream.
+Measured with one image that switches at run time and probes on demand, adverts
+every 0.55 s, counting for 10-12 s after a positive probe:
+
+| After a good packet | Received after a positive probe | Chip mode then |
+|---|---|---|
+| re-arm (as shipped) | 40 of 40 (2 hits) | RX |
+| flag | 4 of 81 (4 hits: the probe's own packet each time) | FS, no IRQ pending, DIO1 low |
+| flag, but re-arm after a bounded Rx | 94 of 94 (5 hits) | RX |
+
+Both boards behave the same as receiver; the 9 clean XIAO runs just had no positive
+probe, which needs a preamble that has only begun.  DIO1 was low and no IRQ was
+pending in the deaf state, so the edge interrupt is not involved.  Without a probe
+hit the flag loses nothing (80 of 80).
+
+The flag stays out.  The re-arm it saves takes 0.3-0.4 ms on the RAK4631 (1 MHz
+SPI) and 0.2 ms on the XIAO ESP32-S3, against a symbol of 2 ms at SF7/BW62.5, and
+taking it needs an exception for the bounded Rx in lora_radio_rx_done().  Whoever
+takes it later must add that exception.
+
+Host tests: the lora_radio fake models the new op_begin (no wake) and op_end
+(`idle`).  Bench: RAK4631 and XIAO ESP32-S3 companions, DMs and adverts at rxduty
+0 and 1, all delivered (westchanges/69b0171c042_2026-12-21.md §5).  LR1110 and
+LR2021 built, not benched.
+
+### Stopping a duty cycle: the standby is checked (2026-12-22)
+
+A SetStandby that meets the duty cycle falling asleep is lost on the SX1262 too: the chip keeps cycling while the
+driver believes it is in standby (LLD 04 §23 has the LR1110, which hangs). `sx126x_stop()` now reads the chip mode after
+the standby and sends it once more. RAK4631, stop timed to the last 0.9 ms of the Rx window: 34 of 400 lost before; 0 of
+1600 after. Elsewhere in the cycle none was lost (0 of 1600), and a GetRssiInst at the same moment never stopped the
+cycle (0 of 800). The chip never hung. The status masks in `sx126x_regs.h` were wrong upstream (chip mode is bits 6:4,
+command status 3:1; DS Table 13-76) and had no user; corrected here. UNIT-SX126X-STOP-001..004.
 
 ### Why this is one patch
 
@@ -2183,3 +2326,387 @@ large patch rather than one small one.  In practice four of the five sections
 already touched sx126x.c (only the DIO1 wakeup did not), so a conflict there
 always meant rebasing the large patch anyway.  Per-change provenance moves from
 filenames into the headings of this section.
+
+## 36. The AGC reset is gone (2026-12-21)
+
+The reset existed for one fault: an SX1262 whose AGC locks up under strong off-channel interference and leaves the
+receiver deaf. Bit 0 of register 0x08B5 prevents that lockup (§23, §34; since §48 register 0x08A3 does). It is set on every SX1262 while the chip is
+awake and kept by the retention list, so the driver no longer has anything to undo. Removed:
+
+- `sx126x_reset_agc()` (warm sleep, Calibrate(ALL), CalibrateImage, retention list, DIO2, gain), its declaration in
+  `sx126x_ext.h`, the `reset_agc` entry of `LoRaRadioOps` and the hooks around it;
+- `LoRaRadio::agcIdleMaintenance()`: 10 min of silence plus 8 identical floor readings led to a reset and
+  `startReceive()`. The frozen-reading counter in the noise-floor sampler had no other user;
+- the Calibrate(ALL) block in `sx126x_rx_prepare()`, added by `9282ac8c` as "agc reset on every
+  lora_recv_duty_cycle entry". With it go the steps that repaired what it reset: CalibrateImage, the band
+  calibration and the DIO2 role. All three are set at init or by every configuration. `sx126x_rx_prepare()` is
+  upstream's again, and a fresh duty-cycle entry is at least 5 ms shorter (the block's busy wait).
+
+Kept, although the name says AGC: the band's RSSI/AGC calibration (DS §6.1.6, a register table per band), the
+retention list, the RX gain rewrite after SetRx, and the drift recalibration of the LR11xx and LR20xx, which is
+specified for temperature and was never an AGC reset.
+
+The silence report (`silence: N s no RX`) keeps its own counters now. They were updated by the AGC watchdog, which
+returned early on the LR families, so the report never ran there; it now runs on every family, as its comment said.
+
+**RC64k.** Calibrate(ALL) also calibrated RC64k, the clock that times the sleep phase of the duty cycle, against the
+32 MHz reference (DS §9.2). With the block gone that happened at chip init only, until the drift recalibration of
+§37 took it over the same day. `ZEPHCORE_LORA_DC_MARGIN_PCT` (5 %) was lowered from 15 % on the argument that recalibration
+bounds the drift. At SF7/BW62.5 with a 5 ms TCXO the 5 % tolerates a sleep-timer error of 6.8 %. The datasheet gives
+no figure for the drift of RC64k over temperature, and it was not measured here. A duty-cycled SX126x that loses
+packets a long way from its boot temperature, and stops losing them after a reboot, would point at this.
+
+**STM32WL (LoRa-E5).** The fix is limited to `semtech,sx1262`, as upstream's, so this board has neither the
+fix nor the reset. Upstream still offers its reset there (`CustomSTM32WLxWrapper::doResetAGC()`), off by default
+(`agc_reset_interval` 0).
+
+**Upstream** (`ff1d5a12`) keeps `resetAGC()` on a timer, off by default, and applies 0x08B5 again after each one.
+`agc.reset.interval` answers `Removed - AGC reset not needed` here; the prefs byte stays for the layout.
+
+**Checked.** Host tests 304/304; ten images over all four radio families build. Bench, RAK4631 and XIAO ESP32-S3
+companions with `rxduty 1` on both, 869.413/62.5/SF7/CR5, 2 dBm, zero-hop adverts both ways, paced and back to back:
+120/120 on the images before, 192/192 after, no receive errors; 4 of 4 DMs acknowledged. That covers the duty-cycle
+entry without calibration at a constant room temperature, not RC64k drift and not strong off-channel interference.
+
+## 37. Drift recalibration on the SX126x, and no wait after a TX (2026-12-21)
+
+**What.** `sx126x_recalibrate()` runs Calibrate(RC64K) and CalibrateImage(band) when `imageCalMaintenance()` sees a
+confirmed 5 °C change of the MCU temperature. Before, RC64k was calibrated at chip init only (§36) and the image at
+init and on a radio configuration.
+
+**Why these two.** RC64k times the sleep phase of the duty cycle. Image rejection is 54 dB calibrated and 35 dB
+uncalibrated (DS table 3-8, typical). The SX1262 datasheet has no temperature rule for any block (the code comment
+that credited 10 °C to its §9.2.1 was wrong); the LR11xx UM §2.1.3 asks for an image calibration after more than
+10 °C, and the block is the same kind. PLL and ADC have no temperature advice, RC13M clocks no radio timing.
+Calibrate(ALL) is avoided: it returns the image calibration to 902-928 MHz and needs repairs afterwards (§36).
+Semtech's LBM, RadioLib and Zephyr do not repeat any of this on temperature.
+
+**Not at the end of a TX.** The answer to what was just sent may already be on the air, the chip is at its warmest,
+and it would follow the traffic instead of the temperature.
+
+**How.** In place, under the driver lock: standby (the command is specified from STDBY_RC only, DS §13.1.12), RF path
+off as at configuration, the two calibrations, RF path on, `lora_radio_rx_restart()`. The reception keeps its
+callback and periods. It refuses with `-EBUSY`, doing nothing, unless the radio is in RX with no packet arriving.
+
+**The 60 s wait after a TX is gone, for every family.** It kept PA heat out of the reading, but it had no upper
+bound: a node that transmits at least once a minute never read its temperature. The reading is the MCU's, the change
+has to be 5 °C and confirmed, and a needless recalibration costs one RX restart. PA heating of the MCU sensor was not
+measured.
+
+**A refusal is no longer counted as done.** The LR11xx and LR20xx functions returned nothing when they deferred, and
+the adapter stored the new temperature anyway, so the recalibration was lost until the next 5 °C. `recalibrate`
+returns an errno now and the adapter tries again after `IMAGE_CAL_CONFIRM_MS`.
+
+**Not covered.** Boards whose devicetree names no MCU temperature sensor (classic ESP32, LoRa-E5): `getMCUTemperature()`
+returns NAN there and the calibrations stay as of chip init.
+
+**Deaf time**, measured with a temporary hook (BUSY low after each step):
+
+| | RAK4631, TCXO delay 5 ms | XIAO ESP32-S3 + Wio-SX1262, 10 ms |
+|---|---|---|
+| Calibrate(RC64K) | 5.4-5.6 ms | 10.9-11.0 ms |
+| CalibrateImage | 7.5-7.7 ms | 12.0-12.3 ms |
+| back in RX | 5.8-6.0 ms | 11.1-11.4 ms |
+| whole call | 19-20 ms | 34-35 ms |
+
+Each step starts the TCXO again, which is most of it. The preamble at SF7/BW62.5 is 32 symbols, 65 ms, so a packet that
+starts during the gap is still caught. Single calls took up to 64 ms with the host busy. LR11xx and LR20xx were not
+measured; the LR11xx function contains a fixed 10 ms settle on top of its calibrations.
+
+**Checked.** GetDeviceErrors stayed clear after both calibrations, with the TCXO behind DIO3, and the band calibration,
+0x08B5, 0x0889 and gain registers read the same before and after. With one node told to recalibrate every ~90 ms, on
+the receiver and on the sender, `rxduty` 0 and 1 on each: 176 of 176 adverts, no receive errors, 280 recalibrations,
+526 refusals. The temperature path itself ran with its thresholds shortened: 74 of 74. Not tested: a real temperature
+change, the drift of RC64k, and any LR11xx, LR20xx or STM32WL board (build only).
+
+## 38. A transmit whose end is never reported is given up (2026-12-22)
+
+**Gap.** Since `c6e4958c` the ZephCore transmit (`lora_radio_zc_send_async()`) did not arm lora_radio's `tx_watchdog`,
+which upstream's own `lora_radio_send_async()` does ("Nobody waits to give up on it"). If the radio reported neither
+TX_DONE nor its own TIMEOUT, the operation stayed TX for good: the adapter's wait ran out and called `startReceive()`,
+which got -EBUSY, and a cancel ends receptions only. The node was deaf and mute until a reboot. Never seen in the field.
+
+**Fix.** `zc_tx_watch()` arms the watchdog for both kinds of transmit (SetTx, and the CAD -> Tx the LR2021 does itself).
+The deadline is the radio's own limit (twice the airtime plus 100 ms) plus 500 ms, not upstream's 5 s: it must pass before
+the adapter's wait (twice the airtime plus 1 s, at least 5 s), so that the adapter gets -ETIMEDOUT and re-enters its
+reception. Given up later, the radio would be at rest with nobody to start the reception.
+
+**One retry, and only for a frame that did not go out** (added later the same day; the first version dropped the packet,
+as upstream's Dispatcher does). TX_DONE tells the cases apart: at the abort it was set in every run where the frame was
+sent and only its interrupt was swallowed, and clear in every run where the frame never left. So:
+
+- `lora_radio_op_abort()` (patch 0021) ends an abandoned TX with 0 when TX_DONE is pending. It counts as sent, airtime
+  included, and is not repeated. Flags that cannot be read mean "not sent".
+- `Dispatcher::loop()` puts a packet the radio failed to send back at the front of the queue, once
+  (`Packet::_zc_tx_retried`, cleared when first queued). The retry passes every gate again; the `cad.ceiling` clock is
+  cleared, so it does not skip the LBT. A second failure drops the packet. This covers every failed transmit, the
+  chip's own TX timeout included.
+- No airtime is charged for the failed try, and `logTxFail()` runs for each. LBT-logging builds print `txfail` /
+  `txfail-drop` (§17); no other build of a server role shows it by default.
+
+**When a transmit counts as failed.** The radio's own timeout ends it after 2 x airtime + 100 ms; if even that is not
+reported, the watchdog does 500 ms later. Bench, 130 bytes at SF7/BW62.5/CR5: 1.57 s from `clr` to `txfail`. At this
+preset about 1.1 s for 50 bytes and 2.3 s for a full packet.
+
+In normal operation nothing is added to a transmit: the watchdog is a timer cancelled at TX_DONE.
+
+**Bench** (T1000-E LR1110, RAK4631 SX1262, EVK LR2021; bench channel, 2 dBm; temporary hook, one zero-hop advert each):
+
+| Failure | without the fix | with it |
+|---|---|---|
+| TX_DONE interrupt swallowed | still TX after 9 s, then heard 0 of 5, sent 0 of 3 | in Rx 1.4-1.6 s after the start, 5 of 5, 3 of 3 |
+| standby right after SetTx, so no interrupt at all | not run | the same |
+
+The abort itself takes 0.3-0.5 ms. With a chip that no longer answers it takes the HAL's BUSY waits (seconds) on the
+system work queue, as in upstream; not run. Host test UNIT-SX126X-ZC-015.
+
+**Bench of the retry** (RAK4631 SX1262 and EVK LR2021, same set-up, 3 runs of each case on each node; the LR1110 was
+not attached, its driver ends a transmit through the same shared code):
+
+| Case | peer heard | node counted sent | given up |
+|---|---|---|---|
+| no fault | 1 | 1 | 0 |
+| sent, end not reported | 1 | 1 | 1 |
+| not sent on the first try | 1, 1.3-1.8 s later than without a fault | 1 | 1 |
+| not sent on any try | 0 | 0 | 2, then dropped |
+
+The node heard its peer afterwards in all 24. Host tests UNIT-LORA-ABORT-001 (extracted from patch 0021, which is
+generated with `-U4` for that), UNIT-DISPATCH-036, and -002 and -016 changed from "dropped" to "retried once".
+
+## 39. GFSK for the GDFU target: `sx126x_set_gdfu_link()` (2026-12-22, PR #140; LLD 08 §30, ADR 0021)
+
+`start gdfu` (ESP32 repeaters) drives the radio through Zephyr's `lora_config_gfsk()`, `lora_send()` and
+`lora_recv_async()`, not through `LoRaRadio`: the mesh and the adapter do not run in that mode. Zephyr's GFSK framing is
+not the one GDFU peers use, so patch 0003 gains a switch, declared in `sx126x_ext.h` and set before
+`lora_config_gfsk()`. The patch now also owns `sx126x_gfsk.c`.
+
+| | LoRa API's GFSK | with the GDFU link |
+|---|---|---|
+| CRC | 2 bytes, inverted (0x06) | 2 bytes, not inverted (0x02) |
+| Whitening seed | 0x01FF | 0x0100, the chip's reset value |
+| Preamble detector | 8 bits | 16 bits |
+| Stop outside a duty cycle | STDBY_RC | STDBY_XOSC, so the TCXO keeps running |
+| Between operations | runtime PM may suspend the chip | held awake by one `pm_device_runtime_get()` |
+
+- **Continuous reception runs on.** The frames of a fast-link burst follow each other within a millisecond, and a second
+  SetRx would cut off the next one. `sx126x_rx_start()` returns at once while `gdfu_receiving` is set;
+  `sx126x_idle()`, which ends every operation, clears it.
+- **Bug fixed on the way.** `sx126x_send_packet()` re-applies the TX parameters for each transmission and took power and
+  frequency from the LoRa configuration, also for a GFSK frame. It now takes them from the configuration of the modem
+  in use. No earlier build could meet this: the target is the only GFSK user in the tree (`lbt fsk` of §30 is not in it).
+- **LoRa is unchanged:** `gdfu_link` is false outside the mode, and the target leaves the mode by a reset.
+- **Tests.** UNIT-SX126X-STOP-005 pins the standby mode with and without the link. The rest of the switch is register
+  writes and has no host test; it was exercised by the updates over the air in LLD 08 §30.
+- The LR11xx and LR20xx drivers have no such switch, so those boards have no GDFU target.
+
+## 40. RX gain set while not receiving; the active SF in `packetScore()` (2026-12-24, audit 05 items 3.28, 3.29)
+
+- **RX gain.** `LoRaRadio::setRxBoost()` handed the setting to the driver only in receive mode. During a transmit it was
+  stored in the adapter alone and never sent again, so `set radio.rxgain` answered OK and changed nothing until the reboot. The
+  adapter now always calls the driver, which decides:
+  - SX126x (patch 0003): `sx126x_set_rx_boost()` stores it under the lock and writes 0x08AC only during a reception; every RX entry
+    (`sx126x_rx_start()`, the duty-cycle arm) writes it anyway. Before, it wrote in any state.
+  - LR11xx: `lr11xx_rx_prepare()` compares what the chip has (`rx_boost_applied`) with what is wanted. It used to write only
+    "on", so switching off outside a reception would have been lost in the driver too.
+  - LR20xx: unchanged; its modem configuration sends the RX path with the gain at every RX entry.
+- UNIT-RXGAIN-001 (SX126x) and 002 (LR11xx) run the driver functions. The LR20xx has no such test. Not run on hardware.
+- **`packetScore()`** used the saved SF, so with `tempradio` the score in the observer's and uplink's packet messages was computed
+  for the wrong one. It takes `getActiveSpreadingFactor()`. Nothing else uses the score.
+
+## 41. One end for a transmit; boot prefs in the radio (2026-12-24, audit 05 section 6.3)
+
+- `txWaitThreadFn()` had the end of a transmit four times (signal already raised, timeout, signalled, poll error). `finishTx(done)` is the
+  one copy: latch, `onAfterTransmit()`, RX re-arm, `_tx_active`, callback, in that order. The separate check for an already raised signal is
+  gone, because `k_poll()` returns at once for one. Nothing else changed; the timeout path still leaves the signal, which
+  `startSendRaw()` resets.
+- `LoRaRadio::applyBootPrefs()` applies RX gain, FEM, duty cycle, CAD and side detectors from the prefs the radio already has. It
+  replaces a copy in each of `main_companion.cpp` and `server_main_common.cpp`. It returns true when the CAD offset was re-anchored
+  and the prefs have to be saved.
+- **Not done: the thread itself** (6.2.5, 2 KB of stack and 152 B). A work item on the system work queue would do its job, but the RX
+  re-arm would then wait for whatever runs there (display renders, bond writes), and the node is deaf until it has run.
+
+## 42. The TCXO stays on into the LBT CAD (2026-12-25)
+
+Timed on a RAK4631 (SX1262, SF7/62.5, TCXO start-up 5 ms), from leaving RX to on air, 23.5 ms: 5.6 ms from SetCad to the CAD's start, the 4-symbol CAD, 1.6 ms
+of SPI, 6.6 ms from SetTx to the PA. Both start-ups are the TCXO: STDBY_RC switches it off, so it starts over before the CAD and, as the chip always ends a
+CAD in STDBY_RC (GetStatus 0x22), again before the transmit.
+- **Change (patch 0003):** `sx126x_stop()` goes to STDBY_XOSC when a CAD or a transmit takes over the reception (`common.op` is already theirs), and
+  `sx126x_cad_start()` uses STDBY_XOSC. A stop that ends in sleep, or for a calibration, which the datasheet specifies from STDBY_RC, is unchanged; so is a
+  duty-cycle stop, whose check looks for STDBY_RC. Saves 5 ms per attempt, 10 ms on the boards with a 10 ms start-up, and the same amount of deaf time on every CAD.
+- **The datasheet describes SetCad from STDBY_RC.** Checked with alternating CADs in both modes: 380 (RC) and 379 (XOSC) of 400 detected under traffic, 2 and 2 of
+  200 on a quiet channel, no errors. RadioLib allows it too (`standbyXOSC`).
+- **On air:** due to `clr` 24 ms on repeater A before, 17 ms on the RAK4631 after (41 forwards, quiet channel).
+- **Not done: the second start-up.** Exit mode 0x10 (CAD_LBT, the chip goes on to transmit itself) is in Semtech's driver but not in the datasheet, and
+  boards with a host-driven RF switch cannot use it. It would also shorten CAD end to preamble, about 8 ms now against the 3 ms in `LBT_TURNAROUND_US`.
+- UNIT-SX126X-STOP-006. Also run on the Wio Tracker L1 (host-driven RXEN): 72 messages between it and the T1000-E, all delivered and acknowledged.
+
+## 43. A due transmit wakes a sleeping duty cycle (2026-12-25, ADR 0006 amendment)
+
+§31 made the RX-busy query return at once in the sleep phase, which left a due packet to `hold-ready`: a full slot draw although nothing was being received,
+several times in a row at worst. `isRadioReady()` now says ready while the duty cycle is enabled, and `lora_radio_zc_send_async()` wakes the chip. Bench, RAK4631
+repeater, 40 floods from a T1000-E plus a second sender and a second repeater, about 70 forwards per run:
+
+| | median due to on air | longest | `hold-ready` |
+|---|---|---|---|
+| `rxduty` 1 before | 1066, 941 ms | 2971, 2889 ms | 22 per 70 forwards |
+| `rxduty` 1 after | 623, 579, 353 ms | 1654, 1655, 2292 ms | 0 |
+| `rxduty` 0 | 549, 551 ms | 1987, 2123 ms | 0 |
+
+Receptions 118-123 in every run, no errors. Not measured on a roof. The adapter does not build on the host, so there is no host test. The UI's radio page shows
+RDY instead of flickering to WAIT in the sleep phase.
+
+## 44. CAD counters are halved per probe count, not per time (2026-12-25)
+
+The counters were halved every 6 h. A staircase step needs `CAD_STEP_MIN_PROBES` (120) on the operating rung and on a neighbour, and a neighbour gets a
+quarter of the probes: at `probe.interval` 90 s and more it never reached 120 between two halvings, so auto CAD stood still without saying so (allowed up
+to 255 s; default 15 s). The busy cap, which needs 120 on the operating rung, had the same limit at longer intervals.
+- **Fix:** `CadController::recordProbe()` halves all rungs every `CAD_STATS_DECAY_PROBES` (1440) probes, which is 6 h at 15 s when every probe runs. The timer, its wake
+  and the old overflow guard at 0xFFF0 (no longer reachable) are gone. On a busy channel, where many probes are skipped, the window is now longer than 6 h.
+- **Simulation** (a bench script, repeater A-like curve, started three rungs too low, busy cap off): 90, 120 and 255 s stayed at the wrong level
+  for 10 days before; now all recover. At 20 s: 93% of the time on the knee, 1 step a day (88-94% and 2-3 before).
+- UNIT-CAD-009. The old overflow checks in UNIT-CAD-008 went with the guard. Built for all four radio families; run on the RAK4631 (counters move).
+
+**The whole CAD path was read for this.** repeater A, 2026-12-22 to 12-25, 32,035 LBT CADs, 68.4% busy (`q*.py`): a packet starts within 1 s of 91.5% of busy verdicts,
+against 55% 3 s later and 41% 5 s later. That holds at every signal level, also below the floor (90%), so weak busies are real packets. 0.9% of CADs were busy with neither
+a packet nor energy 3 dB over the floor; counting every busy without a packet as noise gives at most 10%. Refused CADs are 16.5% of the wait, receptions and the draw after them 75%.
+Ignoring signals under the floor would save at most 14% of the wait, under floor + 3 dB 31%, at an unknown cost in collisions: left alone (decided 2026-12-25).
+Misses cannot be read from one node; the last two-node figure is §27/§28 (93-100% detected).
+
+## 45. SX126x mode changes against the datasheet (2026-12-25)
+
+Every transition of the current driver (shared layer `lora_radio.c` / `lora_radio_zc.c`, `sx126x.c`) against DS.SX1261-2 rev 2.2, with a temporary measuring build on a
+RAK4631 (SX1262, TCXO delay 5 ms, SF7/62.5).
+
+| Transition | What the driver does | Datasheet | Measured |
+|---|---|---|---|
+| TX -> RX | fallback mode FS, SetPacketParams, clear IRQ, SetRx | §13.1.15 | TX_DONE to receiving 0.73-0.85 ms |
+| RX -> RX | read, clear IRQ, SetRx again | allowed; needed (upstream's `rx_continuous` lost packets, §35) | RX_DONE to receiving 0.73-0.98 ms |
+| RX -> CAD | STDBY_XOSC, SetCad | §13.1.8 only says the CAD returns to STDBY_RC | §42 |
+| CAD -> TX | chip is in STDBY_RC, TCXO starts again | §13.1.4 | 1.6 ms SPI + 6.6 ms (§42) |
+| CAD busy -> RX | SetRx from STDBY_RC | §13.1.5 | one TCXO start |
+| into the duty cycle | SetRxDutyCycle from FS after a packet or a transmit | §13.1.7 describes it from STDBY_RC | same from both: BUSY high 76%, 12 sleeps/s at 20/60 ms, 0x08AC still 0x96 |
+| out of the duty cycle | NSS wake, standby, checked, repeated once | §13.1.7 | §35 |
+| configuration after a `cad.ceiling` send | CalibrateImage from FS | §13.1.12 asks for STDBY_RC for Calibrate; §13.1.13 names no state | 2.1 ms from FS and STDBY_XOSC, 7.6 ms from STDBY_RC (5.5 ms TCXO start), GetDeviceErrors 0 in all |
+| temperature recalibration | STDBY_RC first | §13.1.12 | §37 |
+
+- **Errata:** 15.1 and 15.2 before every transmit, 15.4 with every SetPacketParams; 15.3 concerns implicit headers, not used.
+- **Not a fault, left:** RX -> CAD sends SetStandby twice (stop and `sx126x_cad_start()`); an LBT send from rest needs the second.
+- **TCXO delay: 5 ms on every SX1262 board since 2026-12-25; 15 boards waited 10 ms.** The 10 came with the XIAO ESP32-S3 port and was copied; no reason is recorded. RadioLib, and so upstream on every
+  SX1262 board, uses 5 ms (`setTCXO` default 5000 us). Since §42 a send waits for one start (CAD -> TX), a busy CAD for one on the way back to RX.
+  Measured 2026-12-25 with a build that sets the delay at run time, 56 cold starts per step (2 ms and 1 s after switching off), GetDeviceErrors after each:
+
+  | delay set | 10 | 5 | 3 | 2 | 1.5 | 1 | 0.5 | 0.25 ms |
+  |---|---|---|---|---|---|---|---|---|
+  | XIAO S3 + Wio-SX1262, failed starts | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 18 |
+  | RAK4631, failed starts | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 56 |
+
+  A start takes 10.9 ms at 10 and 5.4 ms at 5. Packets XIAO <-> T1000-E with the RAK4631 listening, not overlapping: 160 of 160 at 10 ms and at 5 ms. With overlapping
+  sends the losses came in pairs from simultaneous starts, at 1, 2, 5 and 10 ms alike. Room temperature only; the other 13 boards were not measured.
+
+## 46. How far apart two LBT slots must be (2026-12-25)
+
+Two nodes that count from the same reception end collide when the later one's CAD ends before enough of the earlier one's preamble is on air. That distance is
+the time from CAD end to preamble plus about two symbols, not the CAD length: CAD end to preamble is 8 ms with a 5 ms TCXO delay and 14 ms with 10 ms (§42, §45), where
+`LBT_TURNAROUND_US` allows 3 ms. The 12 ms slot (SF7/62.5) works because the CAD's own 8 ms cover the rest.
+
+Measured with a build that forces the backoff (`t_slot.py`): a T1000-E sends a flood, RAK4631 and XIAO S3 forward it, the later one N ms after the first. "Sent over" = its CAD read clear.
+
+| first sender | +6 | +8 | +10 | +12 (one slot) | +14 | +16 and more |
+|---|---|---|---|---|---|---|
+| TCXO delay 10 ms (XIAO) | | 8 of 8 | | **33 of 53** | | 0 of 31 |
+| TCXO delay 5 ms (XIAO, RAK) | 8 of 8 | 15 of 20 | 9 of 20 | **3 of 32** | 0 of 8 | |
+| 5 ms, packet loaded before the CAD | 12 of 12 | 17 of 24 | 11 of 24 | 1 of 24 | | |
+| 2 ms, packet loaded before the CAD (RAK) | 5 of 12 | 2 of 12 | 0 of 12 | 0 of 12 | | |
+
+- **So the 10 ms boards also collided one slot apart.** Two of them drawing from 16 slots: same slot 6.3%, neighbouring slot 11.7% x 62%, together 13.5% of shared forwards; with
+  5 ms 7.3%.
+- **Not done:** loading the packet before the CAD (gains about 1 ms, not visible in the counts; needs the packet parameters restored after every busy); a delay under 5 ms (two TCXO
+  types measured, at room temperature); another slot width (a node with 9 ms slots among nodes with 12 ms ones no longer shares their grid and ties more often, not less).
+- **Window size, simulated only** (`slotsim.py`: one flood, N forwarders that hear each other, frozen backoff): now `max(16, 2 est + 2)`; share of forwards in a collision / mean wait.
+
+  | N | now | max(16, 4 est + 2) | max(32, 4 est + 2) |
+  |---|---|---|---|
+  | 2 | 7% / 218 ms | same | 3% / 319 ms |
+  | 4 | 19% / 432 ms | same | 10% / 551 ms |
+  | 7 | 31% / 712 ms | 22% / 825 ms | 18% / 878 ms |
+  | 12 | 33% / 1269 ms | 21% / 1529 ms | 21% / 1529 ms |
+
+  The 2 est + 2 rule is older than the frozen backoff (LLD 02 §35), which makes a wider draw cheaper for one flood. In a whole mesh it does not pay
+  (`meshsim.py`: 48 random meshes per case, 200 floods each, several hops, hidden nodes, capture, paired seeds; reach = share of nodes that got a flood):
+
+  | mesh | now: reach, first copy | max(16, 4 est + 2) | max(32, 4 est + 2) | max(8, est + 2) |
+  |---|---|---|---|---|
+  | sparse, quiet | 88.1%, 2.5 s | +0.6 +-0.3, +0.1 s | +0.5 +-0.3, +0.8 s | -0.3 +-0.3, -0.5 s |
+  | dense, quiet | 99.2%, 1.9 s | 0.0 +-0.1, +0.4 s | +0.1 +-0.1, +0.5 s | -0.2 +-0.1, -0.5 s |
+  | dense, busy | 97.6%, 8.0 s | 0.0 +-0.2, +4.3 s | 0.0 +-0.2, +8.0 s | -1.0 +-0.3, -4.0 s |
+  | wide, busy | 92.9%, 7.7 s | 0.0 +-0.3, +0.9 s | +0.5 +-0.2, +5.7 s | -0.8 +-0.3, -2.6 s |
+
+  A tie costs one copy of a flood that has others; idle slots cost everyone. The busy cases are loaded beyond repeater A (its wait is 1.6 s), so read the direction, not the seconds.
+  **Kept as is.** No roof trial: on 2026-12-24 (12 h) no CoreScope observer and neither repeater C (1 packet) nor repeater D (0) heard repeater A directly, and "passed on by the next hop"
+  (23% of its forwards) falls with a later copy whether or not it collides. A trial needs a second log from a node that hears it, as repeater B's in §27.
+- **Open:** during these runs the XIAO's USB-Serial-JTAG console stopped (host writes time out) while the node went on forwarding and answered over the air. A software reboot did not
+  bring it back. Patch 0023 was in the build. Cause unknown.
+
+## 47. The thread that restarts RX runs above the main thread (2026-12-25)
+
+After a transmit the chip is in standby until `lora_tx_wait` runs `startReceive()`. The thread had priority 10, the main thread has 0, so whatever the main
+thread was doing came first: a prefs write, a signature check.
+- **Change:** `TX_WAIT_THREAD_PRIORITY` is `K_PRIO_COOP(8)` (-8). It waits almost always and runs 1 to 2 ms per transmit.
+- **Measured** on dev 1f3607f5, repeater role, temporary `printk` of the time from the calculated end of the transmit (start + airtime) to RX armed, zero-hop adverts
+  while the console changed the name (each change writes the prefs: median 156 ms on the RAK4631, 62 ms on the EVK):
+
+  | node | idle | writes, priority 10 | writes, priority -8 |
+  |---|---|---|---|
+  | RAK4631, SX1262, a write every 0.05 to 0.35 s | 1 to 2 ms | 5 of 24 late by 35 to 192 ms | 25 of 25 within 4 ms |
+  | LR2021 EVK (nRF54LM20A), writes without a pause | 1 to 2 ms | 4 of 12 late by 39 to 319 ms | 24 of 24 at 2 ms |
+  | T1000-E, LR1110, a write every 0.05 to 0.35 s | 6 to 7 ms | 7 of 24 late by 22 to 231 ms | 25 of 25 within 10 ms |
+
+- **Order against the drivers.** They raise the signal in `lora_radio_op_end()`, after the operation is closed and under the driver's lock, so it does not matter
+  that the SX126x DIO1 queue runs at the system work queue's priority (-1) and those of the LR families at -9.
+- **Order against the main thread.** A transmit in progress keeps it away from the chip (`_tx_active`). What it can still do is change settings
+  (`reconfigure()`). It used to be able to interrupt `finishTx()` halfway, between building a config from the old settings and storing it; now
+  only while that waits for SPI.
+- **Not covered:** the CPU stops during an erase of the SoC's own flash, and work items on the system work queue are cooperative, so one that does not block goes first.
+- **Upstream** has no such thread: RadioLib's wrapper restarts RX from the main loop, with the same delay when the loop is busy.
+- Texts between a RAK4631 and a XIAO ESP32-S3 companion with the change: 40 of 40.
+
+## 48. 0x08A3 instead of 0x08B5: the gain follows a strong neighbour (2026-12-28)
+
+`sx126x_apply_heltec_rx_patch()` now writes 0 to the undocumented register 0x08A3 (reset value 0x20) instead of setting
+bit 0 of 0x08B5, and the retention list carries it as its third entry. Same option, same boards (§34). MeshCore offers
+the same choice as a build option (upstream `24c199e3`, issue 4172); it is ST's fix for the STM32WL. Commit `3ed53cf9`
+set both registers for a few hours; a recount showed 0x08B5 adds no decoded packets on top of 0x08A3 (below).
+
+**What the registers do** (undocumented; from measurements). The gain loop is hardware: with the chip's CPU stuck in a
+loop, interrupts off, carrier bursts caused the same lockup and the same recovery, and both registers still worked
+(96 of 96 trials). 0x08B5 bit 0 stops the jump to minimum gain. 0x08A3 is a 6-bit threshold for how far the level must
+move before the gain follows. At 0x20 with 0x08B5 set, the gain mostly stays high next to a strong transmitter and the
+channel fills with the receiver's own overload products; at 0 it steps down.
+
+**Measured** with a register-level probe firmware, 869.413 MHz interferer 0.5 and 1 MHz above the wanted channel,
+SF7/BW62.5, 24-byte packets, interferer on before the packet or starting in its payload. Decoded, all cases pooled:
+
+| receiver | LNA | 0x08B5 + 0x20 (before) | + 0x08 | + 0x00 | 0x08A3 = 0 alone (now) |
+|---|---|---|---|---|---|
+| Ikoka Nano (E22-900M30S) | yes | 23 % | 87 % | 89 % | 92 % |
+| RAK4631 | no | 61 % | 85 % | 80 % | 83 % |
+| XIAO ESP32-S3 | no | 28 % | 79 % | 67 % | 78 % |
+
+RAK3401 1W: 72 to 92 % with the interferer on first, 73 to 83 % starting mid-packet. The signal levels differ per board,
+so only compare within a row. In a second run on the two boards without an LNA, 0x00, 0x04, 0x08 and 0x0C were equal
+(66 to 70 %, 81 to 83 %); 0x14 and up is worse. 0 was chosen because it is the only value that did not lock up without
+0x08B5.
+
+**Alone or with 0x08B5**, recount of the trials with an interferer: RAK3401 101/128 alone, 87/131 both; Ikoka 117/128,
+121/136; RAK4631 64/78, 59/71; XIAO 55/74, 46/69. The RAK3401 difference is in the very weakest packets. Alone, the gain
+does go to minimum while the interferer is on and comes back within about 80 ms; it did not lock (0 of 84 after 0.6 s
+here, 0 of 1,051 in issue 4172).
+
+- **Threshold:** the gain only reacts from about -35 dBm at the chip. Below that the settings are the same.
+- **Cost:** none found on a quiet channel at -7 to -9 dB SNR (RAK3401, Ikoka; RAK4631 at -5 dB), or right after a burst.
+- **Live, repeater C** (Station G2, LNA and cavity, 18.5 h in 1-min blocks): both against 0x08B5 alone, decoded +5.5 %
+  (95 % -5 to +17), failed share -1.5 points (-3.4 to +0.4); 0x08A3 alone, decoded +4.5 % (-6 to +16). No harm; a gain is not proven there.
+- **Retention:** on a RAK4631, 0x08A3 = 0 survives warm sleep 10 of 10 times when it is in the retention list and 0 of 10
+  when it is not. A write while receiving only acts from the next gain step on, so it is done before RX.
+- **The retention list** has one free entry again.
+- **Not covered:** STM32WL (LoRa-E5), which has neither register set (§36).

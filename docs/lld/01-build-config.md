@@ -13,7 +13,7 @@ Turns a board string plus optional user confs into a firmware image. Owns:
 |---|---|---|
 | `zephcore/CMakeLists.txt` | 977 | platform detection, conf/overlay chain, auto-includes, source selection, post-build |
 | `zephcore/cmake/zephyr_patches.cmake` | ~250 | apply `patches/zephyr/*.patch` + `patches/modules/*/*.patch` into the west tree (idempotent, stamped) |
-| `zephcore/cmake/zephyr_new_files.cmake` | ~40 | copy `patches/zephyr-new/**` into the Zephyr tree |
+| `zephcore/zephyr/module.yml`, `zephcore/drivers/{CMakeLists.txt,Kconfig}` | ~35 | ZephCore as a Zephyr module: own drivers, bindings, headers (§26, ADR 0030) |
 | `zephcore/sysbuild/CMakeLists.txt` + `sysbuild.conf` + `mcuboot.conf` | ~90 | MCUboot image: patches and partition sharing (flash size comes from the DTS, §21) |
 | `zephcore/Kconfig`, `Kconfig.psram` | 1208 | ZephCore options (catalogue §7) |
 | `zephcore/prj.conf`, `boards/common/*.conf|*.overlay|*.dtsi` | 33 files | shared config layers and feature overlays |
@@ -45,13 +45,14 @@ The **board set** should track upstream variants, but the mechanism is ours.
 `zephyr.signed.bin` + merged image (ESP32), native executable (Linux); `FIRMWARE_VERSION`, `FIRMWARE_BUILD_DATE`,
 `FIRMWARE_BUILD_EPOCH` and role macros (`ZEPHCORE_COMPANION|REPEATER|ROOM_SERVER|OBSERVER`) injected into C.
 
-**Side effect:** patches and new files are written **into the shared west tree** (`zephyr/`, `modules/lib/loramac-node`).
+**Side effect:** patches and new files are written **into the shared west tree** (`zephyr/`, and `modules/` for any `patches/modules/<module>/`; none since
+2026-12-14, when the loramac-node module patch went with the TTGO LoRa32's move to LoRa Basics Modem, LLD 05 §23).
 
 ## 4. Execution model (configure-time pipeline)
 
 ```mermaid
 flowchart TB
-    B[apply patches + copy zephyr-new, prune stale copies<br/>also run from sysbuild before MCUboot] --> A
+    B[apply patches<br/>also run from sysbuild before MCUboot] --> A
     A["user input: EXTRA_CONF_FILE / overlays kept apart from derived lists<br/>(+ sysbuild cache recovery)"] --> C
     C["cmake/zephcore_board.cmake (shared with sysbuild)<br/>board dir (exactly one) → platform; manifest capabilities"] --> R
     R["build class: role + debug from user conf NAMES or -DCONFIG_ZEPHCORE_ROLE_*"] --> E
@@ -78,8 +79,7 @@ None at runtime. The patch applier is a small state machine per target tree:
 
 ## 6. Data owned
 
-- Stamp files `<tree>/.zephcore_<label>.stamp` (hash of target HEAD + patch contents).
-- Untracked copies of `patches/zephyr-new/**` inside `zephyr/`.
+- Stamp files `<tree>/.zephcore_<label>.stamp` (hash of target HEAD + patch contents, then the patched files, §25).
 - CMake cache variables `EXTRA_CONF_FILE`, `EXTRA_DTC_OVERLAY_FILE` (written with `CACHE … FORCE`).
 
 ## 7. Configuration (Kconfig)
@@ -119,7 +119,7 @@ design; GPS nav mode for repeater/room server).
 3. App and MCUboot see the **same** `partitions.overlay` (else WiFi OTA silently reverts).
 4. Patches are applied before **any** devicetree pass, including MCUboot's.
 5. One owner per upstream file in `patches/zephyr`.
-6. S3/C-series repeater builds need `--sysbuild` (wifi_ota auto-included); classic ESP32 never gets MCUboot.
+6. ESP32 repeater builds need `--sysbuild` (wifi_ota auto-included), the classic ESP32 included since 2026-12-29 (LLD 08 §36).
 7. Light sleep only on boards whose DIO1 is RTC-wake-capable **and** validated — declared as
    `capabilities: light_sleep: true` in the board's `zephcore.yml`.
 9. User extras win: user confs and user overlays come after everything derived; only `partitions.overlay`
@@ -363,12 +363,51 @@ fragments (LLD 08 §27). Old-pin pass from the same source: the bump then costs 
 Tracker, 1,040 B) and 256 B (C6, 672 B); every SX126x build saves 128 B of RAM. Record
 `westchanges/add26c03d61_2026-11-30.md`.
 
+**2026-12-13, `add26c03d61` -> `e642f1831c7` (`v4.5.0-7798`, 2,390 commits), in two steps.** PR 130 (Marek Matej)
+moved the pin to `1b0463223f6` (2,379 commits) and ported `0003 0007 0019 0021` to upstream's reworked native LoRa
+operations (LLD 03 §35); this run took it 11 commits further. Before `west update` the pre-PR patch stack was
+reverse-applied whole, then `0007` alone for the second step (upstream `6726c5c91bb` touched `drivers/spi/`); every
+patch re-applied unchanged (12 patches, 32 files, one owner each). Build-visible: `DEVICE_DT_CLASS_CHECK` (the
+`zephcore,mono-tft` binding now includes `display-controller.yaml`, PR 130), the 0-terminated display pixel-format
+table, `I2C_TRANSFER_TIMEOUT_MS` back to 500 on `SENSOR` boards (upstream `2d9e2084352` guarded the ST shield
+default), `UART_NRFX_UARTE_POLL_OUT_WAIT=y`, `SPI_ESP32_DMA_BUF_SIZE=512` and `NET_ARP_PENDING_MAX=3`; the ESP32 SPI
+bitstream helpers in IRAM cost the four no-PSRAM Wi-Fi companions 10 contacts each (PR 130). hal_espressif moved 21
+commits (esptool 5.7.0 in its requirements), hal_silabs 1, mcuboot to 2.5.2. Old-pin pass at `1b0463223f6` from the
+same source: 26 configurations, memory figures and every `.config` identical at both pins, so the last 11 commits
+cost nothing. Benched 2026-12-14 on the LR1110, SX1262 (ESP32-S3) and LR2021, A/B against the pre-PR images: no
+difference (LLD 03 §35). Record `westchanges/e642f1831c7_2026-12-13.md`.
+
+**2026-12-21, `e642f1831c7` -> `69b0171c042` (`v4.5.0-9360`, 1,562 commits).** `0003 0009 0021` reverse-applied for
+`west update`. Upstream `8f30dfc72ac` put SX126x sleep under device runtime PM and removed `wake()`/`sleep()` from
+`lora_radio_ops`: `0003` and `0021` rebased, the LR11xx/LR20xx ops moved to `idle()`, upstream's `rx_continuous`
+left out after an A/B (LLD 03 §35). The input API change (`22cc121493f`, `8ab0eecc4eb`) broke both input drivers
+of ours (LLD 11 §24). Stale tree edits of the retired `0004` (`sx12xx_common.c`) and of the loramac-node module patch
+(`sx1276.c`) were still applied, unused by any build, and were restored to upstream: a patch deleted from
+`patches/` is not reverted by the applier. 15 configurations built, no new Kconfig warning. Modules moved:
+hal_silabs, hal_stm32, hal_xtensa, lvgl and others not on our path. Benched on the RAK4631 and XIAO ESP32-S3
+companions. Record `westchanges/69b0171c042_2026-12-21.md`.
+
+**2026-12-27, `69b0171c042` -> `475e3623431` (`v4.5.0-9915`, 555 commits).** `0023` deleted: upstream `91fd82bee2d` has the
+same fix (LLD 08 §29); its host tests `UNIT-ESPUSB-001..003`, which extracted the function from the patch, went with it.
+`0007` and `0010` reverse-applied for `west update`, re-applied unchanged (12 patches, 33 files, one owner each). Upstream
+`ca4d48e764f` changed the shared Espressif partition tables: `storage_partition` 192 to 256 KB, `sys_partition` to `0x1e000`,
+`coredump_partition` to the last 64 KB, `boot_partition` 64 to 120 KB. Every ESP32 board of ours defines `lfs_partition` and
+`storage_partition` itself, so no stored data moves (checked in the devicetree of all of them). The inherited `boot_partition`
+node now overlaps `slot0` at `0x10000`; the build and the loader use only its offset, so it was left alone, and MCUboot's
+real limit is still 64 KB. 22 images built, every other board configured in both roles, no new Kconfig warning. Memory against an
+old-pin pass of the same source: nRF52 companions +720 B flash, S3 +250 to +550 B dram0, C6 companions 8.7 KB less.
+Record `westchanges/475e3623431_2026-12-27.md`.
+
+**2026-12-29, `475e3623431` -> `96283452d1f` (`v4.5.0-9982`, 67 commits).** No patch, module, conf or source change. The only
+code on our path is the Bluetooth host: subscription handling in the GATT client, used by the Radiacode reader. Record
+`westchanges/96283452d1f_2026-12-29.md`.
+
 
 ## 15. BLE OTA auto-include and the `ble_ota: false` capability (2026-10-26; LLD 08 §23, ADR 0011)
 
 `CMakeLists.txt` adds `boards/common/ble_ota.conf` to `companion` builds when `SYSBUILD` is set (sysbuild passes
-`-DSYSBUILD:BOOL=True` to the app image, and ZephCore's `sysbuild.conf` always enables MCUboot), the board is not a
-classic ESP32, and the board's `zephcore.yml` does not say `ble_ota: false`. The capability is the only opt-out flag in
+`-DSYSBUILD:BOOL=True` to the app image, and ZephCore's `sysbuild.conf` always enables MCUboot; the classic ESP32 was
+left out until 2026-12-29) and the board's `zephcore.yml` does not say `ble_ota: false`. The capability is the only opt-out flag in
 the manifest (the others are opt-in, default false); `cmake/zephcore_board.cmake` reads it by line match into
 `ZEPHCORE_BOARD_NO_BLE_OTA`, and `board_manifest.py check` knows the key. Set on the four no-PSRAM WiFi companions
 (Heltec V3, Wireless Tracker, LilyGo T-Lora C6, XIAO ESP32-C6), which overflow DRAM by 5.3-6.3 KB with it. This
@@ -428,12 +467,12 @@ same YAML as before the move.
   no-op on a hit; the blob fetches run before the post-step save so the blobs ride along. `west blobs fetch`
   checks sha256 and skips present blobs, so the per-job fetches are no-ops on a hit and the safety net on a miss.
   A miss is self-healing (`west update` does the work).
-- **ccache.** `ccache-cache-key: ${{ github.job }}`. The action's default key is the literal `default` with
+- **ccache.** `ccache-cache-key: ${{ github.job }}`, plus `-${{ matrix.part }}` in a split job. The action's default key is the literal `default` with
   restore-key prefix `ccache-default-`, so all jobs shared one namespace (arm objects restored into xtensa jobs,
   near-zero hits) and each job's timestamped 512 MB save added a new entry: ~3 GB per push, which evicted the SDK,
   pip and module caches. The action prints stats only at setup and then zeroes them, hence the `ccache -s -vv`
-  step at the end; read Hits/Misses there before raising `ccache-max-size` (default 512 MB; `build-nrf` churns
-  inside it with ~40 combos).
+  step at the end; read Hits/Misses there before raising `ccache-max-size` (default 512 MB per part; until the split
+  of 2026-12-29 `build-nrf` and `build-esp32-companions` filled it and evicted inside one run).
 - **Firmware handoff is an artifact.** A cache restore misses silently (`fail-on-cache-miss: false`), so an
   entry evicted mid-run once made a release publish an incomplete firmware set and `publish-catalog` force-push a
   matching incomplete `catalog.json` to the live configurator feed. Artifacts are run-scoped, cannot be evicted,
@@ -459,6 +498,20 @@ same YAML as before the move.
 - **Job split.** nRF, ESP32 companions, ESP32 repeaters, Linux (`native_sim` cross-built: femtofox ARMv7-A,
   rak6421 / rak6421_pi5 aarch64) and SWD-only ARM (nRF54L15, MG24, STM32WL: no USB device, bare `zephyr.hex`,
   download-only tiles; small, one toolchain). Compile-only roles (KISS) are in LLD 12 §17.
+- **Parts (2026-12-29).** A job built its images one after another and the release waited for the slowest (1.19.1:
+  build-nrf 51 min of a 60 min run). Now nRF runs as 6 parts, the two ESP32 jobs as 5 each and SWD as 2: with Linux
+  19 jobs, one below the 20 a free account runs at once. `build.sh <group> <part>/<parts>` builds a run of
+  consecutive manifest rows, so the roles of a board share a ccache, and the last part, which also compiles the
+  unpublished roles, never has more rows than the others. The formatter and device art ship with nRF part 1 only,
+  because `create-release` merges the artifacts in parallel. To re-split, change the `part` list alone; the total
+  comes from `strategy.job-total`. Every part sets up Zephyr itself (2 to 3 min, mostly cache restores), so more
+  parts gain less and less. Checked with stubbed build tools: old and new matrix give the same 88 west commands and
+  the same 196 files, none twice.
+- **Timeout (2026-12-29).** 30 min on `setup-zephyr` and every build job, `fail-fast: false` on the split ones. In run
+  52515991904 one runner took over an hour on apt packages (179 MB) that its sibling fetched in 4 s, and with
+  GitHub's default of 6 h nothing would have ended it. A timed-out part can be re-run alone; the others keep their
+  artifacts for a day (`retention-days: 1`). `create-release` has no timeout: it deletes the old release first, so a
+  cut there could leave none.
 
 ## 20. Build from the real path: a junction misplaces the Xtensa arch library (2026-11-13)
 
@@ -508,3 +561,109 @@ reaches MCUboot by sysbuild's own `sysbuild/<image>.conf` rule. Checked on the b
 nibble is 16 MB on Station G2 and 8 MB on the V3, Wireless Tracker and XIAO S3, as before. A board's flash size is
 therefore its DTS `&flash0 { reg = ... }`; `build.sh` already takes the merged image's size from the DTS
 (`scripts/dts_flash_size.py`). Record `westchanges/7f9eaeaab7a_2026-11-23.md`.
+
+## 22. `radiacode.conf`: Bluetooth back on a server, central only (2026-12-13)
+
+The role fragments set `CONFIG_BT=n`. `boards/common/radiacode.conf`, appended after `repeater.conf` or
+`room_server.conf`, turns it back on with `BT_CENTRAL` and `BT_GATT_CLIENT`, and turns off what
+`zephcore_common.conf` sets for the companion's peripheral (`BT_PERIPHERAL`, `BT_SMP`, `BT_SETTINGS`), then sets
+`CONFIG_ZEPHCORE_RADIACODE` (depends on those and on a server role; selects `BT_GATT_AUTO_DISCOVER_CCC`). The
+common file's SMP and bonding lines then warn as unmet dependencies, as they already do in every server build. No
+`zephcore.yml` row builds it, so `build.yml`'s nRF "compile-only roles" step builds a RAK4631 repeater with it.
+LLD 10 §32.
+
+## 23. The GDFU package of ESP32 repeaters (2026-12-22, PR #140; LLD 08 §30, ADR 0021)
+
+- **Gate.** `CONFIG_ZEPHCORE_GDFU` is `default y` and depends on a server role, `MCUBOOT_IMG_MANAGER`,
+  `LORA_SX126X_NATIVE`, `SOC_FAMILY_ESPRESSIF_ESP32` and `HWINFO`; it selects `LORA_GFSK` and `CRC`. The SoC family is a
+  real capability here: the inflater is the one in the ESP32 ROM (`miniz.h`). In practice it is on in S3/C-series
+  repeaters, whose `wifi_ota.conf` sets `IMG_MANAGER`; room server and sensor builds have no image manager.
+- **Board ID.** `CMakeLists.txt` takes the first three hex digits of the MD5 of `CONFIG_BOARD` and passes
+  `ZEPHCORE_GDFU_FWID=0xE<digits>` to `gdfu_target.c` alone. The package carries the same number as its SoftDevice ID
+  (`--sd-req`). Renaming a board changes its ID, so nodes on the old name refuse the new package. No two of the 45
+  board directories collide (checked 2026-12-22); nothing checks it at build time.
+- **Package.** The `gdfu_zip` target runs `scripts/gdfu_compress.py` on `zephyr.signed.bin` (zlib level 9, padded with
+  0xFF to a multiple of 4), then `adafruit-nrfutil dfu genpkg` into `zephyr.gdfu.zip`. Without `adafruit-nrfutil` on
+  the path the package is not built and the configure log says so.
+- **Release.** `build.sh` ships it as `<stem>-gdfu.zip` when the build's `.config` has `CONFIG_ZEPHCORE_GDFU=y`. The copy
+  fails the job if the zip is missing; `requirements.txt` installs `adafruit-nrfutil` in every release job.
+
+## 24. AES tables in flash for every build (2026-12-24, audit 05 item 6.2.1)
+
+`CONFIG_MBEDTLS_AES_ROM_TABLES=y` is in `zephcore_common.conf`; `stm32wl_common.conf` no longer sets it. Without it the
+tf-psa-crypto AES computes 8.7 KB of tables into RAM at the first use. Zephyr's Bluetooth host and crypto imply the
+option, so companions already had it and are unchanged; every build with Bluetooth off computed the tables.
+`MBEDTLS_AES_FEWER_TABLES` defaults to on with it (one table instead of four, three rotations more per lookup).
+
+| Build | RAM | Flash |
+|---|---|---|
+| rak4631 repeater | 86,300 -> 77,532 (-8,768) | +2,104 |
+| rak4631 room server | 85,980 -> 77,212 (-8,768) | +2,088 |
+| xiao_esp32s3 uplink repeater | 364,632 -> 355,888 (95.8 -> 93.5 % of DRAM) | +2,592 |
+
+The audit's +8,200 B of flash was measured without `FEWER_TABLES`. The cost in time was not measured; Bluetooth builds
+have run with it all along.
+
+## 25. A deleted patch is undone (2026-12-24, audit 05 item 4.9)
+
+`zephyr_patches.cmake` only ever looked at the patches that exist, so a patch removed from `patches/zephyr` stayed applied in
+every workspace that had it (0004 did). The stamp file now lists the files the patch set touches after the hash. When the set
+changes, a file that is on the old list, not on the new one, and differs from HEAD is reset to HEAD with a warning. Files no
+patch ever touched are left alone, local edits included. A stamp from before has one line; it gets its list at the next
+configure that finds it matching. If every patch goes at once the function still returns early and resets nothing.
+
+Checked with the real module on a scratch repository: apply, skip, old stamp, patch deleted (its file restored, an edited unrelated
+file kept), patch back, file reset by hand.
+
+## 26. Own drivers out of the Zephyr tree (2027-01-01, ADR 0030)
+
+`patches/zephyr-new/` and `cmake/zephyr_new_files.cmake` are gone. What they copied into Zephyr is now a module in this
+repository. Older sections and other LLDs keep the old paths in dated text; they map like this:
+
+| Was `patches/zephyr-new/...` | Now `zephcore/...` |
+|---|---|
+| `drivers/lora/{lr11xx,lr20xx}/` | `drivers/lora/{lr11xx,lr20xx}/` |
+| `drivers/lora/native/common/lora_radio_zc.{c,h}`, `drivers/lora/native/sx126x/sx126x_zc.{c,h}` | `drivers/lora/` |
+| `drivers/{spi,gpio}/*_native_linux*`, `Kconfig.native_linux` | `drivers/{spi,gpio}/`, `Kconfig` |
+| `drivers/entropy/fake_entropy_native_sim.c` (overwrote upstream's) | `drivers/entropy/entropy_native_linux.c` |
+| `include/zephyr/drivers/lora/`, `dts/bindings/` | the same under `zephcore/` |
+
+- **Discovery.** west lists the manifest project among the modules, so `zephcore/zephyr/module.yml` is found with no
+  `ZEPHYR_EXTRA_MODULES`, in the application and in MCUboot. That gives MCUboot's devicetree pass the LR1110 and LR2021
+  bindings; the patches still have to be applied from `sysbuild/CMakeLists.txt` first (`lna-bypass-gpios`, `0003`).
+- **Backend choice.** `0001` also added the LR1110 and LR2021 to the dependencies of `LORA_MODULE_BACKEND_NATIVE`.
+  `drivers/lora/Kconfig` does it by defining the symbol a second time in the same named choice; the dependencies of the two
+  definitions are ORed.
+- **Include path.** Upstream's `sx126x.h` (through `0003`) includes `lora_radio_zc.h` and `sx126x_zc.h`, so `drivers/lora` is a
+  global include directory. The module's libraries take `lora_radio.h`, `sx126x.h` and `spi_context.h` from
+  `${ZEPHYR_BASE}/drivers/...`, which are private headers of Zephyr.
+- **Entropy.** The Linux presets set `&rng` to `zephcore,native-linux-rng` in `linux_common.overlay`. A `native_sim` build without
+  that overlay would get Zephyr's seeded test generator, and with it predictable identities; the overlay is paired with
+  `linux_common.conf`, which CMake adds to every `native_sim` build.
+- **Old workspaces.** A copy left in the Zephyr tree would shadow the module's headers. `zephyr_patches.cmake` reads the old
+  `.zephcore_new_files.list`, removes the untracked copies, restores the tracked one and deletes the list.
+- **Dropped patches.** `0001`, `0007`, and `0006` (`blobs.py`): `zephyr_module.py` sets `click-through` to False when a blob does not name
+  it, since `9fa30fc2bfe` (2026-02-03).
+
+**Checked 2027-01-01** against builds from before the move: RAK4631, T1000-E, LoRa-E5 and TTGO LoRa32 companions, Pro Micro LR2021,
+XIAO nRF54L15 and Heltec V4.3 repeaters, ThinkNode M9 companion. Same `.config` (plus `ZEPHYR_ZEPHCORE_MODULE`), same devicetree, same
+functions and objects with the same sizes; the three MCUboot images and the TTGO image are byte-identical, the others differ in link order. Host
+tests 382/382. The Linux image (`rak6421_pi5`, x86-64 host) runs and opens `/dev/urandom`. On the bench (companions, 869.413 MHz, 2 dBm): T1000-E (LR1110), RAK4631 (SX1262) and LR2021 EVK
+LM20A flashed over 1.19.2, settings and contacts kept; direct messages between all pairs 18/18 acknowledged with rxduty 0 and
+12/12 with rxduty 1, round trips as on 1.19.2. No ESP32 was flashed. glibc 2.43 (Ubuntu
+newer than CI's 24.04) has a struct field named `__unused`, which Zephyr's macro breaks in C++: a local Linux build there needs
+`-fpermissive`, before this change too.
+
+## 27. Patch 0008 dropped; what is left (2027-01-01)
+
+`0008` made the flash simulator name its file `meshcore_settings_<hostname>.bin`. `adapters/transport/linux_native_flash_file.c` does it from
+outside now: a host-side task (`PRE_BOOT_1`) builds `--flash=<that name>` and hands it to `nsi_register_extra_args()`, whose options are
+parsed before the command line. So `--flash=<path>` still wins, and a reboot (`execv` with the original arguments) gets the
+default again. Checked on x86-64 under WSL: a file made by the old build is found by the new one with its identity, and the other way round;
+`--flash=`, `--flash_erase` and an empty directory behave as before; no `flash.bin` appears.
+
+Nine patches are left. `0005` (GNSS) was read for the same purpose and stays: its parts hang together with the GPS manager (sentence
+count for the liveness probe, module version, dynamic model), and the removed PM hooks matter because `ZephyrGPSManager` runs
+`PM_DEVICE_ACTION_RESUME` on the GNSS device at boot, which would run the driver's script. Only the `$BDGSV` line is a generic fix.
+
+Drafts for Zephyr (`0010`, `0019`, `0022`, `0024`, `$BDGSV`), with what to know before sending each: the maintainer's notes.

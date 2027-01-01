@@ -103,6 +103,7 @@ CompanionMesh ──_write_cb/_push_cb──► main_companion.cpp ──┬─�
   UNIT-MQTT-001. Survey that found it: the maintainer's notes.
 - `wifi_ota` runs its own AP and HTTP server for MCUboot slot-1 uploads. It is a separate mode, and only the
   servers use it. No structural issue. ESP32 companions write slot 1 over BLE instead (`ble_ota`, §23, 2026-10-26).
+  ESP32 repeaters with an SX126x can also receive it over GFSK radio (`start gdfu`, §30, 2026-12-22).
 - `ZephyrUSBCDC` (USBD init, DTR, 1200-baud DFU) is shared cleanly by every role.
 
 ## 5. Behaviour question the design forces: broadcast or exclusive?
@@ -211,7 +212,7 @@ Order for Pass B: S8-09 (pure move, disassembly proof) → S8-01 → S8-05 → S
 
 Round trip ~250 ms is the BLE connection interval + Windows (same on the T1000-E, no WiFi). An idle driver costs BLE nothing measurable; a joined link cuts BLE bulk throughput ~3x (coexistence time-sharing). Current draw cannot be measured on this bench (needs a USB power meter or a PPK2).
 
-**Per-entry cost** (Heltec V3 overflow deltas): one contact 188 B, one offline-queue slot 173 B. Network pool trim (NET_BUF 36→16, NET_PKT 14→8, contexts 6→4) saves 8.9 KB **but breaks TCP** (the node reset the connection mid contact dump); WiFi static RX buffers 10→4 save 0 B at link time (heap-allocated). No free WiFi-side trim.
+**Per-entry cost** (Heltec V3 overflow deltas): one contact 188 B (154 B since 2026-12-24, LLD 02 §40), one offline-queue slot 173 B. Network pool trim (NET_BUF 36→16, NET_PKT 14→8, contexts 6→4) saves 8.9 KB **but breaks TCP** (the node reset the connection mid contact dump); WiFi static RX buffers 10→4 save 0 B at link time (heap-allocated). No free WiFi-side trim.
 
 **Runtime peaks with WiFi + BLE under load** (XIAO built to mimic a no-PSRAM board: WiFi heap and net buffers in internal RAM; `CONFIG_ZEPHCORE_MEM_STATS`, `get mem`, after BLE dumps, TCP protocol golden, DM/ACK, BLE + TCP together): system heap 80.6 KB, peak 69.4 KB (11 KB spare: tight). 18 thread stacks, 49.9 KB allocated, ~19.4 KB peak in total; e.g. `main` 8192/3508, `tcp_companion` 4096/1524, BT controller 4096/964, BT TX 4096/564, BT RX 4096/1492, sysworkq 4096/1572, `usbd` 1024/820, BT LW WQ 1408/1172. Only exercised paths are covered (not signing, keygen, GPS, imports).
 
@@ -286,6 +287,7 @@ Decision: raise the PSRAM heap, keep WiFi + BLE together, pay with contacts (off
   | xiao_esp32c6 | 280 | 99.31% |
 
   Not enabled: **heltec_wireless_tracker_v2** (would be ~40 contacts, not viable; its USB companion +14 KB), **xiao_esp32c3** (short even at 0 contacts), **ttgo_tbeam / ttgo_lora32** (classic ESP32: the WiFi driver is not even enabled in their devicetree and T-Beam's BLE already runs on a 2 KB heap margin; the earlier "T-Beam fits at 140" in §11 was a build without the WiFi driver).
+- **Superseded 2026-12-25 (LLD 06 §35):** the default is 250, the C6 boards use it, and what does not fit is chosen instead of cut off.
 - **Existing contacts beyond the new limit are lost on update:** `loadContacts` stops when the table is full (`ZephyrDataStore.cpp` `onContactLoaded` returns false), and the next save writes only what was loaded. Auto-add brings contacts back as their adverts are heard. Upstream's WiFi builds keep 350 because they are WiFi-only (no `BLE_PIN_CODE` in any `*_companion_radio_wifi` env).
 - **Verification.** Bench stand-in for the V3: XIAO S3 built with `CONFIG_ESP_SPIRAM=n` (trims applied, 72 KB heap, TCP depth 8, 80 contacts because the XIAO also carries the USB companion; 99.0% DRAM). `mem_load`: all steps pass, heap peak 61.6/73.2 KB, main 3668/6144. Floods 200/300 frames/s and two ~10k frames/s blasts: all recover, no reboot, heap ran full (73.0/73.2 KB) under the blast and drained back to 56 KB. USB + BLE + TCP at once: 59/59/59 contacts dumped, TCP lossless at depth 8. TCP protocol golden: 1 difference, the reported max-contacts byte (0xaf = 350/2 → 0x28 = 80/2). The C6 boards are build-verified only (no hardware); their heap is Espressif's default reservation.
 
@@ -540,7 +542,8 @@ port, and `main_kiss_modem.cpp` fails the build if the console driver is on and 
 
 - **RX:** the ISR fills a 512-byte ring (single producer, single consumer). A full ring disables the RX interrupt
   and sets `_rx_paused`; `read()` re-enables it once it has taken a byte, so the host is held off by the UART or USB
-  flow control instead of losing bytes. Every RX interrupt posts the role's `CLI_RX` bit.
+  flow control instead of losing bytes. Every RX interrupt posts the role's `CLI_RX` bit. After pausing, the ISR
+  leaves its loop (since 2026-12-21, §29): on the ESP32 USB Serial/JTAG `irq_rx_ready()` stays true with RX off.
 - **TX:** `write()` puts what fits into a 1024-byte ring under a spinlock and enables the TX interrupt; the ISR
   fills the FIFO from it under the same lock and disables the interrupt inside the lock when the ring is empty,
   so a concurrent `write()` cannot lose its enable. Draining posts `HOST_TX_IDLE` and gives `_tx_drained`.
@@ -584,6 +587,7 @@ transport code is unchanged. What stays: `sock_mu` is still held across a send, 
 ~2 s per stuck send attempt (no longer unbounded); `SO_SNDTIMEO`'s result is still not checked (it cannot fail with
 the option built in); a peer that accepts a few bytes per 2 s window can still stretch one frame; and the
 `SHUT_RDWR` finding above is not fixed (no runtime caller).
+The wait of the main loop ended on 2026-12-24 (section 31).
 
 Verified on the XIAO ESP32-S3 (2026-10-20, scratch build with only this option turned on): 40 of 40 stalled-reader
 cycles (`stallclient.py`) with no hang, the node closes the stalled client itself. Repeated on the dev tree's own
@@ -709,7 +713,7 @@ Our BLE RX path does not block the host: received frames are copied into the com
 GATT write callback and handled on the main thread, and flash writes happen there. So the drop case upstream fixed
 needs a host stall we do not create. Keep the option in mind as the fix if a phone sync ever shows lost or
 corrupted frames from phone to node on ESP32 under load: switching it on needs about 2.6 KB of dram0 found elsewhere
-first on the no-PSRAM boards (contacts are 184 B each, `ZEPHCORE_MAX_CONTACTS`), or `BT_BUF_EVT_RX_COUNT` lowered
+first on the no-PSRAM boards (contacts are 154 B each, `ZEPHCORE_MAX_CONTACTS`), or `BT_BUF_EVT_RX_COUNT` lowered
 together with `BT_BUF_ACL_TX_COUNT` (the first must exceed the second, `esp32_common.conf`).
 
 ## 25. Custom advertised name (2026-11-15, upstream #3754)
@@ -758,3 +762,330 @@ build ran before the bump. The stack's work goes back on the 4 KB system work qu
 1.1 KB; SACK buys nothing on one LAN client exchanging small companion frames or an MQTT session. The Linux build
 uses offloaded sockets and has neither. Levers in reserve like ACL flow control (§24): switching either back on
 needs the DRAM found elsewhere first.
+
+## 28. `start gdfu.proxy`: the GDFU Companion Bootloader's proxy from the firmware (2026-12-17)
+
+The GDFU Companion Bootloader (`gdfu-bootloader`, `GFSK_DFU_COMPANION=1`) runs its BLE-to-GFSK proxy when it is
+entered with GPREGRET 0xA8, the same magic `start ota` writes. `start gdfu.proxy` makes that explicit: it reboots
+through `REBOOT_OTA` only when `ZephyrBoard::gdfuBootloader()` finds the Companion Bootloader, and refuses
+otherwise, so a GDFU target bootloader is not put into radio DFU and a stock bootloader not into BLE DFU by a
+command that names the proxy.
+
+- **Detection.** `gdfuBootloader()` scans the `uf2_partition` (devicetree `PARTITION_ADDRESS`/`PARTITION_SIZE`,
+  0xF4000-0x100000 on both nRF52 maps) for the strings each GDFU image links: `GDFU-RF:` is the target's band
+  marker (`dfu_transport_radio.c`), `GDFU 0x` the Companion Bootloader's BLE name prefix (since 2026.12.3).
+  Checked against the images built from the fork on 2026-12-17: companions carry `GDFU 0x` only, the target
+  `GDFU-RF:` only. Cached: the partition only changes through a bootloader update, which reboots. Gated on the
+  partition existing, so non-nRF52 builds answer "no GDFU Companion Bootloader".
+- **Return.** The proxy hands the board back by itself (bootloader side, 2026.12.4 fork): DFU button held while no
+  update runs, 10 min with no app connected, 1 min after a completed update; it writes `DFU_MAGIC_SKIP` and resets.
+  Older Companion Bootloaders stay in the proxy until reset.
+- Upstream MeshCore (`dev`, checked 2026-12-17): `NRF52Board::startOTAUpdate()` reboots any `gdfu-` bootloader
+  with 0xA8 and replies the target ID, as our `start ota` does; it has no proxy-specific command.
+- Built for `wio_tracker_l1` (companion) and `rak3401_1watt` (repeater). Not run on hardware yet.
+
+## 29. ESP32 USB Serial/JTAG: input sent during the start left the console deaf (2026-12-21, PR #136)
+
+Reported and fixed by xejarque on a Heltec WiFi LoRa 32 V4.3 repeater: a command sent while the board was
+starting was never answered, nor was any later one, also after an RTS reset. Affects every board whose console or
+KISS port is the ESP32's own USB Serial/JTAG (S3 and C-series).
+
+- **Cause.** Zephyr's `serial_esp32_usb_irq_rx_enable()` clears `SERIAL_OUT_RECV_PKT` before unmasking it, and the
+  ISR clears only unmasked bits. A packet that arrived while RX was masked (before the first enable, or while a
+  full ring had RX paused) loses its interrupt, stays in the OUT FIFO, and the peripheral takes no further packet
+  until it is read. The FIFO survives an RTS reset, so the next boot starts deaf too. Evidence over JTAG (OpenOCD +
+  gdb): main idle in `k_event_wait`, `USB_SERIAL_JTAG_EP1_CONF` = 6 (OUT data available), `INT_RAW.SERIAL_OUT_RECV_PKT`
+  clear; `esptool flash-id` (ROM loader drains the FIFO) brought the console back until the next early input.
+- **Patch `patches/zephyr/0023-serial-esp32-usb-rx-enable-waiting-data.patch`** (sole owner of
+  `drivers/serial/serial_esp32_usb.c`): after unmasking, if a callback is set and the RX FIFO holds data, call it
+  once under `irq_lock()`, as `irq_tx_enable()` already does unconditionally. Checking the FIFO rather than keeping
+  the latched bit also covers bytes that arrived before the driver started.
+- **Consequence for callbacks.** Re-enabling RX now runs the callback in thread context. Every RX callback must
+  leave its loop when it pauses on a full ring, since `irq_rx_ready()` stays true with RX off: `cli_uart_isr()`
+  (servers) already did; `ZephyrUartStream::isr()` (KISS, §21) got the `break` in the same PR, else `read()` would
+  spin under `irq_lock()`. The companion's `usb_uart_isr()` and the observer's `cli_uart_isr()` always read the
+  FIFO, so they cannot spin.
+- **Tests.** `UNIT-ESPUSB-001..003` extract the function from the patch at configure time
+  (`tests/support/extract_sx126x_helpers.py`) against fake low-level calls: callback runs, under the lock, when
+  data waits; not with an empty FIFO or without a callback; a callback that pauses RX leaves it paused.
+- **Verification.** Reproduced and fixed on the V4.3 repeater (sysbuild, app image only): without the patch `ver`
+  sent during the start was never answered, nor anything after; with it, answered. Built for V4.3 and XIAO
+  ESP32-C3 repeaters, XIAO ESP32-C3 and RAK4631 KISS modems, RAK4631 companion; no image size change. The KISS
+  change was not run on hardware.
+- **Upstream Zephyr.** `main` has the same code (checked 2026-12-21); open issue zephyrproject-rtos/zephyr#130031
+  (filed 2026-12-18, a contributor has taken it, no PR yet). Drop 0023 at the bump that brings a fix, if that fix
+  also serves waiting data on enable.
+- **0023 retired (2026-12-27, Zephyr pin `475e3623431`).** Upstream `91fd82bee2d` calls the callback on enable when the
+  FIFO holds data, with the unmask and the check under one `irq_lock()`. It also makes `irq_rx_ready()` false while RX is
+  disabled, so a callback that pauses RX can no longer spin; ours leave their loop anyway. The host tests went with the patch.
+  The early-input case was not re-run on hardware with upstream's version.
+
+## 30. `start gdfu`: an ESP32 repeater updated over GFSK radio (2026-12-22, PR #140, recrof; ADR 0021)
+
+**Why.** A node out of WiFi and Bluetooth range can be updated by radio on nRF52, where the GDFU bootloader receives the
+image. MCUboot has no radio driver and is written once over USB, so on ESP32 the application does it.
+
+**Shape.**
+- `start gdfu` (`CommonCLI`) replies `OK: 0x<target id>` (last 4 bytes of the MAC), stores a request in `.rtc_noinit`
+  (magic, band, TX power limit) and reboots. `server_main()` takes the request before the mesh starts, turns display
+  and GPS off, runs `gdfu_target_run()` and resets. Nothing else uses the radio, the RAM or slot1 meanwhile.
+- `adapters/ota/gdfu_session.c`: frame codec and session, no hardware, behind `struct gdfu_session_ops`.
+  `gdfu_inflate.c`: the ROM's tinfl as a stream with a 32 KB window. `gdfu_target.c`: radio, slot and request.
+- The driver side is LLD 03 §39, the package and the board ID LLD 01 §23.
+
+**Session.** Beacon every 5 s. START, then SET_TX_POWER, where the fast link is agreed, then DATA (the init packet first,
+then up to 192 bytes a frame), then FINISH. A session without a frame for 30 s goes back to advertising; 10 minutes
+without a session leave the mode; after FINISH the target answers repeats for 12 s, then resets. On the fast link only
+the last frame of a burst is answered, and the answer names the offset to resend from.
+
+**What makes an image acceptable.** The init packet names our board ID, the image starts with the MCUboot magic, the CRC-16
+of the bytes received matches, the zlib stream is complete, and slot1 reads back with the CRC-32 of what was written.
+Only then `boot_request_upgrade(BOOT_UPGRADE_PERMANENT)`. Until then the running firmware is untouched. A plain image
+is taken as well as a zlib one. Nothing is signed, as with the other OTA paths (ADR 0021).
+
+**Erase.** This took three versions, and the reason is in the flash driver: `esp_flash_erase_region()` uses the 64 KB
+block erase only at an address on a 64 KB boundary with at least 64 KB left, and 4 KB sectors otherwise. Our slot1
+starts on no such boundary (0x1D6000, 0x1D8000, 0x3D6000, 0x7D6000).
+
+| Version | START on the T-Lora C6 (slot 0x1C8000) | Problem |
+|---|---|---|
+| whole slot in one call | 7.3 s | about 32 s expected on the 0x7C6000 slots |
+| twice the announced size, 64 KB pieces counted from the slot start | about 10 s | every piece became 16 sector erases |
+| the same range in one call, ending on a flash block (`92ab9173`) | 4.8 s | none |
+
+- The announced size is the compressed one, and the image is less than twice that (packages were 57-62 % of the image).
+  `store()` erases the next flash block if an image does reach further; the proxy resends what was lost meanwhile.
+- `op_begin()` first erases from the block the MCUboot trailer starts in to the end of the slot, so the trailer is
+  clear before the upgrade request.
+- The limits it has to meet are on the other side: the proxy sends START up to five times, 15 s apart, but ends the
+  session 30 s after the first (`gdfu_proxy_start_session()` refuses to re-arm an open session), and the GDFU app
+  gives up after 25 s (`lib/dfu.ts`).
+
+**TX power.** The proxy may ask for 10 to 22 dBm, and the mode starts at 10. The Station G2 has an amplifier of about
+20 dB behind the radio and no `CONFIG_ZEPHCORE_MAX_TX_POWER_DBM` in its `board.conf` (default `tx` 6). The limit is
+therefore the node's own `tx` setting, stored with the request, and the board's cap if that is lower. A node with a low
+`tx` is that much harder for the proxy to hear.
+
+**RAM.** `struct gdfu_inflate` is 43,772 bytes, taken from the libc heap (the RAM left after the link), not from the system
+heap, which is the WiFi driver's. Without it the node leaves the mode before the slot is touched. Static cost about
+1.9 KB. Free libc heap, `dev` at `5c287348`, before the target's own static data: XIAO C3 repeater 106,960; XIAO C3
+companion 46,464; Heltec V4, T3S3 and XIAO S3 companions 96,444 to 102,484.
+
+**Companions are left out** for that reason: the XIAO C3 one kept less than 1 KB. Most of them update over BLE (§23); the
+Heltec V3, Wireless Tracker and C6 ones only over USB. A 16 KB window (`wbits=14`) would free 16 KB for 0.6 % more
+package (Station G2 repeater image of 886,060 bytes: 529,582 with 32 KB, 532,788 with 16 KB, 536,559 with 8 KB). Not
+done, and not checked whether the ROM's tinfl takes the smaller buffer.
+
+**Measured by the author** on `92ab9173` (the PR's `47f46fd`), from a GDFU proxy, fast link active, new image booted and identical in flash:
+
+| Board | START | Transfer | Package / image |
+|---|---|---|---|
+| XIAO ESP32-C3 repeater | 4.5 s | 79 s | 499,368 / 868,380 |
+| Station G2 repeater (8 MB slot) | 1.4 s | 90 s | 535,564 / 886,108 |
+| T-Lora C6 repeater | 4.8 s | 123 s | 548,216 / 885,244 |
+
+**Verification here.** Review only: host tests 338/338 with sanitizers on `35a19f2a` (the PR's `68e8aff0`; UNIT-GDFU-001..019,
+UNIT-SX126X-STOP-005); a stored-blocks stand-in replaces the ROM's inflater there. Not run on our bench. No full update
+has been sent with the TX power limit in place; the author read the resulting 6 dBm on the Station G2.
+
+**Upstream MeshCore** (`dev`, checked 2026-12-22): only the nRF52 handoff to the GDFU bootloader, in
+`NRF52Board::startOTAUpdate()`; nothing for ESP32. PR #132 adds the same command for nRF52 and also edits
+`CommonCLI.cpp` and `docs/CLI_commands.md`.
+
+## 31. TCP companion: a new client replaces the old; no lock on the main thread (2026-12-24, audit 05 items 3.4, 3.5, 3.11, 3.18)
+
+Closes what section 22 left open, with less than its rework.
+
+- **Takeover.** The listener accepted only after the current client's receive loop ended. A phone that left the WiFi
+  without closing holds that loop until a send to it fails, which on a quiet mesh can take very long. `sock_recv_all()`
+  now polls the client and the listening socket together and ends the loop when a connection waits
+  (`-ECONNABORTED`); the usual path closes the old client and accepts the new one. Upstream's `SerialWifiInterface` does
+  the same. Two apps that both reconnect by themselves will take the link from each other, as upstream.
+- **Main thread.** `tcp_link_up()` took `sock_mu`, which the drain holds through a send: up to 2 s per attempt, twice for
+  one frame. `client_fd` is an `atomic_t` now, still written under the lock, and the link check only reads it.
+- **Unchanged:** the lock is still held across a send, and the TX path may still close the socket; the listener then sees
+  `POLLNVAL` or an error and ends its loop. `zsock_shutdown(SHUT_RDWR)` is still not supported by Zephyr for TCP
+  (section 22), and disabling the transport still has no runtime caller.
+- **Checked** with the real old and new source on Linux sockets (scratch harness, ASan/UBSan): a second client is served
+  although the first is silent, or stuck inside a frame (old: never); longest wait of the main thread with a client that
+  does not read 4,046 ms before, 0 ms after. Not run on Zephyr's own TCP stack or on a board yet: repeat
+  `stallclient.py` and a phone that leaves the WiFi.
+- **WiFi limits.** Every place that stores a network name or password refuses what WPA2 does not allow
+  (`zc_wifi_ssid_valid()`, `zc_wifi_psk_valid()`: 1-32 bytes; empty or 8-63). Zephyr refuses such a request with
+  `-EINVAL`, and the station then retried every 10 s forever. A 64-digit hex key was never usable: the field holds 63.
+- **JSON.** `meshcore_json_escape()` escapes the node name in the packet and status messages; `isValidName()` allows `"`.
+  UNIT-MQTT-002.
+
+## 32. BLE audit with a PC dongle (2026-12-25)
+
+Realtek 5.0 adapter, Windows 11, bleak; T1000-E (nRF52840, Zephyr controller) and XIAO ESP32-S3 (Espressif controller), scripts in
+a bench script. Asked for because users report missing packets.
+
+**No message is lost between the radio and the app.** Numbered channel messages from a second node, counted at the node's radio and in the app:
+
+| Case | T1000-E | XIAO |
+|---|---|---|
+| steady link | 40 of 40 | 40 of 40 (one twice) |
+| random disconnects, some right after asking for a message | 40, 38 of 40, 38 | 40, 38 of 40, 38 |
+| PC radio switched off | 35 of 35 | |
+| app reading 300 contacts without a pause | 180 of 180 | 60 of 60 |
+
+The message stays in the offline queue until the app asks for the next one. 40 commands written at once without a response are all answered.
+Odd input, frames over 176 bytes and a wrong PIN are refused cleanly; an unpaired client is dropped after 13 s; advertising is back within 1 ms of a disconnect.
+Contact dump of 300: 1.26 s and 0.73 s. Failures that turned out to be Windows: it keeps a link 4 s after its last user, then drops it under the next connect
+(`operation was canceled`, reason 0x13), and now and then fails a pairing without contacting the node.
+
+**Fixed: a bad 32 kHz crystal drops the link 5 s after every sync.** The controller opens its receive window for a connection event as wide as the declared clock accuracy
+(`k32src-accuracy-ppm`, binding default 50) times the time since the last event. After the sync the node asks for its slow timing (45 ms, latency 4: 225 ms between
+events), and a clock further off than the window misses every event until the supervision timeout. A build that shifts the controller's timing by N ppm:
+
+| clock error | declaring 50 ppm | declaring 500 ppm |
+|---|---|---|
+| +276, +400, +600, +700, -300, -500 ppm | holds | |
+| +800 ppm | **lost 5.1 s after the sync, 3 of 3** | holds |
+| +1000 ppm, -700 ppm | | holds |
+
+- That is the report in issue 102 (GAT562 30S Card: connect, sync, 5 s idle, disconnect, again and again; the Pod with the same board and firmware is fine). Not confirmed:
+  nobody has measured a Card's clock. A board with no crystal at all is further off than any window and needs `k32src = "rc"`.
+- **That table flatters 50 ppm (measured 2026-12-28):** the window is our declared error plus the peer's, and the test PC declares 500 ppm for itself. With a peer that declares 20
+  (forced in the controller; RAK4631, 45 ms, latency 4, 9 s idle after the sync):
+
+  | declared | held at | lost 5 to 8 s after the sync at |
+  |---|---|---|
+  | 20 ppm (upstream MeshCore on a crystal, 250 on RC) | -150, +150, +200 | -250, -350, +300 |
+  | 50 ppm (Zephyr's default) | +200, +280 | -200, -280, -350, +350 |
+  | 150 ppm | +280, +350 | -350, -450, +450 |
+  | 250 ppm | +350, +450 | -450, -550, +550 |
+  | 500 ppm | -700, -500, +500, +700 | |
+
+  So a node holds about 100 to 200 ppm more than it declares, less on a slow clock.
+- **500 stays, one value for every nRF board (2026-12-28).** It is the worst class Bluetooth allows, the figure Zephyr's binding gives for an nRF52 on its RC oscillator (250 on
+  other SoCs), and 50 fails 200 ppm slow with an accurate phone while real boards are 276 off. Radio wait per idle event 295 us against 138 to 157 at 50 ppm, one event per
+  225 ms. Answer times over the link are the same (median 15 ms at 7.5 and 15 ms intervals). It does not correct the clock itself: such a node still drifts (LLD 10 section 28).
+  ESP32 has its own controller on the main crystal. As a central (Radiacode) the node tells the peer 500 ppm, which then listens a little longer.
+- **Change:** `boards/common/nrf_lfclk.overlay` declares 500 ppm on every nRF52 and nRF54L board (nothing but the BLE controller reads it). Cost, calculated: 0.2 ms more
+  receive per 225 ms, about 5 uA while connected. The per-board 250 (promicro_sx1262, me25ls02) and 20 (xiao_nrf54l15) are gone.
+- `promicro_lr2021` ran on a crystal it does not have (same module as promicro_sx1262): now on the calibrated RC. Not in the release matrix.
+- Crystals measured so far: repeater A +276 ppm (LLD 10 §28), the bench T1000-E about +104 ppm. Both are inside the old window at close range; on the T1000-E the change
+  makes no difference (7 against 5 events missed of 180).
+- The connection parameters themselves are untouched. ESP32 has its own controller and is not affected.
+
+**Fixed, small.**
+- `set name` on the command line did not change the advertised name until a reboot, unlike the app and the menu (`CommonCLICallbacks::onNodeNameChanged()`).
+- The GAP device name is read-only for the peer, as the config comment said: `CONFIG_BT_DEVICE_NAME_GATT_WRITABLE=n`.
+- `recycled()` decided by a flag whether to restart advertising; switching Bluetooth off for a minute left it set, and the next disconnect then stayed invisible until the 5 s
+  watchdog. It now looks at `adv_running`. From reading; needs the button or menu, not reproduced.
+- The main thread used `current_conn` without a reference while the Bluetooth thread can drop it (`conn_get()`). From reading.
+
+**Left.**
+- Pairing is Secure Connections only and always was; the config comment claimed the opposite. Peers with Bluetooth 4.0/4.1 cannot pair, with upstream they can.
+  Allowing legacy pairing costs 1.5 KB flash, 128 B RAM. Decided 2026-12-25: stays 4.2 and up.
+- A frame put into the send queue in the microseconds after a disconnect stays there and opens the next session. 0 of 28 tries.
+- One disconnect with reason 0x28 (Instant Passed) in about 40, as the PC was leaving; the controller follows the specification. None in a 15 min soak on both boards (116 requests, all answered).
+- Not tested: phones, buttonless DFU, BLE OTA.
+
+## 33. Espressif BLE controller sized for one connection (2026-12-27, Zephyr pin `475e3623431`)
+
+Upstream `fea0add7e91` and `c0869024187` cut the controller defaults to one connection. We keep them: every build has
+`BT_MAX_CONN=1`, one advertising set and, on servers with a Radiacode, one central link.
+
+- S3/C3: `ESP32_BT_CTLR_LE_MAX_ACT` 6 to 4 (each activity about 830 B of heap). Classic ESP32: `LE_MAX_CONN` 3 to 1.
+- C6: `ESP32_BT_LE_MAX_CONNECTIONS` 3 to 1. The controller no longer reads `BT_BUF_ACL_TX_COUNT` (12) and
+  `BT_BUF_EVT_RX_COUNT` (14) but its own `ESP32_BT_LE_ACL_BUF_COUNT` (10) and `ESP32_BT_LE_HCI_EVT_HI_BUF_COUNT` (11). The host takes
+  its credit count from the controller's reply, so the difference costs two buffers in flight and a log warning.
+- C6 with Wi-Fi: the MSYS pools are allocated at init (`7a0f2f78828`), so Wi-Fi traffic cannot starve BLE; Wi-Fi dynamic
+  buffers are capped at 16 (`ac7d13b7f6c`), as `zephcore/Kconfig` already does on the S3 without PSRAM. The heap reserve drops
+  from 50,000 to 37,888 B, which is where the 8.7 KB of free RAM comes from. Not measured on C6 hardware.
+- `HEAP_MEM_POOL_ADD_SIZE_ESP_BT` on S3/C3 rises from 25,600 to 33,792 B, but the sum of the reserves stays below our
+  explicit `HEAP_MEM_POOL_SIZE`, so the heap keeps its size there.
+
+## 34. nRF companions restart in the BLE controller (2026-12-28, cause found, patch 0024)
+
+A RAK3401 1W companion restarted about ten times a day ("Restarted: SOFTWARE"). `get pwrmgt.bootreason`: `crash 36, pc 0x00051d3a` = the development assert
+in `lll_conn_peripheral_is_abort_cb()` (`lll_conn.c:230`): one connection event ran into more than four later ones. Same assert, peripheral with a phone, in Zephyr issue
+106450 (akscram, 2026-05), not explained there; Zephyr main still has the code on 2026-12-28.
+
+**Cause.** When two connection events meet, the later one waits (`defer`) and is set up in a hurry. `lll_preempt_calc()` accepts a start `HAL_TICKER_CNTR_CMP_OFFSET_MIN` = 2 RTC
+ticks ahead, but `radio_tmr_start()` moves the start one tick earlier when the sub-tick remainder is under 1 us (`hal_ticker_remove_jitter()`). One tick ahead the RTC compare never
+fires. The radio stays off, no interrupt ends the event, five more events arrive and the assert reboots. Trace kept over the reboot, 3 of 3: compare 1 tick ahead when written,
+`EVENTS_COMPARE[2]` 0, event timer 0, radio state 0.
+
+**When events meet.** An event listens for up to one interval (widening is capped at half an interval each side), and widening grows while the phone is silent. With a phone that
+declares 500 ppm, in seconds of silence: 7.5 ms interval 3.4 s (own 500), 4.5 (250), 6.2 (50); 15 ms 7.1 s (own 500). So the ppm only moves the moment; with a 10 s supervision
+timeout 50 and 20 ppm restart too. RAK4631, PC declaring 500 ppm, silence timed in the controller:
+
+| own ppm, interval, silence | without the patch | with it |
+|---|---|---|
+| 500, 7.5 ms, 4.7 s | restart 7 of 7 | 0 of 6 (about 93 late events dropped per run) |
+| 250, 7.5 ms, 4.7 s | 1 of 2 | |
+| 50, 7.5 ms, 4.7 s | 0 of 3 | |
+| 50 and 20, 7.5 ms, 9.5 s | 1 of 2 and 1 of 1 | link timeout came first (Windows kept 5 s) |
+| 500, 15 ms, 9.5 s | 2 of 2 | 0 of 3 |
+| 500, 11.25 / 15 / 45 ms, 4.7 s | 0 of 2 each | 45 ms: 0 of 1 |
+
+**Fix.** `patches/zephyr/0024-bt-ctlr-preempt-jitter-tick.patch`: `lll_preempt_calc()` counts that tick, so such an event is dropped as late (`defer` set, no assert) and the next one
+runs. Shared by every nRF SoC and BLE role.
+
+**Both asserts off on every nRF board (2026-12-29, maintainer's decision).** `BT_CTLR_ASSERT_DEBUG=n` and `BT_CTLR_ASSERT_OVERHEAD_START=n` (visible only with `BT_CTLR_ADVANCED_FEATURES=y`) in
+`nrf52_common.conf` and `nrf54l_common.conf`. A hung or late event is dropped and the link goes on; before, the node rebooted, the second assert without a crash record. Field proof: the
+RAK3401 below, 36 hangs, no restart. The asserts that guard memory (`LL_ASSERT_ERR`) stay. This contains the second hang, it does not explain it.
+
+- **Corrected:** this section first said the 500 ppm of section 32 was not the cause. It is not the bug, but it brought it inside the usual 5 s timeout; 1.19.1 declared 50.
+- **After a silence the link may still end with 0x28 (instant passed):** the central scheduled a link-layer update for an event the node did not hear. Required by the standard, and
+  independent of the ppm (alternating runs, 3 s silence).
+- **The RAK3401 has a different hang (field data 2026-12-29), cause open.** Test image with both asserts off, no restart since it was flashed:
+  `FIRE 36 maxiter 4 cancel 129 | other 0 tx 0 radio 12 ticks 4959 | defer 144 events 1023002`. The last hang had radio state 12 (TXDISABLE), not 0: the radio had started, sent, and never
+  reported the end. 144 deferrals are exactly 4 for each of the 36 hangs, so no two events ever just met there, which is what patch 0024 is about (on the bench that gives a hundred
+  single deferrals). 4959 ticks = 151 ms = 5 events at 30 ms. Each hang was dropped and the link went on. So 0024 is not expected to stop its restarts; the two asserts off do.
+  Zephyr's fix for a race in the software RX/TX switch timer (d2c10197901, nRF52 included) is already in that build.
+  **Not reproduced on the bench (2026-12-29):** RAK4631, PC dongle, 2M, 7.5 ms, latency 0, encrypted, idle and traffic mixed, 60 min: 0 hangs in 480,692 events, where its rate
+  (36 in 1,023,002) gives 17. Next: the recorder (a bench script: PHY, PPI, timers, radio events of the last four hangs) on the RAK3401 itself.
+- Not the cause: flash writes under a live link (77 in 25 s, no overlap).
+- Tools: a bench script: `ppm_zephyr.diff` + `ppm_zephcore.diff` (measuring code, `dk`/`dc`/`tr` commands), `hold.py`, `crash.py`, `speed.py`; the older `inst*.py`.
+
+## 35. Coded PHY removed (2026-12-28)
+
+`CONFIG_BT_CTLR_PHY_CODED=y` was set on nRF52 and nRF54L since d8ca96c9 (2026-02-25) and nothing ever asked for that PHY: the node leaves the choice to the phone, and ESP32
+companions run without it. Off now, Zephyr's default. RAK4631 companion: 1,088 bytes of flash and 256 of RAM less. A phone that asks for it stays on 1M or 2M. 2M and the
+251-byte packets stay. It is not the fix for section 34: plain Zephyr restarts without it too, less often.
+
+## 36. Classic ESP32 on MCUboot; a wired companion on every ESP32 board (2026-12-29, maintainer's decision)
+
+**Why.** [Flasher issue 26](https://github.com/meshcore-dev/flasher.meshcore.io/issues/26): the T-Beam was the one released
+ESP32 board on simple boot, its plain `.bin` belongs at 0x1000, and the MeshCore flasher writes app-only files to 0x10000,
+into the middle of the running image. Decision: make it like the others, one full flash for existing nodes is acceptable.
+
+**What had kept it on simple boot.** The companion overflowed `dram0_0_seg` by 43 KB under MCUboot. The cause is one default:
+`SOC_ESP32_REGION_1_NOINIT` (`.noinit` in the second DRAM bank) is `n` with `BOOTLOADER_MCUBOOT`; the commit that added it
+gives no reason. MCUboot does not load that section and both boot modes share one map of the bank (`memory.h`), so
+`zephcore/Kconfig` turns it on. The system heap stays in the first bank, so the T-Beam keeps 32 KB (60 KB: 22 KB over).
+
+**Layout.** `partitions.overlay` for `ttgo_tbeam` and `ttgo_lora32`: MCUboot 0x1000..0x10000 (51,200 B of 61,440 used), two
+slots of 0x1D0000 from 0x10000, `lfs` and `storage` unmoved. MCUboot is built in DIO mode there, as the PICO-D4 needs.
+WiFi OTA, BLE OTA and GDFU lost their classic-ESP32 exclusion. `build.sh` packs every ESP32 board the same way.
+
+**Wired companion.** `CMakeLists.txt` adds `serial_companion.conf` to a non-debug companion whose `board.overlay` names a
+`zephcore,companion-uart` and has no USB OTG. New: T-Beam, LoRa32, ThinkNode M9 (`uart0`, bridge), XIAO C3 and C6, T-Lora C6,
+Wireless Tracker (`usb_serial`); the Heltec V3 named one already. Without DTR a session ends only at reboot, so an app that
+came after a text console got no replies; `usb_session_begin()` now lets a binary frame take over a text session there
+(`UNIT-WIRED-001/002`). The reverse stays: a console opened after an app needs a reboot, since bytes of a broken app frame
+must not be read as commands.
+
+| Companion, sysbuild | Contacts | DRAM (first bank) | Spare |
+|---|---|---|---|
+| T-Beam, BLE OTA | 140 | 95.2% | 6.7 KB |
+| TTGO LoRa32, BLE OTA | 50 | 95.2% | 6.8 KB |
+| Heltec V3, WiFi | 110 to 100 | 99.4% | 2.2 KB |
+| Wireless Tracker, WiFi | 100 to 75 | 99.5% | 2.0 KB |
+| XIAO C6 / T-Lora C6, WiFi | 250 | 96.6% / 96.5% | 16.8 / 17.3 KB |
+| XIAO C3, BLE OTA | 250 | 89.0% | 39.5 KB |
+| ThinkNode M9, WiFi, BLE OTA | 250 | 83.0% | 64.9 KB |
+
+T-Beam repeater with WiFi OTA and GDFU: 78.7%. WiFi companion at 100 contacts: Tracker V2 22,056 B over, XIAO C3 41,392 B,
+T-Beam 52,912 B (and 384 B in the second bank); a contact is 154 B, so contacts do not pay for it.
+
+**Verified.** Host tests 382/382. Bench: XIAO ESP32-S3 with the wired companion on `usb_serial` instead of USB OTG: console, then the app
+on the same boot, repeated contact dumps, close and reopen; the protocol golden run against the USB OTG image: 133 steps,
+0 differences.
+**Not run on hardware:** any classic ESP32 (MCUboot boot, WiFi OTA, BLE OTA, GDFU), and the wired companion on a real
+USB-UART bridge or on a C3/C6.

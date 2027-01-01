@@ -15,7 +15,7 @@ Everything between the mesh roles and the node's non-radio hardware:
 | Sensors + telemetry | `adapters/sensors/` (`ZephyrEnvSensors`, `SimpleLPP.h`, `t1000e_analog.c`, `spa06.c`, the `ZephyrSensorManager.h` shim), the three telemetry builders in `app/` | ~1500 + ~300 |
 | Clocks + time | `adapters/clock/` (`ZephyrRTCClock`, `ZephyrMillisecondClock`, `ZephyrRTCDiscover`), `helpers/time_sync.h`, the six time-set paths | ~370 |
 | Power | `helpers/pm_sleep_guard.h`, `pm_esp32_console.c`, `battery_curve.*` + 8 board curves, the System-OFF path (`helpers/ui/ui_common.c` §"System OFF", auto-shutdown), `main_companion.cpp` autoshutdown/battery-alert/shutdown hook | ~700 |
-| Misc board helpers | `led_gate.*`, `buzzer_gate.*`, `oled_power.*`, `boot_info.*`, `boot_prefs.h`, `fatal_reboot.c`, `qspi_probe.c` | ~700 |
+| Misc board helpers | `led_gate.*`, `buzzer_gate.*`, `boot_info.*`, `reset_ram.h`, `boot_prefs.h`, `fatal_reboot.c`, `qspi_probe.c` | ~700 |
 | DT bindings | `dts/bindings/{sensor,rtc,power}/` | 186 |
 
 **Non-scope:** `MeshTimeSync` algorithm (only its time-set call is here), UI rendering of any of this (slice 11; the
@@ -58,7 +58,7 @@ strings; the nRF52 boot-voltage lock is a separate decision), `8a418faf` (`isGPS
 
 - **GPS (C):** `gps_manager_init`, `gps_enable`, `gps_is_available/enabled`, `gps_set_repeater_mode`,
   `gps_set/get_poll_interval_sec`, `gps_get_position`, `gps_get_last_known_position`, `gps_request_fresh_fix`,
-  `gps_has_time_sync`, `gps_get_utc_time`, `gps_get_state_info`, `gps_get_diag_report`, `gps_process_event`,
+  `gps_has_time_sync`, `gps_get_state_info`, `gps_get_diag_report`, `gps_process_event`,
   `gps_power_off_for_shutdown`; callbacks `enable`, `fix(lat, lon, utc)`, `event`.
 - **Sensors (C):** `env_sensors_init/available/read`, `power_sensors_init/available/read`; `struct env_data`,
   `struct power_data` (≤4 channels).
@@ -670,9 +670,14 @@ source such as a frozen slow clock. In the report line `distinct` is capped at 8
 least 8" and the pass threshold is 5; `maxrep` is the longest run of identical deltas and 32 fails. Per-sample entropy
 is characterised offline by the selftest's window sweep (an in-path estimate would need a 16k-slot histogram).
 There are deliberately no statistics on the conditioned output: AES-256-CTR makes any input look uniform, so they
-would read perfect for a near-zero-entropy seed. `setSeedHealthQuiet()` exists only for `tools/rng_selftest`, which
+would read perfect for a near-zero-entropy seed. `setSeedHealthQuiet()` is for `tools/rng_selftest`, which
 calls the mixer thousands of times; on a node the report is printed once, at identity generation, and is the only
-record of what the sources did for a key that is then permanent.
+record of what the sources did for a key that is then permanent. Exception (2026-12-21, GH #138): a companion whose
+`zephyr,console` is its companion port (`main_companion.cpp` `COMPANION_PORT_IS_CONSOLE`, the same choice as
+`ZephyrCompanionUSB.cpp`: RAK4631 and the other nRF52840 CDC consoles, Heltec V3 `uart0`) stays quiet. The report's
+`->` contains the frame start `>`, so an app that opened the port at power-on read `-> FAIL` as a header for 0x4620
+bytes and never got `SELF_INFO` (reproduced by xejarque in MeshBench/Renode, RAK4631, 3/3). Boards whose console is a
+separate device keep the report; servers keep it (text CLI). Upstream MeshCore prints no seed report.
 
 **Extraction through AES-256-CTR.** On the advice of the author of upstream MeshCore PR #2280, the conditioning step
 is a stream cipher and not a truncated hash; for a 32-byte Ed25519 seed that is design hygiene more than security, at
@@ -1071,7 +1076,7 @@ P0.21, the FEM. Both boards now list the pins in a `zephcore,poweroff-gpios` nod
 step 5 of the power-off, after sw0 is released): RAK4631 P1.05 (onboard RF switch supply, as upstream's
 `RAK4631Board::initiateShutdown()`) then P1.02; RAK3401 1W P0.21 then P1.02 (upstream `RAK3401Board::initiateShutdown()`).
 On wake the SoC resets and the hog or regulator raises them again. The binding text now names switched rails beside
-latches. Upstream measured the RAK4631 cut at 29.7 → 1.30 mA in shutdown; ours is not measured. Possible residue:
+latches. Upstream measured the RAK4631 cut at 29.7 → 1.30 mA in shutdown; ours is not measured. More boards: §36. Possible residue:
 I2C pull-ups and the GPS UART lines from the nRF into unpowered slot modules. Built for both boards.
 
 ## 27. T-Impulse Plus GPS enable is active-LOW (2026-11-12)
@@ -1122,7 +1127,7 @@ Ours had the limit already, at build time: `CONFIG_ZEPHCORE_GPS_FIRST_FIX_TIMEOU
 - `gps_first_fix_timeout_ms` is a variable, the Kconfig value its default; `gps_set_first_fix_timeout_sec()` /
   `gps_get_first_fix_timeout_sec()`, capped at `GPS_FIRST_FIX_TIMEOUT_MAX_SEC` (86400). Prefs
   `NodePrefs::gps_first_fix` (-1 = Kconfig), prefs.json `gps.ffix` (upstream's key), applied at boot before the
-  duty interval (`boot_prefs.h`, `main_companion.cpp`).
+  duty interval (`boot_prefs.h`).
 - `gps_first_fix_phase()`: the first window after enable (`!first_fix_acquired && !first_acquire_used`), and on a
   companion every window after a full power-off (`standby_powered_off`). A repeater now takes the limit for its
   first window too, instead of the fixed 5 min; with the default 300 s nothing changes, and a repeater's
@@ -1196,3 +1201,280 @@ Zephyr's `gnss_nmea0183_ddmm_mmmm_to_ndeg()` checks the minutes but not the degr
 passes its checksum can give 99 degrees latitude. Guard builds only, as upstream. UNIT-GPSGUARD-002. Upstream's
 date/time range checks (`267a4bc9`, `58798026`) need nothing here: Zephyr's NMEA parser range-checks hour, minute,
 day and month, and `gnss_time_to_unix()` the month and day.
+
+## 32. Radiacode dose-rate meter over BLE (2026-12-13)
+
+A repeater or room server built with `boards/common/radiacode.conf` reads a Radiacode scintillation meter over BLE
+and puts it in telemetry. Files:
+`adapters/sensors/radiacode_proto.{c,h}` (framing, reassembly, record stream; no Zephyr, host tested) and
+`adapters/sensors/ZephyrRadiacode.{c,h}` (BLE central and the read state machine). CLI `get rad`, `get rad duty`,
+`set rad on|off`, `set rad duty` (`docs/CLI_commands.md`), prefs `zc.rad` / `zc.rad_int`.
+
+**Protocol, as measured on an RC-110, firmware 4.15 (target, Oct 15 2026; boot 4.0).** Reference: the cdump
+`radiacode` Python library (master, 2026-12-13); where it and the device disagree, the device wins:
+- One service `e63215e5-7003-49d8-96b0-b024798fb901`, carried in the advertisement (the scan filter). Write
+  characteristic `...e6` (write without response), notify `...e7`. No pairing asked for, unauthenticated.
+- Request `<len32><cmd16><0><0x80|seq5>[arg32]`; the response echoes those 4 header bytes after its own length
+  word. Notifications are 20 bytes at most even with a 220-byte MTU negotiated (Windows), so a reply is reassembled
+  from many; the length word arrives whole in the first.
+- A read is `SET_EXCHANGE 01 ff 12 ff`, `RD_VIRT_SFR 0x8024` (temperature, float) and `RD_VIRT_STRING 0x100`
+  (DATA_BUF). The library's `SET_TIME` and `DEVICE_TIME` are not needed; DATA_BUF answers even without the exchange.
+- Registers `CPS` 0x8020, `DR_uR_h` 0x8021 and `DS_uR` 0x8022 return retcode 0 on this firmware (one at a time and
+  batched), so the dose rate comes only from DATA_BUF. Readable and unused: SiPM bias `VBIAS_mV` 0xC000 (27231),
+  the meter's own alarm levels (35 / 120 uR/h, 300 / 600 counts per 10 s), `USE_nSv_h` 0.
+- DATA_BUF is ~1 KB every time (990-1080 B, 50-55 notifications, 360-490 ms), whether read 5 s or 60 s after the
+  last: it holds one live `RealTimeData` record first, then replayed history (eid 1 sample blocks, `DoseRateDB`,
+  `RareData`). The parser runs byte by byte from the notify callback and keeps only results, no 1 KB buffer.
+- Record body lengths that differ from the library: `RealTimeData` (0,0) is **16** bytes (`<ffHHHH`; the library's
+  `<ffHHHB` loses the stream after the first record), `UserData` (0,4) is **6** (library 16; 9 of 9 occurrences in
+  ten captured buffers parse to the last byte with 6). (0,5) keeps the library's 16, unverified. An unknown record
+  or a sequence jump stops the parse for that buffer (the live record is first, so it is already taken).
+- Units: dose rate x 1e4 = uSv/h, confirmed by `RareData`'s accumulated dose over its duration (0.02266 over
+  8,467,992 s = 226.6 uSv = 0.0963 uSv/h average, against 0.075-0.10 live). The library's example multiplies by 1e6,
+  which is uR/h. `RareData` (battery, temperature, accumulated dose) comes from two series: the live one and
+  history replayed about three days old (durations 8.47 M s and 8.19 M s, battery 79-98 % and 66-73 %). In ten
+  buffers read 20 s apart, two held a live record and eight only history. Every record header carries a time (10 ms
+  units, against the meter's time base): live `RareData` sat within 63 s of the buffer's `RealTimeData`, history
+  about 240,000 s (2.8 days) before it. So a `RareData` is taken only within `RC_RARE_LIVE_WINDOW` (10 min) of the
+  real-time record, the longest duration of those; a read without one keeps the last live one. A first version took
+  the longest duration of all records: right after boot it reported a 3-day-old battery (64 %) until a live record
+  arrived, and after a dose reset on the meter (duration back to zero) it would never have taken a new one.
+
+**Design.**
+- Off by default; on: a read at once, then every `rad duty` seconds (default 3600; `0` = on request only). A
+  telemetry request returns the last read and starts a fresh one, as `gps_request_fresh_fix()` does for the GPS:
+  a BLE read takes 2-5 s, too long to hold the reply, and holding replies is not something upstream does. Reads
+  start at most once per `RC_DUTY_MIN_S` (30 s), whoever asks: a read is up to ~5 s (1-4 s connect, 0.4 s DATA_BUF),
+  so 10 s would keep the link up half the time and lock the meter's phone app out; the meter's own value is
+  smoothed (+-15 % at background), so closer reads return the same number anyway.
+- Connect per read, disconnect after: the meter takes one connection, and between reads the phone app can have it.
+  The first meter heard is used; its address is kept, and a failed connect to it drops it and scans again in the
+  same read. No retries beyond that: the next duty tick or request is the retry. Bounds: scan 10 s, whole read 20 s.
+- Threading as the GPS manager: BLE callbacks (scan, connected, discovery, subscribe, notify) and the one
+  `k_work_delayable` only post `MESH_EVENT_RADIACODE`; `radiacode_process()` on the main thread makes every host
+  call (scan start/stop, `bt_conn_le_create`, discover, subscribe, write, disconnect). The notify callback feeds the
+  parser, which only the BT RX thread touches while a response is pending (`rsp_active`).
+- `set rad off`: no scan, connection or timer, nothing wakes the loop. Bluetooth itself is enabled at boot
+  (`bt_enable`) in `radiacode.conf` builds and idles; current not measured. Builds without the fragment have none
+  of this code and keep `CONFIG_BT=n`.
+
+**Telemetry encoding.** CayenneLPP has no radiation type and carries no names: the app labels a value by its type.
+Only types upstream nodes already send are used (generic sensor, analog input and percentage come from upstream's
+`EnvironmentSensorManager`), so the app parses the rest of the reply. On the next free channel after the
+environment sensors: dose rate uSv/h as analog input (0.01 steps, signed 2 bytes, clips at 327.67 uSv/h; the
+meter's own range ends at 400 uSv/h), CPM as generic sensor (an integer: CPS would lose its decimals, and analog
+CPS would clip at ~2 uSv/h on an RC-110), the meter's temperature, battery as percentage, accumulated dose in whole
+uSv as generic sensor. The architect asked for uSv in 0.01 steps rather than nSv. `get rad` shows the count rate as CPM too (it showed cps
+with two decimals until the architect asked for CPM); the meter gives counts per second as a float, so x60 loses nothing.
+It writes the micro sign as U+00B5 in UTF-8 (asked for by the architect; the rest of the CLI is ASCII, `C` for
+degrees), and the link's RSSI: an HCI Read RSSI on the connection after the data buffer, which needs
+`CONFIG_BT_CTLR_CONN_RSSI` (in `radiacode.conf`). The RSSI is the connection's, not the advertisement's, because a
+read to the kept address does not scan; it is missing when the read fails, so it describes the link of the last good
+read. Added to see whether repeater A's 0x3E failures (2 of 5 reads there, 0 of 40 on the bench) follow a weak link.
+They do not: at repeater A (RAK3401 1W, meter next to it) the good reads showed -61 to -63 dBm, a strong
+link. Seven reads 12 s apart after a boot (2026-12-13 18:48 UTC): boot read 0x3E, then 0x3E, OK, 0x3E, OK, 0x3E,
+OK. Every failure is `0x3e at discover` (connection created, the meter silent for the first six intervals), and
+after the first two they alternate exactly; the boot read scanned, the rest went to the kept address. The bench
+(RAK4631, meter on the desk, reads 30 s apart) had none in 40.
+
+**Cause: Bluetooth advertising channel 38 next to WiFi channel 6 (2026-12-13).** Advertising channel 38 is 2426 MHz,
+the edge of WiFi channel 6, and a connect request goes out on whichever advertising channel the initiator caught the
+meter on; next to a WiFi transmitter on that channel the meter can miss it. With the Zephyr controller's scanner
+made to skip channel 38, 8 % of the reads failed against about 45 %. Ruled out by test: the node's own LoRa
+transmissions, the declared sleep clock accuracy, the spacing of the reads. Zephyr has no option for this
+(`BT_LE_ADV_OPT_DISABLE_CHAN_3x` is for advertisers only). Remedies: WiFi on channel 11, which clears all three
+advertising channels, or more distance from the WiFi transmitter.
+`get rad` starts a read too (2026-12-13, asked for by the architect): it calls `radiacode_request_read()`, which
+now says whether it queued one, and answers with the stored read plus `, reading`; the 30 s minimum applies as for
+telemetry. Run on repeater A (build `...-rad-20261213e`): a `get rad` past the 30 s mark replied `, reading`, the
+next one after it showed that read; one inside 30 s started none. The telemetry battery stays `percentage`: the app
+names channel 1's voltage "Battery" itself, and the architect chose to keep it.
+
+Decision (2026-12-13): no firmware change; the architect will move the meter closer to the repeater, which raises
+the connect request above the neighbours at the meter. A retry on 0x3E (two more connects inside the read) and a
+controller patch skipping channel 38 stay on the table if the failure rate is still high after the move. Environment permission, as every
+sensor: guests do not get it.
+
+**CPU and LoRa RX cost, measured (2026-12-13).** The architect asked whether the reader on the main thread could
+cost packets. A temporary build of the bench RAK4631 repeater timed `radiacode_process()` and the notify parse
+(DWT cycle counter, `CONFIG_TIMING_FUNCTIONS`), each received packet from the driver's RX callback to the main
+thread's `recvRaw()` plus the ring's peak depth, and every thread's run time (`CONFIG_THREAD_RUNTIME_STATS` on the
+timing functions; the counter stops in WFI, so idle sleep is not counted). The T1000-E sent a zero-hop advert every
+1.5 s for 300 s, twice, after a reboot each:
+
+| | reads on, duty 30 s | reads off |
+|---|---|---|
+| adverts received | 196 / 196 | 196 / 196 |
+| RX callback to main thread | max 60 us, mean 59 us | max 60 us, mean 58 us |
+| RX ring peak depth (of 8) | 1 | 1 |
+| reads | 9 good, 1 `err: disconnected` | - |
+| main thread in `radiacode_process()` | 81 calls, longest 851 us, 28.9 ms total | - |
+| notify parse (BT RX thread) | longest 26 us, 6.6 ms total | - |
+| BT threads (ctlr RX x2, RX WQ, TX) | 117 ms | 0 |
+| system workqueue | 21 ms | 5 ms |
+| main thread (all work) | 9,176 ms | 9,158 ms |
+
+Per read that is about 3 ms of main-thread time in calls of at most 0.85 ms (the synchronous HCI commands: scan
+start/stop, create connection, disconnect), and about 15 ms in the Bluetooth threads. For comparison the main
+thread spends about 45 ms verifying each advert's signature. Nothing waited longer for the main thread with reads
+on, and the ring never held more than one packet, so the reader costs no packets here. The LoRa DIO1 work queue
+(`sx126x_dio1`) runs at the system workqueue priority (-1) and the Bluetooth threads are cooperative at -8 and -10,
+so they can delay its SPI readout by their bursts; that delay was not measured, but the SX1262 holds a received
+packet until it is read, and no burst approaches the airtime of the next packet. Moving the reader off the main
+thread would move these few milliseconds, not remove them, and would break the rule that the Bluetooth host is
+called from the main thread (AGENTS.md).
+
+**LoRa readout behind Bluetooth, measured; priorities left alone (2026-12-13).** The architect asked whether the
+Bluetooth threads could go below LoRa. Their priorities (`BT_RX_PRIO` 8, `BT_HCI_TX_PRIO` 7,
+`BT_DRIVER_RX_HIGH_PRIO` 6, all `K_PRIO_COOP`) are hidden Kconfig symbols, so no fragment can set them; lowering
+them, or raising `sx126x_dio1` (started at `CONFIG_SYSTEM_WORKQUEUE_PRIORITY` in `sx126x.c`), takes a Zephyr patch,
+and the cooperative floor is -1, the work queue's own level. The controller's timing work runs in interrupts, above
+every thread whatever the setting. Measured first: a temporary second GPIO callback on DIO1 stamped the interrupt,
+and the RX callback (after the work queue's SPI readout) took the difference, split by `radiacode_busy()`. 20 min,
+reads every 30 s, adverts every 1.5 s: 542 packets with no read running took 2,062 us mean, 2,085 us max; 35
+during a read 2,122 us mean, 2,721 us max. Bluetooth adds at most ~0.64 ms to a readout of ~2.06 ms, against tens
+of milliseconds of airtime before the next packet can end: no patch.
+
+**The `err: disconnected` read.** One read in ten failed that way in the first measurement; in the 20 min soak
+none of about 40 did. The error now carries the HCI reason and the step (`disconnected 0x08 at req 2`), so the next
+one says why. The meter's own log (VS 0x0F, `TEXT_MESSAGE`, the last ~9 lines) shows `Error: S1 Data frame
+corrupted!` and `S2 ...` in every session that reads DATA_BUF and in none that does not (tested from the PC); they
+are the meter's complaint about its stored history and come before an orderly `disconnected by remote user`, so
+they are not this failure.
+
+**Not done.** Alerts (the architect wants telemetry first; upstream's `simple_sensor` alert DMs are the model).
+Other Radiacode models and firmware. The cause of the one disconnected read. Current with `rad off`. A live mesh:
+repeater A runs the fixed build since 2026-12-13 18:27 UTC with reads off; the meter is not there yet. RAM could shrink: the common BT buffers (ACL 251, L2CAP 247) are sized for the companion; a 23-byte MTU
+is enough here.
+
+**Size, RAK4631 repeater** (dev `5af043e9` as baseline, same toolchain): without the fragment 282,812 -> 282,952 B
+flash (+140: two prefs keys and their sanitising), RAM unchanged at 86,748 B. With `radiacode.conf` 376,740 B
+flash (+93,928) and 108,244 B RAM (+21,496), almost all of it the Bluetooth host and controller. RAK3401 1W with the
+fragment: 343,868 B / 107,732 B.
+
+**Tests.** Host: `tests/unit/radiacode_tests.cpp` (UNIT-RADIACODE-001..008) on `tests/support/radiacode_capture.h`,
+real notifications captured from the meter (exchange, temperature, three DATA_BUFs: two with a live `RareData` among
+history, one with history only), fed as received and
+byte by byte; UNIT-LPP-005 pins the channel's bytes. Bench (RAK4631 repeater, T1000-E companion, RC-110, bench
+channel 869.413 MHz): first read 3 s after `set rad on`; admin login and telemetry over LoRa returned the reading on
+channel 2; a request started a read and one 8 s later carried it; a request inside 30 s started none; duty 0 made no
+reads for 80 s; `set rad off` removed channel 2; with the meter held by another central the read ended
+`err: no radiacode found` keeping the last reading, and the next read after release succeeded. Built: RAK4631 and
+RAK3401 1W repeaters with the fragment, RAK4631 repeater without it, T1000-E companion. Not run on repeater A.
+
+## 33. User I/O lines for `io` (2026-12-14)
+
+`zephcore,user-io` (`dts/bindings/gpio/`) lists a board's user I/O lines, one bit each, for
+`MainBoard::getGpio()/setGpio()`; the sensor role's `io` command is their only user (upstream's `MainBoard` default
+is 0 / no-op, and upstream boards implement them in their board class). `ZephyrBoard` overrides both only when the
+node exists; a `SYS_INIT` puts outputs inactive and inputs configured at boot in every role. Output bits are kept
+as written, inputs read live, as upstream's HT-CT62. No board in the tree has the node yet (the upstream boards with
+user I/O are not ZephCore boards). Tested on the T1000-E with a scratch overlay (LED out, button in).
+
+## 34. `zephcore_loads_off()` (2026-12-22)
+
+Steps 1-3 of `zephcore_power_off()` (UI hook, GPS/sensor/buzzer rails, LoRa in reset) are their own function, for the
+servers' hibernate, where the SoC stays on. It now also holds `lora1` in reset: the forwarder's second radio was left
+as it was on a power-off. Hibernate calls `gps_ensure_power_state(false)` first, which releases the GPS UART: its armed receiver
+keeps HFCLK on, which does not matter in System OFF but does here.
+
+## 35. Boot and peripheral fixes (2026-12-24, audit 05 items 3.30 to 3.35)
+
+- **Identity without entropy (3.30).** With no working entropy source the node reboots (`cryptoPanicReboot()`)
+  instead of making a key; section 38.
+- **`start gdfu` and the GPS (3.31).** The early boot path called `gps_ensure_power_state(false)`, which returns at once while the
+  GPS is not known yet. `gps_park()` brings the device up first, as the KISS and observer roles do.
+- **`oled_power.c` removed (3.32).** `oled_sleep()` wrote "display off" to 0x3D on `i2c0` on every board without the display UI. It was
+  made for the Wio Tracker L1 before that board had one. Every board with a panel in its devicetree now builds the display UI,
+  which blanks it, so the only effect left was a write to an unidentified address.
+- **Crash record on ESP32 (3.33).** The record was in `__noinit` RAM, which the ESP32 bootloader may reuse. `helpers/reset_ram.h`
+  (`ZC_RESET_RAM`) now holds the rule the clock backup and the GDFU request each had a copy of: RTC slow memory on ESP32. On
+  Xtensa, pc and lr come from the interrupted frame (`xtensa_asm2_context.h`), checked with `xtensa_is_frame_pointer_valid()`;
+  a0 carries the window size in its top two bits, which are replaced by those of the pc.
+- **Sensors read by two threads (3.34).** `env_sensor_read()` takes a mutex: the button UI's Sensors page reads on the work queue,
+  telemetry on the main thread, and a driver keeps one sample between fetch and get.
+- **Left: keypad polling (3.35).** `stc8h_keypad.c` reads the ThinkNode M9's keypad every 40 ms although it has an interrupt line.
+  The line has never been confirmed on hardware, the board is not released, and the keypad is its only input, so the poll stays until
+  an M9 is on the bench: then drop it when `irq-gpios` is set.
+
+None of this was run on hardware.
+
+## 36. Power-off rails on six more boards, battery scale (2026-12-24, audit 05 items 3.40 and 3.41)
+
+**Rails.** The same latch problem as §26. A board now lists a pin in `zephcore,poweroff-gpios` where upstream (`upstream/dev`
+24dd9dcc) drops it in its shutdown path:
+
+| Board | Pin | Upstream |
+|---|---|---|
+| GAT562 30S | P1.05 radio supply | `shutdownPeripherals()` |
+| T-Echo | P0.12 peripheral rail | `shutdownPeripherals()`; P1.05 and the TCXO enable stay on there too |
+| Heltec T096 | P0.30 FEM supply, P0.26 Vext | `variant_shutdown()`; Vext also by the display's `turnOff()` |
+| Heltec T1 | P0.13 panel supply (active low) | the display's `turnOff()` releases `periph_power` |
+| Heltec T114 | P0.03 panel supply (active low) | `ST7789Display::turnOff()`; not in the audit's list |
+| Wio Tracker L1 Pro 1W | P0.14 radio and PA supply | `shutdownPeripherals()` |
+
+`display.c` turns the panel supply on once and never off (`panel_vdd_enable()`), so the display hook does not cover it. The wake
+button of all six has the nRF's own pull-up and does not depend on the rail.
+
+Left as they are:
+
+- **T-Impulse Plus** (P0.14, RT9080): upstream drops it, but with its button disabled. Our wake source is the TTP223 touch chip, with
+  no pull in the nRF; if the chip hangs on that rail, the board could not be woken, or would wake at once. Needs the schematic or a try.
+- **MeshTracker X1**: upstream's pins (P1.07, the ADC divider, the GPS lines) already go off; the RTC rail stays on on purpose, the
+  flash rail feeds only the sleeping flash.
+- **WisMesh Tag, ThinkNode M1, M3 and M6, both ProMicros**: upstream leaves these rails on too. Needs a current measurement.
+
+**Battery scale.** 6259 (3600 x 1.73 x 1.005) on the RAK3401 1W and GAT562 came from a calculation in d37b4010, which took upstream's
+constant for a 3.0 V reference formula. Upstream never calls `analogReference()` on these boards, so its scale is on the same 3.6 V
+full scale as ours, and its 1.187 is a calibration, not a reference ratio. The one measured board of this circuit, the WisMesh Tag,
+reads right at 5973: 6259 was 4.7 % high there. Both boards now have upstream's value: 6161 (as our RAK4631) and 6232 (ratio 1.75). 6161
+may still read a little high; `set adc.multiplier target <mv>` calibrates a unit.
+
+Built for all of them; neither the off-current nor the voltage was measured on a board.
+
+## 37. LoRa SPI at 8 MHz on the RAK4631 and GAT562; native Linux GPIO (2026-12-24, audit 05 items 4.6 and 4.10)
+
+- **SPI.** Zephyr's `rak4630.dtsi` runs the radio's bus at 1 MHz on the driver without DMA (`nordic,nrf-spi`), and the GAT562 had copied it.
+  A 255-byte packet takes 2 ms on the wire, with an interrupt per byte. Both now use `nordic,nrf-spim` at 8 MHz (0.26 ms), as all other
+  nRF52 boards except the Ikoka Nano (8 MHz, no DMA). The WisMesh Tag, built around the same RAK4630 circuit, already ran at 8 MHz.
+  RAK4631 tested 2026-12-24: 40 of 40 packets byte-exact, messages both ways (audit 05 section 8); GAT562 not. The forwarder's second radio (RAK13300, `spi2`) stays at 1 MHz.
+- **Native Linux outputs** were requested low and then set in a second call, so an active-low line (reset, chip select) pulsed. The
+  level now goes in the request (`GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES`). Checked with a fake `ioctl`: one call, right value.
+- **Native Linux pins.** The presets said 64 pins and the driver tracked 64, but a Zephyr port mask has 32 bits: the loops shifted by 32
+  and more. Driver and presets now say 32; the presets use lines up to 25.
+  The Femtofox preset builds and starts on an x86-64 host without a radio; not run on an SBC.
+- **Left:** edges are still polled every 1 ms. Doing it without polling needs a host thread that raises a simulated
+  interrupt (the TODO in the driver).
+
+## 38. A stuck hardware RNG does not make an identity (2026-12-27)
+
+`mixIdentitySeed()` counts a 64-byte draw as an entropy source only if the call succeeded and the draw holds at least 32
+distinct byte values (`draw_ok()`; 64 uniform bytes hold 56.7 on average). One working source, either draw or the
+two-clock beat, is enough; with none the node reboots instead of making a key. The report lines of stages 1 and 5 end
+in PASS or FAIL. Host tests: `tests/unit/identity_seed_tests.cpp`.
+
+## 39. Wio Tracker L1 Pro 1W: SX1262 output capped at 12 dBm (2026-12-27, upstream `f312df71`)
+
+The board shipped with the 22 dBm default since 2026-09-16, because MeshCore and Meshtastic did the same and neither named a PA input
+limit. There is one. Seeed's Wio-SX1262-1W module datasheet, note under figure 7 (printed page 8): 12 is the recommended maximum
+setting, and above 15 the risk of damaging the module is extremely high. Its rated 30 dBm is reached at 15 (figure 3).
+
+- **Now** `CONFIG_ZEPHCORE_DEFAULT_TX_POWER_DBM` and `CONFIG_ZEPHCORE_MAX_TX_POWER_DBM` are 12. The cap also acts on saved settings
+  (`sanitizeNodePrefs()`) and in the radio adapter, so a node updated with 22 stored transmits at 12.
+- **Output.** Measured on this board by a third party (MeshCore PR 4108, 30 dB attenuator and tinySA): 2 gives 20.1 dBm, 5 23.1, 9 26.1, 12
+  28.1. The datasheet's figure 7 reads about 0.5 dB higher.
+- **Upstream caps at 2** (about 100 mW), chosen before anything was measured, and refuses more. We follow the module maker's number.
+- **The rest of the upstream change was already here:** the P0.14 rail stays on until power-off and P0.29 (VDET) is not driven.
+- **Not checked on hardware;** we have no such board. The module is specified for 902-928 MHz only.
+
+## 40. The app's own telemetry read no longer wakes the GPS (2026-12-30, GH #142)
+
+`appendSelfTelemetry()` called `gps_request_fresh_fix()` for every caller, so an app that reads the node's sensors when its
+screen opens started an acquire window each time, whatever `gps period` said (reported with 24 h).
+
+- **Now** the wake is in `CompanionMesh::onContactRequest()`: only a telemetry request from another node that is allowed the position
+  wakes the GPS. The app's self request (`CMD_SEND_TELEMETRY_REQ`, 4 bytes) and the v-contact's telemetry return the last fix.
+- **Why the split.** The wake is there to find a node from afar. The app has `gps sync` and `gps once` when a new fix is wanted.
+- **Upstream** (`dev` c8729fc9) never wakes the GPS for telemetry: `EnvironmentSensorManager::querySensors()` adds the stored position.
+  The wake for mesh requests, on every role, stays as our addition.
+- **Found by reading the code;** not run on hardware.

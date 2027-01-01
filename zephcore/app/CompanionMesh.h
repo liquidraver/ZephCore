@@ -363,8 +363,8 @@ private:
 	static constexpr int64_t LAZY_WRITE_DELAY_MS = 5000;  /* as upstream */
 
 	/* Deadline for a liveness-only change (a known contact re-advertised): each
-	 * flush rewrites the whole contacts file, so this is the rewrite rate on a
-	 * busy mesh. Clean reboots and power-offs flush first. */
+	 * flush rewrites every chunk file holding such a contact, so this is the
+	 * rewrite rate on a busy mesh. Clean reboots and power-offs flush first. */
 	static constexpr int64_t LAZY_WRITE_LIVENESS_MS = 3600000;  /* 1 hour */
 
 	void markContactsDirty(bool substantive = true);
