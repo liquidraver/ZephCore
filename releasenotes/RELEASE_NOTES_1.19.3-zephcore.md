@@ -35,3 +35,4 @@ have more, favourites and the most recently changed ones are kept.
 - Opening the sensor or telemetry screen for your own companion no longer starts a GPS search. The app shows the last position, and the GPS keeps to
   its set period. A telemetry request from another node that may see your position still wakes it
   ([issue 142](https://github.com/liquidraver/ZephCore/issues/142), reported by @marcelverdult).
+- The display draws lowercase accents correctly in letters such as `í`, `è` and `ő`.
