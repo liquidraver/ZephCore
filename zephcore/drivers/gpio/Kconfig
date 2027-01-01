@@ -5,6 +5,7 @@ config GPIO_NATIVE_LINUX
 	bool "ZephCore native Linux GPIO driver (kernel V2 chardev)"
 	default y
 	depends on DT_HAS_ZEPHCORE_GPIO_NATIVE_LINUX_ENABLED
+	depends on GPIO
 	depends on ARCH_POSIX
 	help
 	  Enables the gpio_native_linux driver, which bridges Zephyr GPIO

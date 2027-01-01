@@ -97,7 +97,8 @@ flowchart LR
     B["board string"] --> P["platform = board directory<br/>(cmake/zephcore_board.cmake)"]
     P --> C["Kconfig chain<br/>prj.conf → zephcore_common → &lt;platform&gt;_common<br/>→ esp32c3s3_common → board.conf → user extras"]
     P --> D["Devicetree<br/>board.overlay → conf-paired overlays → partitions.overlay"]
-    P --> Z["Zephyr patches at configure<br/>patches/zephyr + zephyr-new drivers"]
+    P --> Z["Zephyr patches at configure<br/>patches/zephyr"]
+    M["Zephyr module<br/>zephyr/module.yml: drivers, bindings"] --> S
     R["role / feature confs"] --> C
     C --> K["resolved Kconfig"]
     D --> K
@@ -125,6 +126,8 @@ The board list is one manifest per board (`zephcore.yml`), read by `build.sh`, t
 - R4.3 Later layers override earlier ones, for Kconfig and devicetree alike
   ([ADR 0003](adr/0003-devicetree-overlay-precedence.md)).
 - R4.4 Each upstream Zephyr file has exactly one owning patch in `patches/`.
+- R4.5 A file that is ours alone (driver, binding, public driver header) is part of the ZephCore Zephyr module and is
+  never written into the Zephyr tree ([ADR 0030](adr/0030-own-drivers-as-zephyr-module.md)).
 
 ---
 
@@ -165,7 +168,7 @@ flowchart TB
 
 | Layer | Directory | Mirrors upstream | May depend on | Must not depend on |
 |---|---|---|---|---|
-| L0 Platform | `zephyr/`, `patches/` | — | — | anything above |
+| L0 Platform | `zephyr/` (west), `patches/`, `drivers/` | — | — | anything above |
 | L1 Mesh core | `src/` (excl. mains), `include/mesh/` | `src/` | L1 interfaces, `lib/monocypher` | adapters, helpers, roles, UI |
 | L2 Protocol helpers | `helpers/` | `src/helpers/` | L1 | roles, UI |
 | L3 Adapters | `adapters/` | platform classes (`NRF52Board`, sensor managers, …) | L0, L1/L2 interfaces | roles, UI |

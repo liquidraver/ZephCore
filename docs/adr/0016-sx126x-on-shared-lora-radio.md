@@ -59,6 +59,10 @@ started and restores the reception it interrupted. So our radios leave the CAD i
 routes a CAD's interrupts to `irq_other`. Moving onto upstream's CAD needs a way to keep the radio awake after
 the verdict, which is an upstream change.
 
+**Amendment 2027-01-01 (ADR 0030).** The files named under `patches/zephyr-new/` above moved to ZephCore's Zephyr module:
+`zephcore/drivers/lora/` holds `lora_radio_zc.{c,h}`, `sx126x_zc.{c,h}`, `lr11xx/` and `lr20xx/`. The module builds
+them; `0021` and `0003` no longer touch a CMakeLists.
+
 ## Consequences
 
 - Upstream's fixes to the operation handling reach us without porting. A bump that changes `lora_radio.c` conflicts

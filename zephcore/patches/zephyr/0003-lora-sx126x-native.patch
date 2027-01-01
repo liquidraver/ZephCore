@@ -1,15 +1,15 @@
 Subject: [PATCH] lora: sx126x: ZephCore native driver
 
 Sole owner of every ZephCore change under drivers/lora/native/sx126x/ --
-CMakeLists.txt, sx126x.c, sx126x.h, sx126x_gfsk.c, sx126x_hal.c, sx126x_hal.h,
+sx126x.c, sx126x.h, sx126x_gfsk.c, sx126x_hal.c, sx126x_hal.h,
 sx126x_hal_common.c, sx126x_hal_stm32wl.c and sx126x_regs.h -- plus the
 driver's devicetree binding dts/bindings/lora/semtech,sx126x-base.yaml, which
 it extends with lna-bypass-gpios.  No other patch in this directory touches
-those files.  Not patched in, but copied from patches/zephyr-new/: the
-extension-API header (public include/zephyr/drivers/lora/sx126x_ext.h) and
+those files.  Not patched in, but built by the ZephCore module (zephcore/drivers/lora,
+zephcore/include): the extension-API header <zephyr/drivers/lora/sx126x_ext.h>,
 the SX126x part of the ZephCore operation layer, sx126x_zc.c / sx126x_zc.h
-next to the driver (its ops, the parked-RX watchdog, the extension wrappers);
-the shared part is common/lora_radio_zc.c, built by 0021.
+(its ops, the parked-RX watchdog, the extension wrappers), and the shared part,
+lora_radio_zc.c.
 The shared operation handling it sits on, common/lora_radio.c, is extended by
 0021-lora-radio-hooks.
 
@@ -27,18 +27,6 @@ Regenerate with:
 
 appended to this preamble.
 
-diff --git a/drivers/lora/native/sx126x/CMakeLists.txt b/drivers/lora/native/sx126x/CMakeLists.txt
-index 06708438cca..746c79470e2 100644
---- a/drivers/lora/native/sx126x/CMakeLists.txt
-+++ b/drivers/lora/native/sx126x/CMakeLists.txt
-@@ -8,6 +8,7 @@ zephyr_library_include_directories(../common)
- zephyr_library_sources_ifdef(CONFIG_LORA_SX126X_NATIVE
-   sx126x.c
-   sx126x_hal_common.c
-+  sx126x_zc.c
- )
- 
- zephyr_library_sources_ifdef(CONFIG_LORA_GFSK
 diff --git a/drivers/lora/native/sx126x/sx126x.c b/drivers/lora/native/sx126x/sx126x.c
 index 39d7cd469c0..0ba30dd8459 100644
 --- a/drivers/lora/native/sx126x/sx126x.c

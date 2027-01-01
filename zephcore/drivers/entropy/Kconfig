@@ -1,0 +1,13 @@
+# Copyright (c) 2026 ZephCore
+# SPDX-License-Identifier: MIT
+
+config ENTROPY_NATIVE_LINUX
+	bool "ZephCore native Linux entropy driver (/dev/urandom)"
+	default y
+	depends on ENTROPY_GENERATOR
+	depends on DT_HAS_ZEPHCORE_NATIVE_LINUX_RNG_ENABLED
+	depends on ARCH_POSIX
+	select ENTROPY_HAS_DRIVER
+	help
+	  Reads entropy from the host's /dev/urandom. Zephyr's own native_sim
+	  driver is a seeded test generator, not fit for node identities.

@@ -1,9 +1,6 @@
 Subject: [PATCH] lora: native: hooks in the shared operation handling
 
-Sole owner of drivers/lora/native/common/lora_radio.c, lora_radio.h and
-CMakeLists.txt, which also builds the ZephCore operation layer
-lora_radio_zc.c (copied from patches/zephyr-new, used by the SX126x, the
-LR11xx and the LR20xx).
+Sole owner of drivers/lora/native/common/lora_radio.c and lora_radio.h.
 Upstream (8bee9cab8aa..d18a27f75b3, 2026-11-23/26) moved the native drivers'
 operation handling into lora_radio.c.  The ZephCore operations
 (lora_radio_zc.c, ADR 0016) are built on it; these are the generic hooks they
@@ -54,17 +51,6 @@ Regenerate with:
 
 appended to this preamble (-U4: the host tests extract lora_radio_op_abort whole).
 
-diff --git a/drivers/lora/native/common/CMakeLists.txt b/drivers/lora/native/common/CMakeLists.txt
-index 1028e845e..212107fa9 100644
---- a/drivers/lora/native/common/CMakeLists.txt
-+++ b/drivers/lora/native/common/CMakeLists.txt
-@@ -2,5 +2,5 @@
- # SPDX-License-Identifier: Apache-2.0
- 
- zephyr_library()
- 
--zephyr_library_sources(lora_radio.c)
-+zephyr_library_sources(lora_radio.c lora_radio_zc.c)
 diff --git a/drivers/lora/native/common/lora_radio.c b/drivers/lora/native/common/lora_radio.c
 index 23738122d..c37aa59d3 100644
 --- a/drivers/lora/native/common/lora_radio.c

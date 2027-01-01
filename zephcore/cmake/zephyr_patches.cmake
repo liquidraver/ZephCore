@@ -5,7 +5,7 @@
 # stamp is re-verified against the working tree.  Conflicts are fatal.
 #
 # This lives in its own module because it has to run from TWO places, and the
-# order matters -- the same constraint as cmake/zephyr_new_files.cmake:
+# order matters:
 #
 #   - zephcore/CMakeLists.txt, for the application image.
 #   - zephcore/sysbuild/CMakeLists.txt, BEFORE find_package(Sysbuild).
@@ -246,6 +246,32 @@ function(zephcore_apply_patches PATCH_DIR TARGET_DIR LABEL)
     endforeach()
     file(WRITE "${_stamp}" "${_stamp_text}")
 endfunction()
+
+# Until 1.19.2 ZephCore's own drivers were copied into the Zephyr tree, listed in
+# .zephcore_new_files.list. They are a Zephyr module now (zephcore/zephyr/module.yml),
+# and a copy left behind would shadow its headers and bindings: remove what
+# Zephyr does not track, restore what it does (fake_entropy_native_sim.c).
+set(_zn_manifest "${ZEPHCORE_ZEPHYR_DIR}/.zephcore_new_files.list")
+if(EXISTS "${_zn_manifest}")
+    file(STRINGS "${_zn_manifest}" _zn_copies)
+    foreach(_zn_path IN LISTS _zn_copies)
+        execute_process(
+            COMMAND git ls-files --error-unmatch -- "${_zn_path}"
+            WORKING_DIRECTORY "${ZEPHCORE_ZEPHYR_DIR}"
+            RESULT_VARIABLE _zn_untracked
+            OUTPUT_QUIET ERROR_QUIET)
+        if(_zn_untracked)
+            file(REMOVE "${ZEPHCORE_ZEPHYR_DIR}/${_zn_path}")
+        else()
+            execute_process(
+                COMMAND git checkout -- "${_zn_path}"
+                WORKING_DIRECTORY "${ZEPHCORE_ZEPHYR_DIR}"
+                ERROR_QUIET)
+        endif()
+    endforeach()
+    file(REMOVE "${_zn_manifest}")
+    message(STATUS "Removed the ZephCore driver copies from the Zephyr tree")
+endif()
 
 if(EXISTS ${ZEPHCORE_SOURCE_DIR}/patches/zephyr)
     message(STATUS "Applying ZephCore patches to Zephyr...")

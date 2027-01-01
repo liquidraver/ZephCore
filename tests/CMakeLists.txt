@@ -5,8 +5,8 @@ option(ZEPHCORE_TEST_SANITIZERS "Enable host address/undefined behavior sanitize
 set(PRODUCTION "${CMAKE_CURRENT_LIST_DIR}/../zephcore")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(SX126X_PATCH "${PRODUCTION}/patches/zephyr/0003-lora-sx126x-native.patch")
-set(LORA_RADIO_ZC "${PRODUCTION}/patches/zephyr-new/drivers/lora/native/common/lora_radio_zc.c")
-set(SX126X_ZC "${PRODUCTION}/patches/zephyr-new/drivers/lora/native/sx126x/sx126x_zc.c")
+set(LORA_RADIO_ZC "${PRODUCTION}/drivers/lora/lora_radio_zc.c")
+set(SX126X_ZC "${PRODUCTION}/drivers/lora/sx126x_zc.c")
 set(LBM_PATCH "${PRODUCTION}/patches/zephyr/0022-lora-lbm-rx-header-crc.patch")
 set(LORA_RADIO_PATCH "${PRODUCTION}/patches/zephyr/0021-lora-radio-hooks.patch")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -22,7 +22,7 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${LORA_RADIO_PATCH}" "${CMAKE_CURRENT_BINARY_DIR}/lora_radio_abort.inc"
   "${CMAKE_CURRENT_BINARY_DIR}/sx126x_rx_boost.inc"
   COMMAND_ERROR_IS_FATAL ANY)
-set(LR11XX_LORA "${PRODUCTION}/patches/zephyr-new/drivers/lora/lr11xx/lr11xx_lora.c")
+set(LR11XX_LORA "${PRODUCTION}/drivers/lora/lr11xx/lr11xx_lora.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LR11XX_LORA}")
 execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
@@ -203,7 +203,7 @@ target_include_directories(zephcore_unit PRIVATE
   ${PRODUCTION}/adapters/radio
   ${PRODUCTION}/adapters/sensors
   ${PRODUCTION}/adapters/ota
-  ${PRODUCTION}/patches/zephyr-new/include ${PRODUCTION}/patches/zephyr-new/drivers/lora/lr11xx)
+  ${PRODUCTION}/drivers/lora/lr11xx)
 function(zephcore_test_options target)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4)

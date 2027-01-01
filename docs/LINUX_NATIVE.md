@@ -570,9 +570,10 @@ All native-Linux board files live under **`boards/linux_native/`**:
 > `-b native_sim … -DEXTRA_CONF_FILE="boards/linux_native/<device>.conf"`, not `-b <device>`.
 - `adapters/transport/TcpCompanionTransport.c` — TCP companion transport (an interface in the `MultiSerialInterface`)
 - `adapters/transport/linux_native_setup.c` — forces real-time clock mode at boot (bakes in `--rt`)
-- `patches/zephyr-new/drivers/spi/spi_native_linux*` — spidev SPI driver
-- `patches/zephyr-new/drivers/gpio/gpio_native_linux*` — GPIO driver (kernel GPIO V2 chardev ioctls, no libgpiod)
-- `patches/zephyr/0007-spi-gpio-native-linux.patch` — wires the new drivers into Zephyr's `drivers/spi/` and `drivers/gpio/` CMakeLists + Kconfig
+- `drivers/spi/spi_native_linux*` — spidev SPI driver
+- `drivers/gpio/gpio_native_linux*` — GPIO driver (kernel GPIO V2 chardev ioctls, no libgpiod)
+- `drivers/entropy/entropy_native_linux.c` — entropy from the host's `/dev/urandom`, for the `zephcore,native-linux-rng` node `linux_common.overlay` sets; `--seed=<N>` makes a run reproducible
+  (all three are in ZephCore's Zephyr module, [ADR 0030](adr/0030-own-drivers-as-zephyr-module.md))
 - `patches/zephyr/0008-flash-sim-per-node-file.patch` — flash simulator defaults to `meshcore_settings_<hostname>.bin` for persistent per-node storage
 
 ---
@@ -585,8 +586,7 @@ All native-Linux board files live under **`boards/linux_native/`**:
 
 End-to-end verified under WSL Ubuntu 24.04 (gcc 13.3):
 
-- ✅ All `patches/zephyr/*.patch` apply cleanly (including the new `0007-spi-gpio-native-linux.patch`).
-- ✅ All files in `patches/zephyr-new/` copy correctly into the Zephyr tree.
+- ✅ All `patches/zephyr/*.patch` apply cleanly.
 - ✅ Platform detection routes `BOARD=native_sim` to `boards/linux_native/linux_common.conf`.
 - ✅ `native_sim/native/64` builds clean → `build/zephyr/zephcore_native_linux.exe` (~4.3 MB ELF).
 - ✅ Binary runs. Zephyr OS boots, mesh event loop starts.
@@ -611,7 +611,7 @@ cross-compile). The 32-bit variant requires `libc6-dev-i386` on the build host.
 ### Known caveats found during implementation
 
 - **Native GPIO driver had two bugs that killed the radio** (fixed 2026-06-02,
-  `patches/zephyr-new/drivers/gpio/`):
+  `drivers/gpio/`):
   1. `rebuild_line()` tested `(flags & GPIO_DISCONNECTED) == GPIO_DISCONNECTED`,
      but `GPIO_DISCONNECTED == 0`, so the test was *always true* and **no GPIO
      line was ever actually requested** — every input read returned 0 and every

@@ -4,21 +4,12 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * ZephCore replacement for Zephyr's fake_entropy_native_sim.c.
- *
- * Reads entropy from /dev/urandom via NSI host trampolines — same DTS
- * compatible (zephyr,native-sim-rng), same Kconfig symbol
- * (FAKE_ENTROPY_NATIVE_SIM), no new DTS plumbing needed.
- *
- * Differences from upstream:
- *  - Reads real entropy from /dev/urandom on every call.
- *  - No "WARNING: Using a test - not safe - entropy source" printed.
- *  - --seed / --seed-random CLI options kept for reproducible test runs:
- *    pass --seed=<N> to force a fixed seed (falls back to libc random()).
- *  - Default (no CLI args): /dev/urandom, proper entropy, no warning.
+ * Entropy for native_sim on a real Linux host, derived from Zephyr's
+ * fake_entropy_native_sim.c, which is a seeded test generator. Every call reads
+ * /dev/urandom; --seed=<N> switches to libc random() for reproducible runs.
  */
 
-#define DT_DRV_COMPAT zephyr_native_sim_rng
+#define DT_DRV_COMPAT zephcore_native_linux_rng
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/entropy.h>
@@ -38,7 +29,7 @@ static unsigned int seed;
 static bool use_seed; /* true → fall back to seeded libc random() */
 static bool seed_set; /* set by --seed CLI callback */
 
-static int entropy_native_sim_get_entropy(const struct device *dev,
+static int entropy_native_linux_get_entropy(const struct device *dev,
 					   uint8_t *buffer, uint16_t length)
 {
 	ARG_UNUSED(dev);
@@ -82,16 +73,16 @@ static int entropy_native_sim_get_entropy(const struct device *dev,
 	return 0;
 }
 
-static int entropy_native_sim_get_entropy_isr(const struct device *dev,
+static int entropy_native_linux_get_entropy_isr(const struct device *dev,
 					       uint8_t *buf, uint16_t len,
 					       uint32_t flags)
 {
 	ARG_UNUSED(flags);
-	entropy_native_sim_get_entropy(dev, buf, len);
+	entropy_native_linux_get_entropy(dev, buf, len);
 	return len;
 }
 
-static int entropy_native_sim_init(const struct device *dev)
+static int entropy_native_linux_init(const struct device *dev)
 {
 	ARG_UNUSED(dev);
 	if (seed_set) {
@@ -103,16 +94,16 @@ static int entropy_native_sim_init(const struct device *dev)
 	return 0;
 }
 
-static DEVICE_API(entropy, entropy_native_sim_api_funcs) = {
-	.get_entropy     = entropy_native_sim_get_entropy,
-	.get_entropy_isr = entropy_native_sim_get_entropy_isr,
+static DEVICE_API(entropy, entropy_native_linux_api_funcs) = {
+	.get_entropy     = entropy_native_linux_get_entropy,
+	.get_entropy_isr = entropy_native_linux_get_entropy_isr,
 };
 
 DEVICE_DT_INST_DEFINE(0,
-		      entropy_native_sim_init, NULL,
+		      entropy_native_linux_init, NULL,
 		      NULL, NULL,
 		      PRE_KERNEL_1, CONFIG_ENTROPY_INIT_PRIORITY,
-		      &entropy_native_sim_api_funcs);
+		      &entropy_native_linux_api_funcs);
 
 static void seed_was_set(char *argv, int offset)
 {
@@ -121,7 +112,7 @@ static void seed_was_set(char *argv, int offset)
 	seed_set = true;
 }
 
-static void add_fake_entropy_option(void)
+static void add_entropy_option(void)
 {
 	static struct args_struct_t entropy_options[] = {
 		{
@@ -139,4 +130,4 @@ static void add_fake_entropy_option(void)
 	native_add_command_line_opts(entropy_options);
 }
 
-NATIVE_TASK(add_fake_entropy_option, PRE_BOOT_1, 10);
+NATIVE_TASK(add_entropy_option, PRE_BOOT_1, 10);

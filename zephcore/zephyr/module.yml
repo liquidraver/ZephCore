@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+#
+# ZephCore's own drivers (drivers/), their devicetree bindings (dts/bindings/)
+# and public headers (include/zephyr/). west finds this file because this is
+# the manifest repository, so every image of a build gets it, MCUboot included.
+name: zephcore
+build:
+  cmake: drivers
+  kconfig: drivers/Kconfig
+  settings:
+    dts_root: .

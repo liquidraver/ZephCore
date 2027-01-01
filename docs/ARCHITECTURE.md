@@ -140,9 +140,9 @@ zephcore/
 │   ├── stm32wl/            # Seeed LoRa-E5 mini
 │   └── linux_native/       # native_sim presets (Femtofox, RAK6421) — see LINUX_NATIVE.md
 │
-├── patches/                # Zephyr tree modifications
-│   ├── zephyr/             # Unified diffs (SX126x extensions, GNSS, native Linux, ...)
-│   └── zephyr-new/         # New files (LR11xx/LR20xx drivers, native Linux SPI/GPIO, DTS bindings)
+├── zephyr/module.yml       # Makes this repo a Zephyr module: drivers/, dts/bindings/, include/zephyr/
+├── drivers/                # Our own Zephyr drivers: LR11xx, LR20xx, LoRa operation layer, native Linux SPI/GPIO/entropy
+├── patches/zephyr/         # Unified diffs on Zephyr's own files (SX126x extensions, GNSS, ...)
 │
 ├── lib/monocypher/         # Vendored crypto library (Ed25519/X25519)
 ├── tools/                  # Formatter (flash erase) + LR1110 firmware updater
@@ -406,7 +406,7 @@ radio over from a running reception, CAD interrupts handed to the radio
 (`irq_other`; upstream's own CAD handling would end the operation on the verdict), microsecond duty-cycle periods,
 the early re-arm extended to duty cycles and failed receptions, failed receptions delivered. A transmit gives the
 radio twice its airtime plus 100 ms, as upstream's `lora_radio_tx_start()` does. The ZephCore operations live beside it in
-`common/lora_radio_zc.c` (`patches/zephyr-new`, built by `0021`): a transmit or CAD takes the radio from a running
+`drivers/lora/lora_radio_zc.c` (our module, ADR 0030): a transmit or CAD takes the radio from a running
 reception and can hand it back (`rx_resume`); `recv_async` / `recv_duty_cycle_async` on a running reception only
 take the callback or re-arm in place; cancel ends any reception; the RX-busy gate and the CAD probe. Each radio
 supplies a `struct lora_radio_zc_ops` (interrupt bits, IRQ peek/clear, CAD start/stop/arm, timing) and two policy
@@ -599,7 +599,7 @@ The custom `lr11xx_lora.c` driver handles several LR1110 firmware bugs:
 ### 5.5 SX127x and LR2021 Paths
 
 - **SX127x** (`CONFIG_ZEPHCORE_RADIO_SX127X`): uses Zephyr's LoRa Basics Modem backend instead of the native driver (`CONFIG_LORA_MODULE_BACKEND_LORA_BASICS_MODEM`), which takes the 62.5 kHz bandwidth MeshCore defaults to unpatched. The board selects packet RSSI (`CONFIG_LORA_BASICS_MODEM_RSSI_REPORT_TYPE_PACKET`), as MeshCore reports. No RX duty cycle and no RX gain boost on this path. Reference board: TTGO LoRa32 (SX1276).
-- **LR2021** (`CONFIG_ZEPHCORE_RADIO_LR2021`): custom driver in `patches/zephyr-new/drivers/lora/lr20xx/` (copied into the Zephyr tree at configure time, like LR11xx). **Validated on the SenseCAP MeshTracker X1** — RX, TX, LBT and RX duty cycle all confirmed on hardware after a full driver audit (2026-08-12). `promicro_lr2021` builds but is untested; its module was destroyed by overvoltage during bring-up. Notable properties that differ from the SX126x/LR11xx paths:
+- **LR2021** (`CONFIG_ZEPHCORE_RADIO_LR2021`): custom driver in `drivers/lora/lr20xx/` (our Zephyr module, like LR11xx; ADR 0030). **Validated on the SenseCAP MeshTracker X1** — RX, TX, LBT and RX duty cycle all confirmed on hardware after a full driver audit (2026-08-12). `promicro_lr2021` builds but is untested; its module was destroyed by overvoltage during bring-up. Notable properties that differ from the SX126x/LR11xx paths:
   - **Firmware Patch RAM.** DS §22.3 calls the PRAM "highly recommended"; without it the chip runs unpatched. `lr20xx_load_pram()` has the SDK (driver v2.1.0) write the 563-word image (patch version 0x16) from `0x801000` and activate it with opcode `0x012D`, then checks the magic word at `0x800FF8` and that the chip reports the image's version — so the `PRAM loaded:` log line is proof the chip took this patch, not merely that the writes were accepted. Volatile: reloaded from both reset paths, survives every sleep this driver issues (all with retention).
   - **Hardware CAD→TX (`CadExitMode = 0x10`).** The chip runs the LBT CAD and, on a clear channel, transmits itself with no host round-trip. Payload and packet params are staged *before* `SetLoraCAD` and DIO1 stays enabled across it. Bounded by `cad_timeout`, which is 24 bits of 32 MHz periods = **524 ms max Tx timeout** — transmits whose airtime exceeds that take the classic CAD→host→`SetTx` route rather than being truncated (at SF7/BW62.5 the crossover is ~96 bytes).
   - **Front-end calibration is a point calibration, not a band.** `CalibFE` takes up to three individual frequencies (4 MHz steps, bit 15 = LF/HF), unlike the SX126x/LR11xx `CalibrateImage` freq1/freq2 band with datasheet-prescribed edges. It is issued only at config, after a hardware reset, and on the temperature-drift recalibration — never on the Tx/Rx path (DS §6.4.2 keeps the values on chip across retention sleep). (It used to also ride the AGC-reset path; that path no longer exists on this family, and the caller it had explicitly skipped CalibFE anyway, so nothing was lost when it went.) Both 4 MHz neighbours of the operating frequency are calibrated, nearest first, because the SDK rounds the argument up where the chip's own default truncates down.
@@ -1305,29 +1305,26 @@ Applied automatically at CMake configure time; a failed patch aborts the configu
 
 | Patch | Risk | Purpose |
 |-------|------|---------|
-| 0001-lora-lr11xx-lr20xx-build | LOW | Registers the LR11xx and LR20xx drivers in the Zephyr LoRa build |
-| 0003-lora-sx126x-native | **HIGH** | SX126x chip code on the shared operation handling: `lora_radio_ops` (DIO1 work queue, duty cycle, RX re-entry), CAD tables (symbol count encoded as `cadSymbolNum`), band RSSI/AGC calibration, PA/OCP tuning, errata, FEM, chip-level extension API; the ZephCore operations are in `patches/zephyr-new/.../sx126x_zc.c` |
+| 0003-lora-sx126x-native | **HIGH** | SX126x chip code on the shared operation handling: `lora_radio_ops` (DIO1 work queue, duty cycle, RX re-entry), CAD tables (symbol count encoded as `cadSymbolNum`), band RSSI/AGC calibration, PA/OCP tuning, errata, FEM, chip-level extension API; the ZephCore operations are in `drivers/lora/sx126x_zc.c` |
 | 0005-gnss-config-and-version-query | MEDIUM | Air530Z nav-rate config + `$PCAS06` version query; NMEA generic dump |
-| 0006-blobs-py | LOW | Fix `west blobs fetch` KeyError |
-| 0007-spi-gpio-native-linux | LOW | Wires native-Linux SPI/GPIO drivers into the Zephyr build |
 | 0008-flash-sim-per-node-file | LOW | Flash simulator defaults to per-node settings file (native Linux) |
 | 0009-display-ssd16xx-fill-ram-white | LOW | E-paper helpers: `ssd16xx_fill_ram_white()` (full-refresh-to-white anti-ghosting) and `ssd16xx_deep_sleep()` (deep sleep mode 1 when the screen goes off; the next display call wakes it with a hardware reset and reloads the profile, RAM kept) |
 | 0010-uarte-pm-suspend-bounded-rxto-wait | MEDIUM | Bounds the nRF UARTE STOPRX/RXTO spin on PM suspend; unbounded upstream, wedges the mesh thread |
 | 0019-usb-cdc-acm-poll-out-flush | MEDIUM | USB CDC ACM: a full TX buffer is handed to the stack from `poll_out()`. Without it console bursts are cut at 64 bytes. (The `fifo_fill()` hang it also fixed is upstream's since 15f0ee7fcf3) |
 | 0020-sensor-ina219-suspend-power-down | LOW | INA219 PM suspend writes power-down mode (6 uA typ) instead of ADC-off (0.7 mA typ) |
-| 0021-lora-radio-hooks | **HIGH** | Hooks in upstream's shared LoRa operation handling (`lora_radio.c`) for the SX126x, LR11xx and LR20xx, and the build of `lora_radio_zc.c`: exported op primitives, the `wake()` hook for taking the radio from a reception, CAD interrupts to the radio, microsecond duty-cycle periods, the early RX re-arm extended to duty cycles and failed receptions, failed receptions delivered, async RX that survives a timeout (ADR 0016) |
+| 0021-lora-radio-hooks | **HIGH** | Hooks in upstream's shared LoRa operation handling (`lora_radio.c`) for the SX126x, LR11xx and LR20xx: exported op primitives, the `wake()` hook for taking the radio from a reception, CAD interrupts to the radio, microsecond duty-cycle periods, the early RX re-arm extended to duty cycles and failed receptions, failed receptions delivered, async RX that survives a timeout (ADR 0016) |
 | 0022-lora-lbm-rx-header-crc | LOW | LoRa Basics Modem async RX drops a frame whose received header has the CRC flag off while CRC is configured on (§5.2.3) |
 | 0024-bt-ctlr-preempt-jitter-tick | MEDIUM | Nordic BLE controller: `lll_preempt_calc()` counts the tick by which `radio_tmr_start()` can move the start earlier. Without it the radio start could be set one RTC tick ahead, which never fires: the connection event hangs and the controller's assert restarts the node |
 
 **One patch per file.** No upstream file is touched by more than one patch, so
 apply order is irrelevant and no patch can be anchored inside another's added
-lines. Consolidated 2026-08-20 (15 → 9): `0002` folded into `0001`, and
+lines. Consolidated 2026-08-20 (15 → 9): `0002` folded into `0001` (gone since 2027-01-01, as are `0006` and `0007`), and
 `0011`–`0015` folded into `0003`, each keeping its rationale (now in
 `docs/lld/03-radio-contract.md` §35). `0002` is a deliberate numbering gap. Add a new
 sx126x fix by regenerating `0003`, never by stacking an `0016` on it — see
 `WEST_UPDATE.md`.
 
-New drivers in `patches/zephyr-new/` (LR11xx, LR20xx, the ZephCore operation layer `common/lora_radio_zc.c` and the SX126x part `sx126x_zc.c`, native-Linux SPI/GPIO, DTS bindings) are copied — not patched — into the Zephyr tree at configure time.
+**Our own drivers are a Zephyr module, not part of the patch set** ([ADR 0030](adr/0030-own-drivers-as-zephyr-module.md)). `zephyr/module.yml` in the manifest repository makes west hand every image, MCUboot included, `drivers/` (LR11xx, LR20xx, the ZephCore operation layer `lora/lora_radio_zc.c` with the SX126x part `lora/sx126x_zc.c`, native-Linux SPI, GPIO and entropy), `dts/bindings/` and `include/zephyr/`. Nothing is written into the Zephyr tree but the patches. A workspace from before (1.19.2 and older copied these files in) is cleaned at its next configure.
 
 ### 9.5 Flash Partition Layouts
 
@@ -1627,7 +1624,7 @@ deliberately diagnostic-only and recover nothing.
 
 | Watchdog | Location | Period | Trigger → action |
 |----------|----------|--------|------------------|
-| SX126x parked-RX | `patches/zephyr-new/drivers/lora/native/sx126x/sx126x_zc.c` (`zc_dc_watchdog_handler`) | `2×(preamble+8)` symbols, floor 250 ms | Duty-cycle only. Two consecutive samples showing the chip parked in full RX after a false preamble detect → re-arm the DC cycle. Two-strike so a sighting can never fall inside one real packet's preamble→header gap and abort a live reception. Counted by `get dc.restarts`. |
+| SX126x parked-RX | `drivers/lora/sx126x_zc.c` (`zc_dc_watchdog_handler`) | `2×(preamble+8)` symbols, floor 250 ms | Duty-cycle only. Two consecutive samples showing the chip parked in full RX after a false preamble detect → re-arm the DC cycle. Two-strike so a sighting can never fall inside one real packet's preamble→header gap and abort a live reception. Counted by `get dc.restarts`. |
 | Transmit never reported | `lora_radio_zc.c` (`zc_tx_watch()`, arms `tx_watchdog` in `lora_radio.c`) | `2×airtime + 600 ms` | Radio raised neither `TX_DONE` nor its own timeout → standby, the transmit fails with `-ETIMEDOUT`, the adapter re-enters RX. A frame whose `TX_DONE` is pending did go out and counts as sent; any other failed transmit goes back to the front of the queue once, then is dropped (`Dispatcher::loop()`). Must stay below the adapter's own TX wait (`2×airtime + 1 s`, at least 5 s). All three native radio families. |
 | LR11xx wedge-recovery | `lr11xx_lora.c` (`lr11xx_wedge_watchdog_handler`, own `lr11xx_wedge` queue) | 3 s | DIO1 silent >12 s **and** BUSY continuously high for a 250 ms confirm poll → hardware reset + RX restart. See [5.4](#54-lr1110-driver-errata-workarounds). |
 | Radio stall | `Dispatcher::maintenanceLoop()` | `RADIO_STALL_THRESHOLD_MS` (8 s) | Radio neither in RX nor mid-TX for the whole window → latch `ERR_EVENT_STARTRX_TIMEOUT`. **Diagnostic only.** The bit is surfaced everywhere: repeater/room-server `stats`, binary telemetry, MQTT uplink, and the companion's BLE device-status response. |

@@ -25,6 +25,12 @@
 	status = "disabled";
 };
 
+/* Keys come from the host's /dev/urandom (drivers/entropy), not from
+ * native_sim's seeded test generator. */
+&rng {
+	compatible = "zephcore,native-linux-rng";
+};
+
 /* LittleFS on native_sim's simulated flash.
  * The native_sim board DTS allocates the first 1MB (0x0..0xfffff) for
  * MCUBoot + OTA slots. The second half (0x100000..0x1fffff = 1MB) is unused;

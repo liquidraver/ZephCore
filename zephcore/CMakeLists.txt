@@ -7,23 +7,21 @@ cmake_minimum_required(VERSION 3.20.0)
 # ============================================================================
 # patches/zephyr/*.patch    — unified diffs applied via `git apply` at configure time
 # patches/modules/*/*.patch — the same, for west modules (hal_espressif)
-# patches/zephyr-new/       — new files copied into the Zephyr tree (no upstream)
 #
-# Implemented in cmake/zephyr_patches.cmake and cmake/zephyr_new_files.cmake,
-# included below and from sysbuild/CMakeLists.txt.
+# Implemented in cmake/zephyr_patches.cmake, included below and from
+# sysbuild/CMakeLists.txt. ZephCore's own drivers are not patched in: they are a
+# Zephyr module (zephyr/module.yml, drivers/).
 
 # Resolve target directories before find_package(Zephyr)
 get_filename_component(ZEPHYR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../zephyr ABSOLUTE)
 get_filename_component(MODULES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../modules ABSOLUTE)
 
-# Apply patches, then copy new files into the Zephyr tree.
-# Both are shared with sysbuild/CMakeLists.txt, which must do the same before
-# MCUboot's devicetree pass — see the modules for why.
+# Apply patches. Shared with sysbuild/CMakeLists.txt, which must do the same
+# before MCUboot's devicetree pass — see the module for why.
 set(ZEPHCORE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 set(ZEPHCORE_ZEPHYR_DIR ${ZEPHYR_DIR})
 set(ZEPHCORE_MODULES_DIR ${MODULES_DIR})
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/zephyr_patches.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/zephyr_new_files.cmake)
 
 # Custom board root: boards/<mcu>/<board>/ discovered via BOARD_ROOT
 list(APPEND BOARD_ROOT ${CMAKE_CURRENT_SOURCE_DIR})

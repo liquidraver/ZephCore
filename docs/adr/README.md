@@ -24,3 +24,4 @@ restructure; most describe decisions taken earlier. The system view is in [../DE
 | [0019](0019-frozen-lbt-backoff.md) | A busy channel pauses a repeater's backoff instead of restarting it: the retry after a reception is what was left of the count (802.11 DCF freeze); always on |
 | [0020](0020-server-low-battery-mode.md) | Repeaters and other servers get a low-battery mode, off by default: eco (GPS, LEDs, repeating off), then hibernate with the radio off until the battery recovers; `set eco on` by hand |
 | [0021](0021-esp32-gdfu-target.md) | ESP32 nodes receive GDFU radio updates in the application (`start gdfu`), into MCUboot slot1 |
+| [0030](0030-own-drivers-as-zephyr-module.md) | Our own drivers, bindings and driver headers are a Zephyr module in this repo; only changes to Zephyr's files are patches |

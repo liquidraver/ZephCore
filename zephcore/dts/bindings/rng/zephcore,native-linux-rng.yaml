@@ -1,0 +1,8 @@
+# Copyright (c) 2026 ZephCore
+# SPDX-License-Identifier: MIT
+
+description: Entropy from the Linux host's /dev/urandom, for native_sim
+
+compatible: "zephcore,native-linux-rng"
+
+include: base.yaml

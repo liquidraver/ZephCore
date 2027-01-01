@@ -5,6 +5,7 @@ config SPI_NATIVE_LINUX
 	bool "ZephCore native Linux SPI driver (spidev)"
 	default y
 	depends on DT_HAS_ZEPHCORE_SPI_NATIVE_LINUX_ENABLED
+	depends on SPI
 	depends on ARCH_POSIX
 	help
 	  Enables the spi_native_linux driver, which forwards Zephyr SPI

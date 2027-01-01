@@ -2,18 +2,16 @@
 # so the BOARD_ROOT set there never fires. Set it here, before find_package(Sysbuild).
 set(BOARD_ROOT "${APP_DIR}" CACHE STRING "" FORCE)
 
-# Same story for the Zephyr patches and the files ZephCore adds to the Zephyr
-# tree: the app applies/copies them in its own CMakeLists, but MCUboot is
-# configured first and runs a devicetree pass over the same board DTS. A board
-# whose radio node uses a ZephCore-only binding (the LR11xx / LR20xx LoRa
-# drivers) or a property only a patch adds (lna-bypass-gpios, patch 0003) needs
-# it present before MCUboot's DTS pass, not after. See cmake/zephyr_patches.cmake
-# and cmake/zephyr_new_files.cmake.
+# Same story for the Zephyr patches: the app applies them in its own
+# CMakeLists, but MCUboot is configured first and runs a devicetree pass over
+# the same board DTS. A board that uses a property only a patch adds
+# (lna-bypass-gpios, patch 0003) needs it present before MCUboot's DTS pass, not
+# after. See cmake/zephyr_patches.cmake. ZephCore's own bindings (LR1110, LR2021)
+# come from its Zephyr module, which every image gets.
 set(ZEPHCORE_SOURCE_DIR "${APP_DIR}")
 set(ZEPHCORE_ZEPHYR_DIR "$ENV{ZEPHYR_BASE}")
 get_filename_component(ZEPHCORE_MODULES_DIR "${APP_DIR}/../modules" ABSOLUTE)
 include("${APP_DIR}/cmake/zephyr_patches.cmake")
-include("${APP_DIR}/cmake/zephyr_new_files.cmake")
 
 # The board directory comes from the same resolver the app uses, so both images
 # always read the same board. Both images take the flash size from the board
