@@ -454,10 +454,11 @@ class UnreadScreen : public UIScreen {
 
 	struct MsgEntry {
 		uint32_t timestamp;
-		char from[33];     /* contact name, or '#' and the channel name */
+		char from[33];     /* contact or channel name */
 		uint8_t path_len;  /* as received, or an OUT_PATH_SENT* status */
 		char msg[240];
 		bool read;
+		bool is_channel;
 	};
 
 	static const int MAX_UNREAD_MSGS = 16;
@@ -487,7 +488,7 @@ public:
 	 *                       (used for sent messages, and for received messages
 	 *                       when a BLE phone is connected and will sync them). */
 	void addPreview(uint8_t path_len, const char *from_name, const char *msg,
-			uint32_t timestamp, bool initially_read = false);
+			uint32_t timestamp, bool initially_read = false, bool is_channel = false);
 	/* Record the outcome of a sent message, found by the timestamp it was
 	 * sent with (unique) and its contact. */
 	void markSentEntryStatus(uint32_t ts, const char *contact_name, bool delivered);

@@ -30,6 +30,7 @@ have more, favourites and the most recently changed ones are kept.
 
 ## Smaller fixes
 
+- Unread shows channel names as configured, including `#test` and `Public`.
 - nRF52 and nRF54L boards no longer restart ("Restarted: SOFTWARE") when the Bluetooth connection to the phone gets stuck for a moment. The
   connection carries on.
 - Opening the sensor or telemetry screen for your own companion no longer starts a GPS search. The app shows the last position, and the GPS keeps to

@@ -114,7 +114,7 @@ const UnreadScreen::MsgEntry *UnreadScreen::getByListIndex(int idx) const
 }
 
 void UnreadScreen::addPreview(uint8_t path_len, const char *from_name, const char *msg,
-		uint32_t timestamp, bool initially_read)
+		uint32_t timestamp, bool initially_read, bool is_channel)
 {
 	normalizeUnreadState();
 	_head_index = (_head_index + 1) % MAX_UNREAD_MSGS;
@@ -127,6 +127,7 @@ void UnreadScreen::addPreview(uint8_t path_len, const char *from_name, const cha
 	entry.timestamp = timestamp;
 	entry.path_len = path_len;
 	entry.read = initially_read;
+	entry.is_channel = is_channel;
 	if (!initially_read && _visible_unread_count < MAX_UNREAD_MSGS) _visible_unread_count++;
 
 	const char *safe_from = (from_name && from_name[0]) ? from_name : "unknown";
@@ -149,7 +150,8 @@ int UnreadScreen::getContactMsgCount(const char *contact_name) const
 	int count = 0;
 	for (int i = 0; i < _entry_count; i++) {
 		int pos = (_head_index - i + MAX_UNREAD_MSGS) % MAX_UNREAD_MSGS;
-		if (strcmp(_entries[pos].from, contact_name) == 0) count++;
+		const MsgEntry &e = _entries[pos];
+		if (!e.is_channel && strcmp(e.from, contact_name) == 0) count++;
 	}
 	return count;
 }
@@ -162,7 +164,7 @@ bool UnreadScreen::getContactMsgAt(const char *contact_name, int idx,
 	for (int i = 0; i < _entry_count; i++) {
 		int pos = (_head_index - i + MAX_UNREAD_MSGS) % MAX_UNREAD_MSGS;
 		const MsgEntry &e = _entries[pos];
-		if (strcmp(e.from, contact_name) != 0) continue;
+		if (e.is_channel || strcmp(e.from, contact_name) != 0) continue;
 		if (count == idx) {
 			out_msg = e.msg;
 			out_ts = e.timestamp;

@@ -65,6 +65,7 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
   "${JOYSTICK_UI}/joystick_ui_task.cpp" "${CMAKE_CURRENT_BINARY_DIR}/joystick_sends.inc"
   JoystickUITask::doPendingSend JoystickUITask::processPendingRetries JoystickUITask::tryMatchPendingAck
+  JoystickUITask::newChannelMsg
   COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/support/extract_functions.py"
