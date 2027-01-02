@@ -363,7 +363,7 @@ int SystemTimeScreen::render(JoystickDisplay &display)
 	/* The RTC is UTC; the offset is applied here, at format time only.  It
 	 * must never reach the clock itself -- see NodePrefs::tz_offset. */
 	NodePrefs *prefs = _task->getPrefs();
-	int16_t tz_min = prefs ? tz_offset_minutes(prefs->tz_offset) : 0;
+	int16_t tz_min = _editing ? _edit_minutes : prefs ? tz_offset_minutes(prefs->tz_offset) : 0;
 	uint32_t epoch = _rtc->getCurrentTime();
 
 	/* Before a sync getCurrentTime() returns bare uptime, and a negative
@@ -371,21 +371,22 @@ int SystemTimeScreen::render(JoystickDisplay &display)
 	 * "time is set" threshold (2025-01-01) the other UI uses. */
 	if (epoch > 1735689600) {
 		epoch += (int32_t)tz_min * 60;
-	} else {
-		tz_min = 0;
 	}
 
 	char timeText[16], dateText[16], tzText[TZ_OFFSET_TEXT_LEN];
 	formatUnixDateTime(epoch, timeText, sizeof(timeText), dateText, sizeof(dateText));
 	tz_offset_format_label(tz_min, tzText, sizeof(tzText));
 
+	char editText[TZ_OFFSET_TEXT_LEN + 4];
+	snprintf(editText, sizeof(editText), "<%s>", tzText);
+
 	const char *labels[4] = { "Time:", "Date:", "TZ:", "Source:" };
-	const char *values[4] = { timeText, dateText, tzText,
+	const char *values[4] = { timeText, dateText, _editing ? editText : tzText,
 							   time_sync_display_label() };
 	int y = kContentY + 2;
 	for (int i = 0; i < 4; i++) {
-		display.setColor(JoystickDisplay::GREEN);
-		display.drawTextLeftAlign(0, y, labels[i]);
+		renderMenuListText(display, y, i == 2, labels[i]);
+		display.setColor(i == 2 && _editing ? JoystickDisplay::YELLOW : JoystickDisplay::GREEN);
 		display.drawTextRightAlign(display.width() - 1, y, values[i]);
 		y += kMenuLineH;
 	}
@@ -394,7 +395,35 @@ int SystemTimeScreen::render(JoystickDisplay &display)
 
 bool SystemTimeScreen::handleInput(char c)
 {
-	if (c == KEY_CANCEL || c == KEY_HOME) { _task->gotoSystemScreen(); return true; }
+	NodePrefs *prefs = _task->getPrefs();
+	if (_editing) {
+		if (c == KEY_LEFT || c == KEY_RIGHT || c == KEY_UP || c == KEY_DOWN) {
+			int step = c == KEY_LEFT ? -15 : c == KEY_RIGHT ? 15 : c == KEY_UP ? 60 : -60;
+			_edit_minutes += step;
+			if (_edit_minutes < TZ_OFFSET_MIN * 60) _edit_minutes = TZ_OFFSET_MIN * 60;
+			if (_edit_minutes > TZ_OFFSET_MAX * 60) _edit_minutes = TZ_OFFSET_MAX * 60;
+			return true;
+		}
+		if (c == KEY_ENTER) {
+			_editing = false;
+			if (prefs && _edit_minutes != tz_offset_minutes(prefs->tz_offset)) {
+				prefs->tz_offset = _edit_minutes / 60.0f;
+				mesh_save_prefs();
+			}
+			return true;
+		}
+		if (c == KEY_CANCEL || c == KEY_HOME) {
+			_editing = false;
+			return true;
+		}
+		return false;
+	}
+	if (c == KEY_ENTER && prefs) {
+		_edit_minutes = tz_offset_minutes(prefs->tz_offset);
+		_editing = true;
+		return true;
+	}
+	if (c == KEY_CANCEL || c == KEY_HOME || c == KEY_LEFT) { _task->gotoSystemScreen(); return true; }
 	return false;
 }
 
